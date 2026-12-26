@@ -1,0 +1,180 @@
+# Shops and category words for spending. Category names are exactly SpendSense's default names.
+# Name | category | words that identify it in lower case. Name "-" means: category only, keep the shop name from the message.
+# The longest match wins.
+Swiggy Instamart | Groceries | swiggy instamart, instamart, swiggyinstamart
+Swiggy | Food | swiggy, bundl technologies
+Zomato | Food | zomato, eternal limited
+EatSure | Food | eatsure, faasos, behrouz
+Domino's | Food | dominos, domino's, jubilant foodworks
+Pizza Hut | Food | pizza hut, pizzahut
+McDonald's | Food | mcdonald, mcdonalds, mcdonald's
+KFC | Food | kfc
+Burger King | Food | burger king
+Subway | Food | subway
+Starbucks | Food | starbucks, tata starbucks
+Haldiram's | Food | haldiram, haldirams
+Chaayos | Food | chaayos
+Cafe Coffee Day | Food | cafe coffee day, coffee day
+Barbeque Nation | Food | barbeque nation
+Theobroma | Food | theobroma
+- | Food | restaurant, cafe, bakery, sweets, mithai, canteen, dhaba, biryani, pizza, hotel, tiffin, caterers, ice cream, juice, tea stall, chai, misal, bhojnalaya, eatery, foods, kitchen
+DMart | Groceries | dmart, d mart, d-mart, avenue supermarts
+BigBasket | Groceries | bigbasket, big basket, innovative retail, bbnow
+Blinkit | Groceries | blinkit, grofers, blink commerce
+Zepto | Groceries | zepto, kiranakart
+JioMart | Groceries | jiomart
+Reliance Fresh | Groceries | reliance fresh, reliance smart, smart bazaar
+Star Bazaar | Groceries | star bazaar
+Spencer's | Groceries | spencers, spencer's
+Nature's Basket | Groceries | natures basket, nature's basket
+Country Delight | Groceries | country delight
+Licious | Groceries | licious
+Milkbasket | Groceries | milkbasket
+Lulu Hypermarket | Groceries | lulu hypermarket, lulu
+- | Groceries | kirana, supermarket, super market, grocery, groceries, provision store, provisions, general store, dairy, milk, vegetables, fruits, hypermarket, mart, bhajiwala, ration
+Uber | Travel | uber
+Ola | Travel | ola, olacabs, ola cabs, ani technologies
+Rapido | Travel | rapido, roppen
+inDrive | Travel | indrive
+Namma Yatri | Travel | namma yatri
+IRCTC | Travel | irctc, indian railways
+redBus | Travel | redbus
+AbhiBus | Travel | abhibus
+MakeMyTrip | Travel | makemytrip, make my trip
+Goibibo | Travel | goibibo
+Cleartrip | Travel | cleartrip
+EaseMyTrip | Travel | easemytrip
+ixigo | Travel | ixigo
+IndiGo | Travel | indigo, interglobe aviation, interglobe
+Air India | Travel | air india
+Akasa Air | Travel | akasa
+SpiceJet | Travel | spicejet
+OYO | Travel | oyo, oyo rooms
+Airbnb | Travel | airbnb
+Booking.com | Travel | booking.com
+FASTag | Travel | fastag, netc fastag, netc
+- | Travel | toll plaza, toll, parking, metro, taxi, cab, cabs, airlines, airways, travels, msrtc, ksrtc, tsrtc, tgsrtc, apsrtc, gsrtc, upsrtc, bmtc, railway, railways, resort, resorts
+Indian Oil | Fuel | indian oil, indianoil, iocl
+HP Petrol | Fuel | hpcl, hindustan petroleum
+Bharat Petroleum | Fuel | bpcl, bharat petroleum
+Shell | Fuel | shell
+Nayara | Fuel | nayara
+- | Fuel | petrol, petroleum, diesel, fuel, filling station, fuels, cng, service station, petrol pump, fuel station
+Netflix | Entertainment | netflix
+JioHotstar | Entertainment | hotstar, jiohotstar, jiocinema
+Spotify | Entertainment | spotify
+BookMyShow | Entertainment | bookmyshow, book my show, bigtree entertainment
+PVR INOX | Entertainment | pvr, inox, pvr inox
+Cinepolis | Entertainment | cinepolis
+YouTube Premium | Entertainment | youtube, youtube premium
+Amazon Prime | Entertainment | prime video, amazon prime
+SonyLIV | Entertainment | sonyliv, sony liv
+ZEE5 | Entertainment | zee5
+Steam | Entertainment | steam games, steampowered
+- | Entertainment | cinema, cinemas, multiplex, movie, movies, theatre, amusement, gaming, bowling
+Amazon | Shopping | amazon, amazon pay india, amzn
+Flipkart | Shopping | flipkart
+Myntra | Shopping | myntra
+AJIO | Shopping | ajio
+Meesho | Shopping | meesho, fashnear
+Nykaa | Shopping | nykaa, fsn e-commerce
+Tata CLiQ | Shopping | tatacliq, tata cliq
+Tata Neu | Shopping | tata neu
+Snapdeal | Shopping | snapdeal
+Croma | Shopping | croma, infiniti retail
+Reliance Digital | Shopping | reliance digital
+Reliance Trends | Shopping | reliance trends
+Vijay Sales | Shopping | vijay sales
+Decathlon | Shopping | decathlon
+IKEA | Shopping | ikea
+FirstCry | Shopping | firstcry
+Lenskart | Shopping | lenskart
+Westside | Shopping | westside
+Pantaloons | Shopping | pantaloons
+Shoppers Stop | Shopping | shoppers stop
+Lifestyle | Shopping | lifestyle stores
+Max Fashion | Shopping | max fashion
+Zara | Shopping | zara
+H&M | Shopping | h&m
+Uniqlo | Shopping | uniqlo
+Zudio | Shopping | zudio
+Tanishq | Shopping | tanishq
+Titan | Shopping | titan
+Bata | Shopping | bata
+Nike | Shopping | nike
+Adidas | Shopping | adidas
+Puma | Shopping | puma
+Apple | Shopping | apple store
+- | Shopping | jewellers, jewellery, garments, textiles, fashion, electronics, mobiles, footwear, sarees, stores, store, mall, furniture, book depot, stationery, stationers, emporium, traders, boutique, collection, opticals, hardware, toys
+Apollo Pharmacy | Health | apollo pharmacy, apollo pharmacies, apollo 247
+Apollo Hospitals | Health | apollo hospital, apollo hospitals, apollo clinic
+Tata 1mg | Health | 1mg, tata 1mg
+PharmEasy | Health | pharmeasy
+MedPlus | Health | medplus
+Netmeds | Health | netmeds
+Practo | Health | practo
+Dr Lal PathLabs | Health | lal pathlabs
+Metropolis | Health | metropolis
+Thyrocare | Health | thyrocare
+Cult.fit | Health | cult.fit, cultfit, curefit
+- | Health | hospital, hospitals, clinic, pharmacy, medical, medicals, medicine, medicines, chemist, chemists, diagnostic, diagnostics, pathology, dental, dentist, doctor, nursing home, physiotherapy, gym, fitness, healthcare, eye care
+Airtel | Bills | airtel
+Jio | Recharge | jio, jio prepaid, reliance jio
+Vi | Recharge | vodafone, vodafone idea
+BSNL | Recharge | bsnl
+- | Recharge | recharge, prepaid, topup, top-up, top up
+Tata Power | Bills | tata power, tatapower
+MSEDCL | Bills | msedcl, mahavitaran, mahadiscom
+Adani Electricity | Bills | adani electricity
+BESCOM | Bills | bescom
+Mahanagar Gas | Bills | mahanagar gas
+Tata Play | Bills | tata play, tata sky
+Google | Bills | google cloud, google one
+Apple | Bills | apple.com/bill, apple services, itunes
+- | Bills | electricity, broadband, postpaid, water bill, gas bill, internet bill, fibernet, wifi, dth, insurance, premium, bill payment, billdesk, bharat billpay, bbps, property tax, municipal corporation, traffic challan, gas agency, lpg, credit card payment, credit card bill, cc payment, landline, netc bill
+LIC | Bills | lic of india, lic premium, life insurance corporation
+CRED | Bills | cred, cred club, dreamplug
+Udemy | Education | udemy
+Coursera | Education | coursera
+Unacademy | Education | unacademy
+BYJU'S | Education | byjus, byju's
+Physics Wallah | Education | physics wallah
+- | Education | school, college, university, tuition, classes, coaching, academy, institute, school fee, school fees, exam fee, exam fees, vidyalaya, vidyalay, education, library, books, स्कूल, विद्यालय, कॉलेज, शाळा, शाळेची, शाळेचे, महाविद्यालय, શાળા, કોલેજ, பள்ளி, கல்லூரி, పాఠశాల, కళాశాల, స్కూల్, স্কুল, কলেজ, বিদ্যালয়, ಶಾಲೆ, ಶಾಲಾ, ಕಾಲೇಜು, സ്കൂൾ, കോളേജ്, ਸਕੂਲ, ਕਾਲਜ
+Haldiram's | Food | haldiram's
+Bikanervala | Food | bikanervala, bikaner sweets
+- | Food | saravana bhavan, saravanaa bhavan, sangeetha veg, adyar ananda bhavan, a2b
+- | Food | bbq nation
+- | Food | chai point, chaipoint
+Wow! Momo | Food | wow momo, wow! momo
+- | Food | rebel foods, ovenstory
+- | Food | monginis, karachi bakery
+- | Food | natural ice cream, naturals ice cream, baskin robbins, havmor, amul parlour
+- | Groceries | ratnadeep, vijetha supermarket, nilgiris, heritage fresh, vishal mega mart, metro cash
+- | Groceries | mother dairy, nandini milk, aavin, verka, milma
+- | Shopping | nalli, pothys, chennai silks, kalyan silks, rmkv, fabindia, manyavar
+- | Shopping | kalyan jewellers, malabar gold, joyalukkas, senco gold, png jewellers
+- | Shopping | poorvika, sangeetha mobiles, bajaj electronics, girias, pai international
+- | Groceries | trader joe's, trader joes, whole foods, kroger, safeway, publix, costco, aldi, lidl, tesco, sainsbury's, sainsburys, asda, morrisons, waitrose, rewe, edeka, carrefour, mercadona, woolworths, albert heijn, fairprice, naivas
+- | Groceries | 7-eleven, 7 eleven, familymart, lawson
+- | Shopping | walmart, best buy, home depot, john lewis, argos, media markt, mediamarkt
+- | Food | bhavan, bhawan, ristorante, restaurante, brasserie, tiffins, vada pav, lassi, food court, diner, pizzeria, bhojanalay, khanavali, upahar, bandhu mithai, mithaiwala
+- | Groceries | provision stores, grocers, sabzi, supermercado, supermarkt, supermarché
+- | Shopping | silks, saree, textile, digital store, electronic, watches, cosmetics, gift shop, handloom
+- | Bills | meralco, electric bill, power company, water board, jal board, con edison, pg&e, british gas, octopus energy
+Zerodha | SIP/Investment | zerodha
+Groww | SIP/Investment | groww, nextbillion technology
+Upstox | SIP/Investment | upstox
+Angel One | SIP/Investment | angel one
+INDmoney | SIP/Investment | indmoney
+Kuvera | SIP/Investment | kuvera
+- | SIP/Investment | sip, mutual fund, mutual funds, systematic investment, indian clearing corp, iccl, bse star, nps, ppf, nach mf, amc, dividend, redemption, recurring deposit, fixed deposit, demat, ipo, epf contribution, securities
+- | EMI/Loan | emi, loan, loan repayment, home loan, personal loan, car loan, finserv, bajaj finance, bajaj finserv, instalment, installment, lending, ach d, ईएमआई, ईएमआय, लोन, कर्जाचा, ઈએમઆઈ, લોન, இஎம்ஐ, கடன், ఈఎంఐ, లోన్, ইএমআই, ঋণ, ಇಎಂಐ, ಸಾಲ, ഇഎംഐ, വായ്പ, ਈਐਮਆਈ, ਲੋਨ
+- | Rent | rent, house rent, flat rent, room rent, society maintenance, maintenance charges, pg rent, housing society, co-op hsg, किराया, भाडे, ભાડું, வாடகை, అద్దె, ভাড়া, ಬಾಡಿಗೆ, വാടക, ਕਿਰਾਇਆ
+- | Salary | salary, payroll, wages, stipend, pension, sal credit, वेतन, सैलरी, तनख्वाह, पेंशन, पगार, पगाराचे, निवृत्तीवेतन, પગાર, પેન્શન, சம்பளம், ஓய்வூதியம், జీతం, పెన్షన్, বেতন, পেনশন, ಸಂಬಳ, ವೇತನ, ಪಿಂಚಣಿ, ശമ്പളം, പെൻഷൻ, ਤਨਖਾਹ, ਤਨਖ਼ਾਹ, ਪੈਨਸ਼ਨ, gehalt, salaire, nómina, salário
+- | Interest | interest, int.pd, int pd, fd interest, sb int, ब्याज, व्याज, વ્યાજ, வட்டி, వడ్డీ, সুদ, ಬಡ್ಡಿ, പലിശ, ਵਿਆਜ
+- | Cashback | cashback, cash back
+- | Refund | refund, reversal, reversed
+- | Commission | commission, brokerage, referral bonus
+- | Gifts & Rewards | gift card, gift voucher, reward, rewards, gift
+- | Business | merchant settlement, settlement, vendor payment, invoice payment
+- | Cash | cash withdrawal, atm withdrawal, atm wdl, cash wdl, atm cash

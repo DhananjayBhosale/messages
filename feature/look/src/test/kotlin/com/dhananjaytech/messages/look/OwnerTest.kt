@@ -1,0 +1,164 @@
+package com.dhananjaytech.messages.look
+
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.core.app.ActivityOptionsCompat
+import com.dhananjaytech.messages.design.phone.LocalOwnerCheck
+import com.dhananjaytech.messages.design.phone.OwnerCheck
+import com.dhananjaytech.messages.fake.FakeAppGraph
+import com.dhananjaytech.messages.model.settings.AppSettings
+import com.dhananjaytech.messages.model.settings.LockScope
+import com.dhananjaytech.messages.model.settings.LockSettings
+import com.dhananjaytech.messages.model.settings.SettingsCodec
+import com.dhananjaytech.messages.testing.intoView
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** All settings hold the locks, so nobody may take them out, bring them in or reset them but the owner of the phone. */
+internal class OwnerTest : Stage() {
+    @get:Rule val folder = TemporaryFolder()
+
+    private class Phone(override val ready: Boolean = true, var passes: Boolean = true) : OwnerCheck {
+        var asked = 0
+        override fun ask(title: String, onResult: (Boolean) -> Unit) { asked++; onResult(passes) }
+    }
+
+    /** The phone's page for a file: it opens once for each tap that got so far, and gives [file]. */
+    private inner class Files(val file: File) : ActivityResultRegistryOwner {
+        var opened = 0
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                opened++
+                @Suppress("UNCHECKED_CAST")
+                dispatchResult(requestCode, Uri.fromFile(file) as O)
+            }
+        }
+    }
+
+    private val locked = LockSettings(scope = LockScope.WHOLE_APP, also = setOf(LockScope.MONEY))
+    private val files by lazy { Files(folder.newFile("settings.json")) }
+
+    private fun open(phone: Phone, lock: LockSettings = locked): FakeAppGraph {
+        val graph = graph { it.copy(lock = lock) }
+        show(graph) {
+            CompositionLocalProvider(LocalOwnerCheck provides phone, LocalActivityResultRegistryOwner provides files) { DeveloperOptionsScreen(graph, {}, {}) }
+        }
+        return graph
+    }
+
+    private fun tap(text: String) { rule.onNodeWithText(text).intoView().performClick(); settle() }
+
+    /** Files are read and written on another thread. */
+    private fun settle() = repeat(5) { Thread.sleep(20); rule.waitForIdle() }
+
+    private fun reset() {
+        tap("Reset everything")
+        rule.onAllNodesWithText("Reset").onLast().performClick()
+        settle()
+    }
+
+    @Test fun exportAsksTheOwner() {
+        val phone = Phone()
+        open(phone)
+        tap("Export settings")
+        assertEquals(1, phone.asked)
+        assertEquals(locked, SettingsCodec.decode(files.file.readText())!!.lock)
+    }
+
+    @Test fun aCancelledExportWritesNothing() {
+        val phone = Phone(passes = false)
+        open(phone)
+        tap("Export settings")
+        assertEquals(1, phone.asked)
+        assertEquals(0, files.opened)
+        assertEquals("", files.file.readText())
+    }
+
+    @Test fun importAsksTheOwner() {
+        val phone = Phone()
+        files.file.writeText(SettingsCodec.encode(AppSettings(look = still, startDone = true)))
+        val graph = open(phone)
+        tap("Import settings")
+        assertEquals(1, phone.asked)
+        assertEquals(LockScope.OFF, graph.now.lock.scope)
+    }
+
+    @Test fun aCancelledImportKeepsTheLock() {
+        val phone = Phone(passes = false)
+        files.file.writeText(SettingsCodec.encode(AppSettings(look = still, startDone = true)))
+        val graph = open(phone)
+        tap("Import settings")
+        assertEquals(1, phone.asked)
+        assertEquals(0, files.opened)
+        assertEquals(locked, graph.now.lock)
+    }
+
+    @Test fun resetAsksTheOwner() {
+        val phone = Phone()
+        val graph = open(phone)
+        reset()
+        assertEquals(1, phone.asked)
+        assertEquals(LockScope.OFF, graph.now.lock.scope)
+        // Undo brings the lock back, and nobody has to prove anything for a stronger lock.
+        tapUndo()
+        assertEquals(1, phone.asked)
+        assertEquals(locked, graph.now.lock)
+    }
+
+    @Test fun aCancelledResetKeepsEverything() {
+        val phone = Phone(passes = false)
+        val graph = open(phone)
+        val before = graph.now
+        reset()
+        assertEquals(1, phone.asked)
+        assertEquals(before, graph.now)
+    }
+
+    /** An import that brings a lock can be undone only by the owner. */
+    @Test fun undoCannotTakeALockAway() {
+        val phone = Phone(passes = false)
+        files.file.writeText(SettingsCodec.encode(AppSettings(look = still, startDone = true, lock = locked)))
+        val graph = open(phone, LockSettings())
+        tap("Import settings")
+        assertEquals("no lock is on, so there is nothing to protect", 0, phone.asked)
+        assertEquals(locked, graph.now.lock)
+        tapUndo()
+        assertEquals(1, phone.asked)
+        assertEquals(locked, graph.now.lock)
+    }
+
+    @Test fun withoutALockNobodyIsAsked() {
+        val phone = Phone(passes = false)
+        val graph = open(phone, LockSettings())
+        tap("Export settings")
+        assertTrue(files.file.length() > 0)
+        // "Settings saved" lies over the last row for three seconds.
+        rule.mainClock.advanceTimeBy(4_000)
+        reset()
+        assertEquals(0, phone.asked)
+        assertFalse(graph.now.look == still)
+    }
+
+    @Test fun aLockOfOneChatIsEnoughToAsk() {
+        val phone = Phone(passes = false)
+        val graph = open(phone, LockSettings(scope = LockScope.CHOSEN_CHATS, chats = setOf(aai)))
+        reset()
+        assertEquals(1, phone.asked)
+        assertEquals(setOf(aai), graph.now.lock.chats)
+    }
+
+    private fun tapUndo() { rule.onNodeWithText("Undo").performClick(); settle() }
+}

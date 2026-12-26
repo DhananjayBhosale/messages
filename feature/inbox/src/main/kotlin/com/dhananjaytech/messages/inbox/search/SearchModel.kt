@@ -1,0 +1,177 @@
+package com.dhananjaytech.messages.inbox.search
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
+import androidx.paging.filter
+import androidx.paging.map
+import com.dhananjaytech.messages.design.icon.icon
+import com.dhananjaytech.messages.design.phone.SafeWrites
+import com.dhananjaytech.messages.inbox.common.PlaceCounts
+import com.dhananjaytech.messages.inbox.common.placeCounts
+import com.dhananjaytech.messages.inbox.home.TabUi
+import com.dhananjaytech.messages.inbox.row.Makers
+import com.dhananjaytech.messages.inbox.row.Picture
+import com.dhananjaytech.messages.inbox.row.RowUi
+import com.dhananjaytech.messages.inbox.row.isMoney
+import com.dhananjaytech.messages.inbox.row.locks
+import com.dhananjaytech.messages.inbox.select.Selection
+import com.dhananjaytech.messages.inbox.text.Words
+import com.dhananjaytech.messages.inbox.text.zoneId
+import com.dhananjaytech.messages.model.AppGraph
+import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.Conversation
+import com.dhananjaytech.messages.model.ConversationAction
+import com.dhananjaytech.messages.model.ConversationFilter
+import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.ConversationKind
+import com.dhananjaytech.messages.model.MessageAction
+import com.dhananjaytech.messages.model.MessageId
+import com.dhananjaytech.messages.model.SearchHit
+import com.dhananjaytech.messages.model.SearchQuery
+import java.time.LocalDate
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.plus
+
+/** One message found. [matches] are places in [text]. */
+@Immutable
+internal data class HitUi(
+    val id: MessageId, val chat: ConversationId, val title: String, val picture: Picture, val text: String, val matches: List<IntRange>, val time: String,
+    val sim: com.dhananjaytech.messages.design.component.SimStyle?, val starred: Boolean, val spoken: String,
+    /** A payment or a bill: not found while Money is locked. */ val money: Boolean = false, /** [text] without amounts, when the user locks Money. */ val quiet: String? = null, val simName: Boolean = false,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class SearchModel(private val graph: AppGraph, val inChat: ConversationId?, private val work: CoroutineContext = Dispatchers.Default) : ViewModel() {
+    val settings = graph.settings.settings
+    val sims = graph.sims.sims
+    val writes = SafeWrites(viewModelScope)
+    private val zone = MutableStateFlow(graph.clock.zoneId())
+    private val locks = graph.locks()
+    private val makers = Makers(graph, viewModelScope, work) { it.copy(headings = false) }
+    fun speak(words: Words, today: LocalDate) { zone.value = words.zone; makers.speak(words, today) }
+    suspend fun check() = makers.check()
+
+    /** The field writes here at once, and each letter is searched at once. The search for the letters before it stops. */
+    var text by mutableStateOf("")
+        private set
+    private val typed = MutableStateFlow("")
+    val filters = MutableStateFlow(Filters())
+
+    fun type(value: String) { text = value; typed.value = value }
+    fun change(edit: (Filters) -> Filters) { filters.value = edit(filters.value) }
+
+    private fun <T> Flow<T>.keep(first: T): StateFlow<T> = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), first)
+
+    val query: StateFlow<SearchQuery> = combine(typed, filters, locks, zone) { words, f, l, z ->
+        // Payments that a lock hides are not asked for, or every page of them is read before the first result.
+        (if (l.money) f.copy(amount = null) else f).query(words, z, inChat).copy(withoutPayments = l.money)
+    }.distinctUntilChanged().keep(Filters().query("", zone.value, inChat))
+
+    /** The question whose results the list went to the top for. The same question again, after a visit to a chat, keeps its place. */
+    var top: SearchQuery? = null
+
+    val hits: Flow<PagingData<HitUi>> = combine(query.flatMapLatest { if (it.isEmpty) flowOf(PagingData.empty()) else graph.search.search(it) }.cachedIn(viewModelScope), makers.maker.filterNotNull(), locks, makers.changes) { data, m, l, _ ->
+        // Even the fact that a word was found says something about a locked message.
+        data.filter { !l.hides(it.message.conversationId, it.message.isMoney) }.map { hit ->
+            val chat = makers.chat(hit.message.conversationId)
+            hit(hit, m.row((chat ?: hit.orphan()).copy(last = hit.message, unreadCount = 0, pinned = false, draft = null)), m)
+        }
+    }.cachedIn(viewModelScope + work)
+
+    /** Null while a new question is being answered, and while Money is locked: then nobody knows how many messages it hides. */
+    val count: StateFlow<Int?> = combine(query, locks, ::Pair).flatMapLatest { (q, l) ->
+        if (q.isEmpty || l.money) return@flatMapLatest flowOf(null)
+        val hidden = l.chats.filter { q.conversationId == null || q.conversationId == it }.map { graph.search.count(q.copy(conversationId = it)) }
+        combine(listOf(graph.search.count(q)) + hidden) { n -> (n.first() - n.drop(1).sum()).coerceAtLeast(0) as Int? }.onStart { emit(null) }
+    }.keep(null)
+
+    private fun hit(hit: SearchHit, row: RowUi, m: com.dhananjaytech.messages.inbox.row.RowMaker): HitUi {
+        val body = hit.message.body
+        val hides = m.prefs.hideAmounts || m.prefs.hideCodes
+        // Hidden figures stay hidden here too. Their places move, so the marks are left out when the words changed.
+        val shown = if (hides) m.plain(body, hit.message.insight?.detail) else body
+        val (text, matches) = excerpt(shown, if (shown == body) hit.matches else emptyList())
+        return HitUi(
+            hit.message.id, hit.message.conversationId, row.title, row.picture, text, matches, row.time, row.sim, hit.message.starred,
+            listOf(row.title, text, m.words.spokenTime(hit.message.at, m.today)).joinToString(", "),
+            hit.message.isMoney, if (m.prefs.moneyLock) excerpt(m.plain(body, hit.message.insight?.detail, hideAmounts = true), emptyList()).first else null, row.simName,
+        )
+    }
+
+    private fun SearchHit.orphan() = Conversation(
+        message.conversationId, conversationTitle, ConversationKind.PERSON, emptyList(), listOf(message.address), null, CategoryId.PERSONAL, last = message,
+    )
+
+    val recent = graph.search.recent.keep(emptyList())
+
+    /** Real senders of this phone, so a tap always finds something. */
+    val ideas: StateFlow<List<String>> = graph.conversations.top(ConversationFilter(), 24).map { list -> list.map { it.title }.filter { t -> t.any(Char::isLetter) }.distinct().take(4) }.distinctUntilChanged().keep(emptyList())
+
+    val places: StateFlow<PlaceCounts> = graph.placeCounts().keep(PlaceCounts())
+
+    val tabs: StateFlow<List<TabUi>> = makers.maker.filterNotNull().map { m -> m.categories.filter { it.id != CategoryId.ALL }.map { TabUi(it.id, m.words.name(it), it.icon, androidx.compose.ui.graphics.Color(it.colour)) } }
+        .distinctUntilChanged().keep(emptyList())
+
+    private val asked = MutableStateFlow("")
+    fun ask(name: String) { asked.value = name }
+
+    /** People and companies for the Person filter, newest first. */
+    val people: StateFlow<List<RowUi>> = combine(graph.conversations.top(ConversationFilter(), 1_000), asked, makers.maker.filterNotNull()) { list, name, m ->
+        val wanted = name.trim()
+        list.asSequence().filter { c -> wanted.isEmpty() || c.title.contains(wanted, ignoreCase = true) || c.participants.any { it.address.contains(wanted, ignoreCase = true) } }.take(60).map(m::row).toList()
+    }.flowOn(work).keep(emptyList())
+
+    /** A word is worth keeping once it led somewhere. */
+    fun keep() { text.trim().takeIf { it.length > 1 && inChat == null }?.let { word -> writes.write(tell = false) { graph.search.remember(word) } } }
+    // ---------- picked results ----------
+
+    val selection = Selection<MessageId>()
+    private val chats = HashMap<MessageId, ConversationId>()
+
+    /** The chats of the picked messages. They stay known when the results change under the finger. */
+    val pickedChats: Set<ConversationId> get() = selection.ids.mapNotNullTo(LinkedHashSet()) { chats[it] }
+
+    fun pick(hit: HitUi) {
+        chats[hit.id] = hit.chat
+        if (selection.on) selection.toggle(hit.id) else selection.start(hit.id)
+    }
+
+    fun pick(all: List<HitUi>) {
+        all.forEach { chats[it.id] = it.chat }
+        selection.set(all.mapTo(LinkedHashSet()) { it.id })
+    }
+
+    /** Only the picked messages. */
+    fun act(action: MessageAction) = selection.ids.let { ids -> selection.stop(); if (ids.isNotEmpty()) writes.write { graph.messages.apply(ids, action) } }
+
+    /** The whole chats, because only a chat can be moved, archived or blocked. */
+    fun act(ids: Set<ConversationId>, action: ConversationAction) { selection.stop(); if (ids.isNotEmpty()) writes.write { graph.conversations.apply(ids, action) } }
+    fun move(ids: Set<ConversationId>, to: CategoryId, always: Boolean) { selection.stop(); writes.write { graph.conversations.move(ids, to, always); check() } }
+
+    suspend fun chatsOf(ids: Set<ConversationId>): List<Conversation> = ids.mapNotNull { graph.conversations.conversation(it).first() }
+    fun row(chat: Conversation): RowUi? = makers.maker.value?.row(chat)
+
+    fun clearRecent() = writes.write { graph.search.clearRecent() }
+}

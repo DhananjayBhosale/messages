@@ -1,0 +1,177 @@
+package com.dhananjaytech.messages.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dhananjaytech.messages.design.R as DesignR
+import com.dhananjaytech.messages.design.component.AppCard
+import com.dhananjaytech.messages.design.component.AppSheet
+import com.dhananjaytech.messages.design.component.AppText
+import com.dhananjaytech.messages.design.component.RadioRow
+import com.dhananjaytech.messages.design.component.ReorderGrip
+import com.dhananjaytech.messages.design.component.ReorderList
+import com.dhananjaytech.messages.design.component.RoundButton
+import com.dhananjaytech.messages.design.component.SettingRow
+import com.dhananjaytech.messages.design.component.TileTint
+import com.dhananjaytech.messages.design.component.ref
+import com.dhananjaytech.messages.design.icon.LineIcons
+import com.dhananjaytech.messages.design.icon.TileIcon
+import com.dhananjaytech.messages.design.icon.icon
+import com.dhananjaytech.messages.design.icon.label
+import com.dhananjaytech.messages.design.text.rememberTimes
+import com.dhananjaytech.messages.design.theme.AppTheme
+import com.dhananjaytech.messages.model.AppGraph
+import com.dhananjaytech.messages.model.Category
+import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.settings.LockScreenText
+import com.dhananjaytech.messages.model.settings.NotificationButton
+import com.dhananjaytech.messages.model.settings.NotificationSettings
+import com.dhananjaytech.messages.model.settings.NotifyMode
+import com.dhananjaytech.messages.model.settings.QuietNight
+import java.time.LocalTime
+
+internal const val MAX_BUTTONS = 3
+
+@Composable
+internal fun NotificationsPage(graph: AppGraph, back: () -> Unit, modifier: Modifier) {
+    val page = rememberPageState(graph)
+    val settings = graph.settingsNow()
+    val now = settings.notifications
+    val times = rememberTimes(graph.clock, settings.language.use24Hour)
+    val categories by graph.categories.categories.collectAsStateWithLifecycle(emptyList())
+    val context = LocalContext.current
+    var asking by remember { mutableStateOf<CategoryId?>(null) }
+    var buttons by remember { mutableStateOf(false) }
+    fun change(edit: (NotificationSettings) -> NotificationSettings) = page.change { it.copy(notifications = edit(it.notifications)) }
+
+    SettingsPage(stringResource(R.string.settings_notifications), back, modifier, page.toast) {
+        Sample(now)
+        ChoiceCard(stringResource(R.string.settings_lock_text), LockScreenText.entries, now.lockScreen, { stringResource(it.title()) }, { pick -> change { it.copy(lockScreen = pick) } })
+        AppCard {
+            LinkRow(
+                LineIcons.Grid.ref, stringResource(R.string.settings_buttons), { buttons = true },
+                now.buttons.map { it.label() }.joinToString().ifEmpty { stringResource(R.string.settings_none) }, TileTint.Violet, first = true,
+            )
+            SwitchRow(TileIcon.NewSmsAlerts.ref, stringResource(R.string.settings_preview), now.preview, { on -> change { it.copy(preview = on) } })
+            SwitchRow(LineIcons.Swipe.ref, stringResource(R.string.settings_vibrate), now.vibrate, { on -> change { it.copy(vibrate = on) } }, TileTint.Teal)
+            LinkRow(TileIcon.SystemNotificationSettings.ref, stringResource(R.string.settings_sounds), { context.openFirst(context.pagesFor(com.dhananjaytech.messages.model.HealthFix.NOTIFICATION_SETTINGS)) })
+        }
+        val night = stringResource(R.string.settings_quiet_hours, times.shortTime(LocalTime.of(QuietNight.FROM_HOUR, 0)), times.shortTime(LocalTime.of(QuietNight.UNTIL_HOUR, 0)))
+        ChoiceCard(stringResource(R.string.settings_quiet), listOf(false, true), now.quietAtNight, { if (it) night else stringResource(DesignR.string.common_off) }, { on -> change { it.copy(quietAtNight = on) } })
+        if (now.quietAtNight) Note(stringResource(R.string.settings_quiet_note))
+        val listed = categories.filter { it.holdsMessages }
+        if (listed.isNotEmpty()) AppCard {
+            listed.forEachIndexed { i, category ->
+                LinkRow(category.icon, category.label(), { asking = category.id }, now.modeOf(category.id).label(), androidx.compose.ui.graphics.Color(category.colour), first = i == 0)
+            }
+        }
+    }
+
+    categories.firstOrNull { it.id == asking }?.let { category ->
+        ModeSheet(category, now.modeOf(category.id), { mode -> change { it.copy(categories = it.categories + (category.id to mode)) } }) { asking = null }
+    }
+    if (buttons) ButtonsSheet(now.buttons, { next -> change { it.copy(buttons = next) } }) { buttons = false }
+}
+
+/** The model's rule: a category that is not in the map makes a sound. */
+internal fun NotificationSettings.modeOf(id: CategoryId): NotifyMode = categories[id] ?: NotifyMode.SOUND
+
+internal fun LockScreenText.title() = when (this) {
+    LockScreenText.ALL -> R.string.settings_lock_text_all
+    LockScreenText.HIDE_CODES -> R.string.settings_lock_text_codes
+    LockScreenText.HIDE_ALL -> R.string.settings_lock_text_none
+}
+
+@Composable
+private fun ModeSheet(category: Category, mode: NotifyMode, onPick: (NotifyMode) -> Unit, onDismiss: () -> Unit) {
+    AppSheet(onDismiss, title = category.label()) { closer ->
+        AppCard {
+            NotifyMode.entries.forEachIndexed { i, option ->
+                RadioRow(
+                    option.label(), option == mode, { onPick(option); closer.close { } }, divider = i > 0,
+                    leading = {
+                        when (option) {
+                            NotifyMode.SOUND -> RowTile(LineIcons.Bell.ref, TileTint.Green)
+                            NotifyMode.SILENT -> RowTile(LineIcons.Mute.ref, TileTint.Gold)
+                            NotifyMode.NONE -> RowTile(LineIcons.Close.ref, TileTint.Grey)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Chosen buttons on top in their order, the rest below. */
+@Composable
+private fun ButtonsSheet(chosen: List<NotificationButton>, onChange: (List<NotificationButton>) -> Unit, onDismiss: () -> Unit) {
+    AppSheet(onDismiss, title = stringResource(R.string.settings_buttons_title)) { ButtonsEditor(chosen, onChange) }
+}
+
+@Composable
+internal fun ButtonsEditor(chosen: List<NotificationButton>, onChange: (List<NotificationButton>) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (chosen.isNotEmpty()) AppCard {
+            ReorderList(chosen, key = { it.name }, onMove = onChange) { item, handle, _ ->
+                SettingRow(
+                    item.label(), leading = { RowTile(item.icon().ref) },
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RoundButton(LineIcons.Close, stringResource(DesignR.string.common_remove_named, item.label()), { onChange(chosen - item) }, filled = false)
+                            ReorderGrip(handle)
+                        }
+                    },
+                )
+            }
+        }
+        val full = chosen.size >= MAX_BUTTONS
+        AppCard {
+            (NotificationButton.entries - chosen.toSet()).forEachIndexed { i, item ->
+                SettingRow(
+                    item.label(), leading = { RowTile(item.icon().ref, TileTint.Grey) }, divider = i > 0, enabled = !full, arrow = false,
+                    onClick = { onChange(chosen + item) }, trailing = { com.dhananjaytech.messages.design.component.AppIcon(LineIcons.Plus, size = 20.dp, tint = AppTheme.colors.inkSoft) },
+                )
+            }
+        }
+    }
+}
+
+/** A notification on the lock screen as these settings draw it. The message is invented. */
+@Composable
+private fun Sample(now: NotificationSettings) {
+    val colors = AppTheme.colors
+    val type = AppTheme.type
+    AppCard(Modifier.semantics(mergeDescendants = true) { }) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), Arrangement.spacedBy(12.dp)) {
+            RowTile(LineIcons.Message.ref)
+            Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
+                AppText(stringResource(R.string.settings_title_app), style = type.meta, color = colors.inkSoft)
+                val shown = now.preview && now.lockScreen != LockScreenText.HIDE_ALL
+                AppText(stringResource(if (shown) R.string.settings_sample_sender else DesignR.string.common_new_message), style = type.bodyStrong)
+                if (shown) {
+                    val code = if (now.lockScreen == LockScreenText.HIDE_CODES) "••• •••" else "482 913"
+                    AppText(stringResource(R.string.settings_sample_text, code))
+                    FlowRow(Modifier.padding(top = 6.dp), Arrangement.spacedBy(18.dp)) {
+                        now.buttons.forEach { AppText(it.label(), Modifier.heightIn(min = 24.dp), type.label, colors.onAccentSoft, maxLines = 1) }
+                    }
+                }
+            }
+        }
+    }
+}

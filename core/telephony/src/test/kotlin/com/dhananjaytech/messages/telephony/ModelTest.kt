@@ -1,0 +1,330 @@
+package com.dhananjaytech.messages.telephony
+
+import com.dhananjaytech.messages.intel.MessageKind
+import com.dhananjaytech.messages.intel.ModelAnswer
+import com.dhananjaytech.messages.intel.ModelDirection
+import com.dhananjaytech.messages.intel.ModelInput
+import com.dhananjaytech.messages.intel.ModelMoney
+import com.dhananjaytech.messages.intel.ModelReader
+import com.dhananjaytech.messages.intel.ModelReading
+import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.settings.AppSettings
+import com.dhananjaytech.messages.model.settings.NotifyMode
+import com.dhananjaytech.messages.telephony.Phone.Companion.ASHA
+import com.dhananjaytech.messages.telephony.Phone.Companion.RAVI
+import com.dhananjaytech.messages.telephony.alarm.SystemAlarms
+import com.dhananjaytech.messages.telephony.notify.Notifier
+import com.dhananjaytech.messages.telephony.receive.BeforeUnlock
+import com.dhananjaytech.messages.telephony.receive.Inbound
+import com.dhananjaytech.messages.telephony.receive.IncomingKind
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The small AI model beside the rules, when a message arrives (docs/build/AI_IN_APP.md, "A new message"). */
+@RunWith(RobolectricTestRunner::class)
+class ModelTest {
+    private val phone = Phone()
+    private val ports get() = phone.ports
+    private val otp = "Your code is 482916"
+    private val gates = CopyOnWriteArrayList<CountDownLatch>()
+
+    @After fun stop() { gates.forEach { it.countDown() }; phone.stop() }
+
+    /** What the model was asked, and what it does with it. */
+    private inner class Reader(val answer: (String) -> ModelReading?) : ModelReader {
+        val asked = CopyOnWriteArrayList<String>()
+        override fun read(sender: String, body: String): ModelReading? { asked += body; return answer(body) }
+        override fun readAll(messages: List<ModelInput>, workers: Int) = messages.map { read(it.sender, it.body) }
+    }
+
+    /** A new process of the app with this model. */
+    private fun model(answer: (String) -> ModelReading?): Reader = Reader(answer).also { ports.model = it; phone.start() }
+
+    private fun says(kind: MessageKind) = ModelReading(
+        ModelAnswer(kind, 0.99f, alone = true, overRules = true), ModelAnswer(ModelMoney.NONE, 0.99f, true, true), ModelAnswer(ModelDirection.NONE, 0.99f, true, true), emptyList(), veto = false, cut = false,
+    )
+    private fun gate() = CountDownLatch(1).also { gates += it }
+
+    private fun deliver(body: String, from: String = ASHA): Long {
+        phone.time += 60_000
+        val begin = System.nanoTime()
+        runBlocking { phone.deliver(phone.sms(body, from)) }
+        return (System.nanoTime() - begin) / 1_000_000
+    }
+    private val only get() = phone.shown.single().notification
+    private fun stamp() = only.extras.getString(Notifier.STAMP)
+    private fun finished() = assertTrue(phone.journal.open().isEmpty())
+    private fun readings() = ports.read.values.map { it.kind.value }
+    private fun row(n: Int) = StoredRef(Store.SMS, phone.store.rows("sms")[n]["_id"]!!.toLong())
+
+    // ---- In time
+
+    @Test fun `the model answers in time - one notification with both answers, and the index gets the reading`() {
+        val model = model { Thread.sleep(40); says(MessageKind.SCAM) }
+        deliver("Dinner at 8?")
+        assertEquals("Likely a scam", only.title())
+        assertEquals(listOf(MessageKind.SCAM), readings())
+        assertEquals(listOf("Dinner at 8?"), model.asked.toList())
+        assertEquals(1, ports.previews.get(), "the rules read it once")
+        finished()
+    }
+
+    @Test fun `the model starts while the rules still read`() {
+        val asked = gate()
+        model { asked.countDown(); null }
+        var together = false
+        ports.previewing = { together = asked.await(5, java.util.concurrent.TimeUnit.SECONDS) }
+        deliver("Dinner at 8?")
+        assertTrue(together)
+    }
+
+    @Test fun `the answers cannot be put together - the rules alone, and the message is in the index`() {
+        model { says(MessageKind.SCAM) }
+        ports.joining = { error("the join is broken") }
+        deliver("Dinner at 8?")
+        assertEquals(listOf("Dinner at 8?"), only.lines())
+        assertEquals(1, ports.indexed.size)
+        finished()
+    }
+
+    // ---- Nobody waits
+
+    @Test fun `no model in the app - nothing waits and nothing asks`() {
+        ports.joining = { error("nothing to join") }
+        deliver("Dinner at 8?")
+        assertEquals(listOf("Dinner at 8?"), only.lines())
+        assertTrue(ports.read.isEmpty())
+        finished()
+    }
+
+    /** What the first post of a notification needs, with a model that never answers. */
+    private fun shownAfter(body: String): Long {
+        val hang = gate()
+        model { hang.await(); null }
+        ports.sorting = { gate().await() }
+        ports.previewing = {}
+        phone.time += 60_000
+        val added = phone.journal.add(phone.sms(body))
+        val begin = System.nanoTime()
+        phone.launch { phone.telephony.inbound.receive(added) }
+        while (phone.shown.isEmpty()) { assertTrue(System.nanoTime() - begin < 5_000_000_000); Thread.sleep(1) }
+        return (System.nanoTime() - begin) / 1_000_000
+    }
+
+    @Test fun `a sure code and a saved contact do not wait, all others at most the limit`() {
+        deliver("the first one loads everything")
+        fun clear() = phone.app.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+        fun best(body: String) = (1..3).minOf { clear(); shownAfter(body) }
+        val code = best(otp)
+        val other = best("Dinner at 8?")
+        ports.names[ASHA] = "Asha"
+        val contact = best("Dinner at 8?")
+        println("TIME code $code ms, saved contact $contact ms, others $other ms")
+        assertTrue(code < Inbound.MODEL_WAIT, "a code: $code ms")
+        assertTrue(contact < Inbound.MODEL_WAIT, "a saved contact: $contact ms")
+        assertTrue(other in Inbound.MODEL_WAIT..Inbound.MODEL_WAIT + 600, "others: $other ms")
+    }
+
+    // ---- Slow, broken
+
+    @Test fun `the model hangs - the rules alone, and the receiver does not wait for it`() {
+        val hang = gate()
+        model { hang.await(); null }
+        assertTrue(deliver("Dinner at 8?") < 3_000)
+        assertEquals(listOf("Dinner at 8?"), only.lines())
+        assertFalse(only.isSilent())
+        finished()
+        assertNull(phone.alarm(SystemAlarms.RECOVER))
+    }
+
+    @Test fun `models that hang do not stop the messages after them`() {
+        val hang = gate()
+        model { hang.await(); null }
+        repeat(12) { deliver("Dinner at $it?") }
+        assertEquals(12, only.lines().size)
+        finished()
+    }
+
+    @Test fun `the model throws - the rules alone`() {
+        for (error in listOf<() -> Throwable>({ IllegalStateException("broken") }, { UnsatisfiedLinkError("no library") }, { OutOfMemoryError("full") })) {
+            phone.app.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+            model { throw error() }
+            assertTrue(deliver("Dinner at 8?") < 3_000)
+            assertEquals("Dinner at 8?", only.lines().last())
+            finished()
+        }
+        assertTrue(ports.read.isEmpty())
+    }
+
+    // ---- Late
+
+    /** The model answers [kind] when the notification of the rules is out. */
+    private fun late(body: String, kind: MessageKind, from: String = ASHA, between: () -> Unit = {}) {
+        val wait = gate()
+        model { if (it == body) { wait.await(); says(kind) } else null }
+        deliver(body, from)
+        between()
+        val index = ports.read.size
+        wait.countDown()
+        eventually("in the index") { ports.read.size == index + 1 }
+        // The correction comes right after the index. Nothing tells the end of one that changes nothing.
+        Thread.sleep(500)
+    }
+
+    @Test fun `late - a scam warning takes the place, silently`() {
+        late("Dinner at 8?", MessageKind.SCAM) { assertEquals(listOf("Dinner at 8?"), only.lines()); assertFalse(only.isSilent()) }
+        eventually("the warning") { only.title() == "Likely a scam" }
+        assertTrue(only.isSilent())
+        assertFalse("Dinner" in only.readable(), only.readable())
+        finished()
+    }
+
+    @Test fun `late - another layout and another category`() {
+        late("Your invoice is here", MessageKind.BILL)
+        eventually("the layout of a bill") { only.title() == "Airtel · ₹699" }
+        assertTrue(only.isSilent())
+        assertEquals("category:bills:sound", only.channelId)
+    }
+
+    @Test fun `late - the category alone puts it on the other channel, with its text`() {
+        late("Only today for you", MessageKind.OFFER)
+        eventually("the other channel") { only.channelId.startsWith("category:offers") }
+        assertEquals(listOf("Only today for you"), only.lines())
+        assertTrue(only.isSilent())
+    }
+
+    @Test fun `late - the same answer changes nothing on the screen`() {
+        var first: String? = null
+        late("Dinner at 8?", MessageKind.PERSONAL) { first = stamp() }
+        assertEquals(first, stamp())
+        assertEquals(listOf(MessageKind.PERSONAL), readings(), "but the index has it")
+    }
+
+    @Test fun `late - a sure code keeps its notification`() {
+        var first: String? = null
+        late(otp, MessageKind.SCAM) { first = stamp() }
+        assertEquals(first, stamp())
+        assertEquals(listOf(MessageKind.SCAM), readings())
+    }
+
+    @Test fun `late - removed by the user, it does not come back`() {
+        late("Dinner at 8?", MessageKind.SCAM) { phone.app.getSystemService(android.app.NotificationManager::class.java).cancelAll() }
+        assertTrue(phone.shown.isEmpty())
+    }
+
+    @Test fun `late - more than five seconds, only the index`() {
+        var first: String? = null
+        late("Dinner at 8?", MessageKind.SCAM) { first = stamp(); Thread.sleep(Inbound.MODEL_LATE + 100) }
+        assertEquals(first, stamp())
+        assertEquals(listOf(MessageKind.SCAM), readings())
+    }
+
+    @Test fun `late - the user wants nothing of the new category, so it goes`() {
+        ports.settingsState.value = AppSettings().let { it.copy(notifications = it.notifications.copy(categories = it.notifications.categories + (CategoryId.OFFERS to NotifyMode.NONE))) }
+        late("Only today for you", MessageKind.OFFER) { assertEquals(1, phone.shown.size) }
+        assertTrue(phone.shown.isEmpty())
+        assertTrue(phone.all.isEmpty(), "no empty group either")
+    }
+
+    @Test fun `late - the user wanted nothing of what the rules said, so this is its first notification`() {
+        ports.settingsState.value = AppSettings().let { it.copy(notifications = it.notifications.copy(categories = it.notifications.categories + (CategoryId.OFFERS to NotifyMode.NONE))) }
+        late("Big sale of my car, come", MessageKind.PERSONAL) { assertTrue(phone.shown.isEmpty()) }
+        assertEquals(listOf("Big sale of my car, come"), only.lines())
+        assertFalse(only.isSilent())
+    }
+
+    // ---- Several messages
+
+    @Test fun `late - only this message leaves the notification of the chat, on the screen and behind the buttons`() {
+        deliver("Hello")
+        val line = "Pay here now"
+        late(line, MessageKind.SCAM) { assertEquals(listOf("Hello", line), only.lines()) }
+        eventually("corrected") { phone.shown.size == 2 && phone.shown.any { it.notification.lines() == listOf("Hello") } }
+        val scam = phone.shown.single { it.notification.title() == "Likely a scam" }
+        val chat = phone.shown.single { it.tag != scam.tag }.notification
+        assertEquals(listOf("Hello"), chat.lines())
+        assertFalse(line in chat.readable(), chat.readable())
+        assertEquals(listOf(row(0).let { "${it.store}:${it.id}" }), chat.intentOf("Mark read").getStringArrayExtra("refs")!!.toList())
+        assertEquals(listOf(row(1).let { "${it.store}:${it.id}" }), scam.notification.intentOf("Delete").getStringArrayExtra("refs")!!.toList())
+        assertTrue(chat.isSilent() && scam.notification.isSilent())
+    }
+
+    @Test fun `late - a newer message came in the meantime and keeps its line`() {
+        late("Pay here now", MessageKind.SCAM) { deliver("Are you there?") }
+        assertEquals(setOf("Likely a scam", ASHA), phone.shown.map { it.notification.title() }.toSet())
+        eventually("the old line is gone") { phone.shown.single { it.notification.title() == ASHA }.notification.lines().size == 1 }
+        assertEquals(listOf("Are you there?"), phone.shown.single { it.notification.title() == ASHA }.notification.lines())
+    }
+
+    @Test fun `late - another category with a newer message below it - both lines in their order`() {
+        late("Only today for you", MessageKind.OFFER) { deliver("Are you there?") }
+        assertEquals(listOf("Only today for you", "Are you there?"), only.lines())
+    }
+
+    @Test fun `two messages at once - each gets its own answer, in time and late`() {
+        for (slow in listOf(0L, 700L)) {
+            phone.app.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+            ports.read.clear()
+            val both = java.util.concurrent.CyclicBarrier(2)
+            val model = model { body ->
+                both.await(5, java.util.concurrent.TimeUnit.SECONDS) // One does not wait for the other.
+                Thread.sleep(slow)
+                says(if ("Pay" in body) MessageKind.SCAM else MessageKind.PERSONAL)
+            }
+            phone.time += 60_000
+            val all = listOf(phone.sms("Pay here now $slow", ASHA), phone.sms("Dinner at 8? $slow", RAVI)).map(phone.journal::add)
+            all.map { phone.launch { phone.telephony.inbound.receive(it) } }.forEach { it.join(10_000) }
+            eventually("both are right, $slow") { phone.shown.map { it.notification.title() }.toSet() == setOf("Likely a scam", RAVI) }
+            eventually("both readings are in the index") { readings().toSet() == setOf(MessageKind.SCAM, MessageKind.PERSONAL) }
+            assertEquals(2, model.asked.size)
+            finished()
+        }
+    }
+
+    @Test fun `two messages of one sender at once, both late and both a scam - two warnings, and no old line stays`() {
+        val wait = gate()
+        val model = model { wait.await(); says(MessageKind.SCAM) }
+        phone.time += 60_000
+        listOf("Pay here", "Pay there").map { phone.journal.add(phone.sms(it)) }.map { phone.launch { phone.telephony.inbound.receive(it) } }.forEach { it.join(10_000) }
+        assertEquals(setOf("Pay here", "Pay there"), only.lines().toSet())
+        wait.countDown()
+        eventually("two warnings") { phone.shown.map { it.notification.title() } == listOf("Likely a scam", "Likely a scam") }
+        assertEquals(2, model.asked.size)
+    }
+
+    // ---- The model ends the app
+
+    @Test fun `killed inside the model - the second try does not ask it, and nothing is lost`() {
+        val model = model { phone.kill(); null }
+        phone.launch { phone.deliver(phone.sms("Dinner at 8?")) }
+        phone.awaitKill()
+        assertEquals(1, phone.journal.open().size)
+        phone.start()
+        runBlocking { phone.telephony.resume() }
+        eventually("finished") { phone.journal.open().isEmpty() }
+        assertEquals(1, model.asked.size)
+        assertEquals(1, phone.shown.size)
+        assertEquals(listOf<String?>("Dinner at 8?"), phone.store.rows("sms").map { it["body"] })
+    }
+
+    @Test fun `kept before the first unlock, or without our journal - the model is not asked`() {
+        val model = model { says(MessageKind.SCAM) }
+        BeforeUnlock.keep(phone.app, phone.sms("Dinner at 8?"), IncomingKind.SMS, null) { phone.time }
+        phone.start()
+        runBlocking { phone.telephony.resume() }
+        eventually("shown") { phone.shown.size == 1 }
+        finished()
+        runBlocking { phone.telephony.inbound.receiveWithoutJournal(phone.sms("Lunch?", RAVI), phone.time) }
+        assertEquals(2, phone.shown.size)
+        assertTrue(model.asked.isEmpty(), "${model.asked}")
+    }
+}

@@ -1,0 +1,723 @@
+package com.dhananjaytech.messages.inbox.home
+
+import androidx.activity.compose.ReportDrawnWhen
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.paging.LoadState
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemContentType
+import androidx.paging.compose.itemKey
+import com.dhananjaytech.messages.design.R as DesignR
+import com.dhananjaytech.messages.design.component.AppButton
+import com.dhananjaytech.messages.design.component.AppCard
+import com.dhananjaytech.messages.design.component.AppIcon
+import com.dhananjaytech.messages.design.component.AppText
+import com.dhananjaytech.messages.design.component.ButtonKind
+import com.dhananjaytech.messages.design.component.CardGroups
+import com.dhananjaytech.messages.design.component.EmptyState
+import com.dhananjaytech.messages.design.component.SectionBand
+import com.dhananjaytech.messages.design.component.SmallButton
+import com.dhananjaytech.messages.design.component.TextAction
+import com.dhananjaytech.messages.design.component.cardAnchor
+import com.dhananjaytech.messages.design.component.cardGroups
+import com.dhananjaytech.messages.design.component.cardSlice
+import com.dhananjaytech.messages.design.component.cardSurface
+import com.dhananjaytech.messages.design.component.ref
+import com.dhananjaytech.messages.design.component.rememberCardGroups
+import com.dhananjaytech.messages.design.component.smallTap
+import com.dhananjaytech.messages.design.component.tap
+import com.dhananjaytech.messages.design.icon.LineIcons
+import com.dhananjaytech.messages.design.motion.AppMotion
+import com.dhananjaytech.messages.design.motion.FoldAway
+import com.dhananjaytech.messages.design.motion.Springs
+import com.dhananjaytech.messages.design.motion.shared
+import com.dhananjaytech.messages.design.motion.shimmer
+import com.dhananjaytech.messages.design.theme.AppTheme
+import com.dhananjaytech.messages.inbox.InboxModel
+import com.dhananjaytech.messages.inbox.R
+import com.dhananjaytech.messages.inbox.row.ChatRow
+import com.dhananjaytech.messages.inbox.row.Fact
+import com.dhananjaytech.messages.inbox.row.ListItem
+import com.dhananjaytech.messages.inbox.row.LocalLocks
+import com.dhananjaytech.messages.inbox.row.PictureTile
+import com.dhananjaytech.messages.inbox.row.RowActions
+import com.dhananjaytech.messages.inbox.row.RowUi
+import com.dhananjaytech.messages.inbox.row.SwipeSetup
+import com.dhananjaytech.messages.inbox.row.SwipeTarget
+import com.dhananjaytech.messages.inbox.row.Swipeable
+import com.dhananjaytech.messages.inbox.row.key
+import com.dhananjaytech.messages.inbox.row.rememberSwipes
+import com.dhananjaytech.messages.inbox.select.Picks
+import com.dhananjaytech.messages.inbox.select.chatOf
+import com.dhananjaytech.messages.inbox.select.dragSelect
+import com.dhananjaytech.messages.inbox.select.touchAhead
+import com.dhananjaytech.messages.inbox.text.Words
+import com.dhananjaytech.messages.inbox.text.group
+import com.dhananjaytech.messages.model.AppClock
+import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.ConversationAction
+import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.HomeShortcut
+import com.dhananjaytech.messages.model.IndexState
+import com.dhananjaytech.messages.model.MessageId
+import com.dhananjaytech.messages.model.settings.HomeSectionKind
+import com.dhananjaytech.messages.model.settings.ListDensity
+import com.dhananjaytech.messages.model.settings.OtpAutoDelete
+import com.dhananjaytech.messages.model.settings.SectionSize
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+
+/** Everything a page can ask for. One object for all pages, so rows do not get new lambdas while scrolling. */
+@Stable
+internal interface PageActions : RowActions, CardActions, SwipeTarget {
+    fun openTicket(ticket: TicketUi)
+    fun copyTicket(ticket: TicketUi)
+    fun openTrip(ticket: TripTicketUi)
+    fun copyPnr(ticket: TripTicketUi)
+
+    /** A message has just landed in a row of this tab. */
+    fun landed(tab: CategoryId)
+    fun hideBackup()
+    val backUp: (() -> Unit)?
+    fun openTab(tab: TabUi)
+    fun shortcut(which: HomeShortcut)
+    val editHome: (() -> Unit)?
+    val request: (() -> Unit)?
+
+    /** The finger is on this chat, or no longer. */
+    fun touch(chat: ConversationId?)
+}
+
+/** Why the inbox may be empty or stopped. */
+internal enum class Access { FINE, NOT_DEFAULT, NO_PERMISSION }
+
+@Immutable
+internal data class PageLook(
+    val edge: Dp, val bottom: Dp, val swipes: SwipeSetup, val density: ListDensity, val oneRow: Boolean, val columns: Int, val autoDelete: OtpAutoDelete, val access: Access,
+    /** The cards stand by time, until the user gives them an order. */ val byTime: Boolean = true,
+    /** So low that the ticket and the cards share one line, as on a phone held sideways. */ val low: Boolean = false,
+    /** Seven days without a backup. */ val backupCard: Boolean = false,
+    /** A company's message is bold only until it was looked at. */ val boldUntilSeen: Boolean = true,
+) {
+    val oneLine get() = density == ListDensity.ONE_LINE
+}
+
+/** Between two parts of Home. */
+private val Gap = 8.dp
+
+/** Rows with a code to copy. They also have one more part to draw, so the list keeps them apart. */
+private const val CODE = "code"
+
+private fun RowUi.type() = if (fact is Fact.Code) CODE else "row"
+
+/** Where the rows are on the screen, for the flight of a moved message and for the round button. */
+@Stable
+internal class ListPlace(val list: LazyListState) {
+    internal var coordinates: LayoutCoordinates? = null
+
+    /** True for the page that is open; its neighbours may be drawn as well while the finger pulls them in. */
+    var active by mutableStateOf(false)
+
+    /** True when a row with a code to copy stands still in the lowest [room] pixels, where the round button is. */
+    fun hidesCode(room: Int): Boolean {
+        if (list.isScrollInProgress) return false
+        val info = list.layoutInfo
+        return info.visibleItemsInfo.any { it.contentType == CODE && it.offset + it.size > info.viewportEndOffset - room }
+    }
+
+    fun of(id: String): Offset? {
+        val box = coordinates?.takeIf { it.isAttached } ?: return null
+        val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "row-$id" || it.key == "pin-$id" } ?: return null
+        return box.localToRoot(Offset(box.size.width * 0.12f, (item.offset - list.layoutInfo.viewportStartOffset + item.size / 2).toFloat()))
+    }
+}
+
+@Composable
+internal fun InboxPage(
+    page: InboxModel.Page, model: InboxModel, /** Without its count, which changes with each message. */ tab: TabUi?, tabs: () -> List<TabUi>, look: PageLook, place: ListPlace, actions: PageActions, words: Words, clock: AppClock,
+    index: State<IndexState>,
+    simName: String?, modifier: Modifier = Modifier,
+) {
+    val items = page.items.collectAsLazyPagingItems()
+    val latest by rememberUpdatedState(items)
+    val pinned by page.pinned.collectAsStateWithLifecycle()
+    val count by page.count.collectAsStateWithLifecycle()
+    val shortened by page.shortened.collectAsStateWithLifecycle()
+    val picks by page.picks.collectAsStateWithLifecycle()
+    val made = if (page.home) model.sections.collectAsStateWithLifecycle().value else emptyList()
+    val locks = LocalLocks.current
+    val sections = remember(made, locks) { made?.let(locks::sections) }
+    val selection = model.selection
+    val picking = selection.on
+    // What a card says is not said again by its row. While picking there are no cards.
+    val carded = remember(sections, picking) { if (picking) emptySet() else sections.orEmpty().filterIsInstance<CardsUi>().flatMap { it.cards }.mapNotNullTo(HashSet()) { it.message } }
+        .let { shown -> (sections?.firstOrNull { it is TripTicketUi } as? TripTicketUi)?.messageId?.takeIf { !picking }?.let { shown + it } ?: shown }
+    val pull = rememberPull()
+    LaunchedEffect(picks) { picks?.let { selection.keep(it.all) } }
+    // Wait for the sections and the first rows, so the first frame is the finished page. A list that takes long comes later by itself.
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(PATIENCE); late = true }
+    if (sections == null || count == null || (!late && count != 0 && items.itemCount == 0 && items.loadState.refresh is LoadState.Loading)) return Box(modifier.fillMaxSize())
+    val motion = AppTheme.motion
+    var sorts by remember { mutableStateOf(page.home && !model.memory.sorted) }
+    val arrive = remember { Animatable(if (!sorts || motion.off) 1f else 0f) }
+    LaunchedEffect(Unit) { arrive.animateTo(1f, motion.fade(180)) }
+    // A ticket that the page starts with stands there. Only a code that comes later drops in.
+    val stood = remember { sections.firstNotNullOfOrNull { (it as? TicketUi)?.chat }.takeIf { !sorts } }
+    val blank = count == 0 && items.itemCount == 0 && sections.all { it is ShortcutsUi }
+    // Android's "fully drawn" time of a start, and the sign for the work that waits for the rows (RealGraph.kt).
+    // Without rows the page is also ready once the list has answered: all chats can be pinned, or the read has failed.
+    ReportDrawnWhen { items.itemCount > 0 || count == 0 || items.loadState.refresh !is LoadState.Loading }
+
+    LaunchedEffect(items.itemCount > 0) {
+        if (sorts && items.itemCount > 0) {
+            delay(900)
+            model.memory.sort()
+            // A row that comes later, such as a new message or one that Undo brings back, has a movement of its own.
+            sorts = false
+        }
+    }
+    val active = place.active
+    SeenRows(place.list, { pinned.asSequence() + sections.pinnedRows() + latest.itemSnapshotList.items.asSequence().mapNotNull { (it as? ListItem.Row)?.row } }, active && !picking, model)
+    // A new message on top of a list that nobody moves: it lands. Nothing rings while the phone is still being read.
+    val bell = remember(page) { Doorbell() }
+    val topRow = (0 until minOf(3, items.itemCount)).firstNotNullOfOrNull { (items.peek(it) as? ListItem.Row)?.row }
+    val lands = remember(topRow?.messageId) {
+        bell.ring(topRow, clock.now(), active && !picking && !index.value.busy() && place.list.firstVisibleItemIndex == 0 && !place.list.isScrollInProgress)
+    }
+    val cards = rememberCardGroups(place.list)
+    val rowNow = remember(carded, lands, active, cards) { RowsNow(carded, lands, active, cards) }
+    if (active && !picking) OfferSeeker({ latest.itemSnapshotList.items }, items.itemCount, model)
+    val busy by remember(index) { derivedStateOf { index.value.busy() } }
+    val reading = rememberReading(busy)
+    Box(modifier.fillMaxSize().dragSelect(picking, place.list, selection).touchAhead(!picking, place.list, actions::touch)) {
+        Pocket(pull, Modifier.align(Alignment.TopCenter))
+        LazyColumn(
+            Modifier.fillMaxSize().onPlaced { place.coordinates = it }.graphicsLayer { translationY = pull.shift.value; alpha = arrive.value }.nestedScroll(pull).cardGroups(cards, look.edge),
+            place.list, PaddingValues(bottom = look.bottom),
+        ) {
+            // Always first, so a new message comes in below it and is seen at the top of the list.
+            item("top", "gap") { Spacer(Modifier.height(4.dp)) }
+            if (look.access != Access.FINE && !blank) item("access", "notice") { AccessCard(look.access, actions.request, Modifier.padding(horizontal = look.edge).padding(bottom = Gap)) }
+            if (reading.shown && page.home) item("index", "notice") { ReadingCard(index.value, reading, Modifier.padding(horizontal = look.edge).padding(bottom = Gap)) }
+            sections(sections, tabs, look, model, actions, words, clock, rowNow, stood)
+            if (look.backupCard && page.home && !picking && !reading.shown && !blank) item("backup", "notice") {
+                BackupCard(actions.backUp ?: {}, actions::hideBackup, settling().padding(horizontal = look.edge).padding(bottom = Gap))
+            }
+            if (pinned.isNotEmpty()) pinnedRows(pinned, null, look, model, actions, words, picks?.groups?.get(Picks.PINNED), rowNow)
+            val named = sections.any { it is PinnedUi && it.title != null && (picking || it.size == SectionSize.MEDIUM) }
+            messages(items, look, model, actions, words, sorts, firstBand = !named, picks?.groups, rowNow, nudges = page.home && !picking && active && !reading.shown && !blank)
+            when {
+                blank -> item("blank", "blank") { Box(Modifier.padding(horizontal = look.edge).plate(AppTheme.shapes.card)) { Blank(tab, page.home, look.access, simName, busy, actions.request) } }
+                items.itemCount == 0 && (count ?: 0) > 0 && items.loadState.refresh is LoadState.Error -> item("error", "blank") {
+                    EmptyState(stringResource(R.string.inbox_load_failed), LineIcons.Alert.ref, Modifier.padding(horizontal = look.edge).plate(AppTheme.shapes.card), action = stringResource(DesignR.string.common_try_again), onAction = { items.retry() })
+                }
+                items.loadState.append is LoadState.Error -> item("more", "notice") {
+                    Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) { SmallButton(stringResource(DesignR.string.common_try_again), { items.retry() }) }
+                }
+            }
+            if (shortened && !picking) item("all", "notice") {
+                AppButton(stringResource(R.string.inbox_show_all), { model.showAll() }, Modifier.fillMaxWidth().padding(horizontal = look.edge).padding(top = 2.dp), ButtonKind.Quiet)
+            }
+            item("end", "gap") { Spacer(settling().cardAnchor(cards, "end")) }
+        }
+    }
+}
+
+internal fun IndexState.busy() = phase == com.dhananjaytech.messages.model.IndexPhase.FIRST_READ || phase == com.dhananjaytech.messages.model.IndexPhase.REBUILDING
+
+/** A row or section that glides when its neighbours change. Nothing runs when nothing changes. While it [fades] in, everything outside its own place is cut off. */
+@Composable
+internal fun LazyItemScope.settling(fades: Boolean = true, motion: AppMotion = AppTheme.motion): Modifier = when {
+    motion.off -> Modifier
+    motion.full -> Modifier.animateItem(if (fades) motion.fade() else null, motion.spring(Springs.Settle), motion.fade(140))
+    else -> Modifier.animateItem(motion.fade(), null, motion.fade())
+}
+
+private fun LazyListScope.sections(sections: List<SectionUi>, tabs: () -> List<TabUi>, look: PageLook, model: InboxModel, actions: PageActions, words: Words, clock: AppClock, now: RowsNow, stood: ConversationId?) {
+    val picking = model.selection.on
+    if (picking) {
+        // Only chats can be picked, so the cards step aside and the code is a normal row again.
+        sections.forEach { if (it is PinnedUi) pinnedRows(it.rows, it.title, look, model, actions, words, null, now) }
+        return
+    }
+    var editShown = actions.editHome == null
+    var strips = 0
+    var i = 0
+    while (i < sections.size) {
+        val section = sections[i]
+        // On a low screen the ticket leaves the other half of its line to the cards.
+        val beside = look.low && (section is TicketUi || section is TripTicketUi)
+        val run = if (!look.oneRow) emptyList() else sections.drop(if (beside) i + 1 else i).takeWhile { it is CardsUi && it.size != SectionSize.LARGE }.map { it as CardsUi }
+        val ticket: (@Composable (Modifier) -> Unit)? = when (section) {
+            is TicketUi -> ({ place ->
+                Ticket(
+                    section, clock, model.copied == section.code, model.slim == section.messageId, section.chat in model.revealed, look.autoDelete, { actions.copyTicket(section) }, { model.reveal(section.chat) },
+                    { actions.openTicket(section) }, { model.expire(section.messageId) }, { model.slim = section.messageId }, place.shared("message-" + section.messageId.value, sameContent = false),
+                    drops = section.chat != stood,
+                )
+            })
+            is TripTicketUi -> ({ place ->
+                TripTicket(
+                    section, { actions.copyPnr(section) }, { actions.openTrip(section) },
+                    if (section.messageId == null) place else place.shared("message-" + section.messageId.value, sameContent = false),
+                )
+            })
+            else -> null
+        }
+        if (run.isNotEmpty()) {
+            val edit = actions.editHome.takeIf { !editShown }
+            editShown = true
+            if (ticket != null) item("ticket", "ticket") {
+                Row(settling().padding(bottom = Gap), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.padding(start = look.edge).width(TicketWidth)) { ticket(Modifier) }
+                    CardStrip(run, actions, look.edge, edit, look.byTime, Modifier.weight(1f))
+                }
+            } else item("strip-${strips++}", "strip") { CardStrip(run, actions, look.edge, edit, look.byTime, settling().padding(bottom = Gap)) }
+            i += run.size + if (ticket != null) 1 else 0
+            continue
+        }
+        i++
+        when (section) {
+            is TicketUi, is TripTicketUi -> item("ticket", "ticket") {
+                Box(settling().padding(horizontal = look.edge).padding(bottom = Gap).then(if (look.low) Modifier.widthIn(max = TicketWidth) else Modifier)) { ticket?.invoke(Modifier) }
+            }
+            is CardsUi -> item("cards-" + section.kind, "cards") { CardStack(section, look.columns, actions, settling().padding(horizontal = look.edge).padding(bottom = 2.dp)) }
+            is PinnedUi -> when (section.size) {
+                SectionSize.SMALL -> item("faces", "faces") { PinnedFaces(section.rows, look.edge, actions::open, { actions.hold(HomeSectionKind.PINNED) }, settling().padding(bottom = Gap)) }
+                SectionSize.MEDIUM -> pinnedRows(section.rows, section.title, look, model, actions, words, null, now)
+                SectionSize.LARGE -> item("pinned-cards", "faces") { PinnedCards(section.rows, look.edge, actions, settling().padding(bottom = Gap)) }
+            }
+            is UnreadUi -> if (section.size == SectionSize.SMALL) {
+                item("unread-chips", "faces") { UnreadChips(tabs().filter { it.unread > 0 }, look.edge, actions::openTab, settling().padding(bottom = Gap)) }
+            } else {
+                val rows = section.rows.take(if (section.size == SectionSize.MEDIUM) 3 else Int.MAX_VALUE)
+                item("unread", "cards") {
+                    AppCard(settling().padding(horizontal = look.edge).padding(bottom = Gap)) {
+                        SectionBand(
+                            (section.title ?: stringResource(DesignR.string.common_unread_messages)) + "  " + section.total, action = stringResource(DesignR.string.common_mark_all_read), onAction = { actions.shortcut(HomeShortcut.MARK_ALL_READ) },
+                        )
+                        rows.forEachIndexed { n, row -> ChatRow(row, actions, divider = n > 0, revealed = row.id in model.revealed, copied = row.isCopied(model.copied), bold = rememberBold(row, model, look), travels = false) }
+                    }
+                }
+            }
+            is ShortcutsUi -> item("shortcuts", "cards") {
+                Shortcuts(section, actions.moving == HomeSectionKind.SHORTCUTS, actions::shortcut, { actions.hold(HomeSectionKind.SHORTCUTS) }, settling().padding(horizontal = look.edge).padding(bottom = Gap))
+            }
+        }
+    }
+}
+
+internal fun RowUi.isCopied(code: String?) = code != null && (fact as? Fact.Code)?.code == code
+
+/** What is true for all rows of a page now: the messages that a card shows, the one that has just come in, and if this is the open page. */
+@Immutable
+internal class RowsNow(val carded: Set<MessageId>, val lands: MessageId?, val active: Boolean, val cards: CardGroups)
+
+/** A card above the list says the rest. */
+private fun RowUi.beside(now: RowsNow): RowUi = if (brief != null && messageId in now.carded) brief else this
+
+private fun RowUi.lands(now: RowsNow) = now.lands != null && now.lands == messageId
+
+/** After "Mark all read" the dots leave one after another. */
+private fun InboxModel.dotDelay(row: RowUi, n: Int): Int = if (row.unread == 0 && android.os.SystemClock.uptimeMillis() - allReadAt < 1_000) n.coerceAtMost(8) * 20 else 0
+
+private fun List<SectionUi>?.pinnedRows(): List<RowUi> = this?.firstNotNullOfOrNull { (it as? PinnedUi)?.rows }.orEmpty()
+
+/** Pinned chats carry a pin beside their name, so they have a band only when the user gave the section a name. */
+private fun LazyListScope.pinnedRows(rows: List<RowUi>, title: String?, look: PageLook, model: InboxModel, actions: PageActions, words: Words, group: Set<ConversationId>?, now: RowsNow) {
+    if (title == null) item("head-pinned", "gap") { Spacer(settling().cardAnchor(now.cards, "head-pinned")) }
+    if (title != null) item("band-pinned", "band") {
+        val ids = group ?: rows.mapTo(HashSet()) { it.id }
+        val selection = model.selection
+        Band(
+            title, settling().padding(horizontal = look.edge).cardSlice(now.cards, "band-pinned", first = true, last = false, band = true), selection.on, ids.size, selection.covers(ids),
+            { if (selection.on) selection.toggle(ids) else model.pick() },
+        )
+    }
+    items(rows.size, { "pin-" + rows[it].id.value }, { rows[it].beside(now).type() }) { n ->
+        val last = n == rows.lastIndex
+        ListRow(rows[n].beside(now), n > 0, look, model, actions, words, settling().padding(start = look.edge, end = look.edge, bottom = if (last) Gap else 0.dp).cardSlice(now.cards, "pin-" + rows[n].id.value, first = title == null && n == 0, last = last), now.active, rows[n].lands(now), model.dotDelay(rows[n], n))
+    }
+}
+
+private fun LazyListScope.messages(
+    items: LazyPagingItems<ListItem>, look: PageLook, model: InboxModel, actions: PageActions, words: Words, sorts: Boolean, firstBand: Boolean,
+    groups: Map<String, Set<ConversationId>>?, now: RowsNow, nudges: Boolean,
+) {
+    val keys = items.itemKey { it.key }
+    items(items.itemCount, keys, items.itemContentType { if (it is ListItem.Row) it.row.beside(now).type() else "band" }) { n ->
+        val item = items[n]
+        // The card ends where the next band starts.
+        val next = if (n + 1 < items.itemCount) items.peek(n + 1) else null
+        val last = n + 1 >= items.itemCount || next is ListItem.Band
+        // Rows that sort themselves start in each other's places, and they have a fade of their own.
+        val place = settling(fades = !sorts || item !is ListItem.Row).padding(start = look.edge, end = look.edge, bottom = if (last) Gap else 0.dp)
+        when (item) {
+            is ListItem.Band -> {
+                val selection = model.selection
+                val ids = groups?.get(item.group.key).orEmpty()
+                // "Select" stands once on a page. A long press on any row does the same.
+                Band(
+                    item.group.title, place.cardSlice(now.cards, item.key, first = true, last = false, band = true), selection.on, ids.size, selection.covers(ids),
+                    if (selection.on || (n == 0 && firstBand)) ({ if (selection.on) selection.toggle(ids) else model.pick() }) else null,
+                )
+            }
+            is ListItem.Row -> {
+                val first = n == 0
+                val before = if (n > 0) items.peek(n - 1) else null
+                val top = first || (n == 1 && before is ListItem.Band)
+                ListRow(item.row.beside(now), before is ListItem.Row, look, model, actions, words, place.sortIn(n, sorts).cardSlice(now.cards, item.key, first, last, sway = if (sorts) SORT_SWAY else 0.dp), now.active, item.row.lands(now), model.dotDelay(item.row, n), nudges && top && !model.memory.nudged)
+            }
+            // Not loaded yet: a quiet row of the same height.
+            null -> SkeletonRow(place.cardSlice(now.cards, keys(n), n == 0, last))
+        }
+    }
+}
+
+@Composable
+private fun rememberBold(row: RowUi, model: InboxModel, look: PageLook): Boolean = remember(row, model, look.boldUntilSeen) { derivedStateOf { model.isBold(row) } }.value
+
+/** A fact about one row, taken from a state of the whole page: only the rows whose answer changes are composed again. */
+@Composable
+private fun rememberFact(row: RowUi, model: InboxModel, fact: () -> Boolean): Boolean = remember(row, model) { derivedStateOf(fact) }.value
+
+/** One chat. It gets only what it shows, so a message in another chat leaves it alone. [lands]: its message came just now. */
+@Composable
+private fun ListRow(
+    row: RowUi, divider: Boolean, look: PageLook, model: InboxModel, actions: PageActions, words: Words, modifier: Modifier, active: Boolean, lands: Boolean, dotDelay: Int, nudges: Boolean = false,
+) {
+    val selection = model.selection
+    val locks = LocalLocks.current
+    @Suppress("NAME_SHADOWING") val row = remember(row, locks) { locks.row(row) }
+    val swipes = rememberSwipes(row, look.swipes, actions, words)
+    val from = remember(row.id) { model.returnsFrom(row.id) }
+    var landed by remember(row.id) { mutableIntStateOf(0) }
+    Column(modifier.returning(from).landing(lands, row.messageId) { landed++; actions.landed(row.category) }) {
+        val still = !selection.on
+        val line = @Composable {
+            ChatRow(
+                row, actions, divider = divider, selecting = selection.on, selected = rememberFact(row, model) { selection.on && row.id in selection.ids },
+                revealed = rememberFact(row, model) { row.id in model.revealed }, copied = rememberFact(row, model) { row.isCopied(model.copied) }, bold = rememberBold(row, model, look), landed = landed, dotDelay = dotDelay, more = swipes.spoken,
+            )
+        }
+        Swipeable(swipes, look.swipes, enabled = still) {
+            Nudge(swipes.left ?: swipes.right, toLeft = swipes.left != null, nudges, model.memory::nudge) { line() }
+        }
+        if (active) Offer(row, still && !row.muted && rememberFact(row, model) { model.offer == row.id }, model, actions)
+    }
+}
+
+/** Under a sender with many unread offers, once: be quiet, or go away. */
+@Composable
+private fun Offer(row: RowUi, shown: Boolean, model: InboxModel, actions: PageActions) {
+    var was by remember(row.id) { mutableStateOf(shown) }
+    if (shown) was = true
+    if (!was) return
+    FoldAway(shown) {
+        LaunchedEffect(row.id) { model.memory.ask(row.id) }
+        val mute = stringResource(DesignR.string.common_mute)
+        val block = stringResource(DesignR.string.common_block)
+        val close = stringResource(DesignR.string.common_close)
+        val start = if (AppTheme.spec.showPictures) AppTheme.sizes.avatar + 26.dp else 14.dp
+        fun answer(action: ConversationAction?) {
+            model.offer = null
+            if (action != null) actions.act(row, action)
+        }
+        Row(Modifier.fillMaxWidth().padding(start = start, end = 8.dp, bottom = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            SmallButton(mute, { answer(ConversationAction.MUTE) }, icon = LineIcons.Mute, soft = true, spoken = stringResource(DesignR.string.common_pair, mute, row.title))
+            SmallButton(block, { answer(ConversationAction.BLOCK) }, icon = LineIcons.ShieldAlert, spoken = stringResource(DesignR.string.common_pair, block, row.title))
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.smallTap(onClick = { answer(null) }).size(30.dp).semantics { contentDescription = close }, Alignment.Center) { AppIcon(LineIcons.Close, size = 16.dp, tint = AppTheme.colors.inkSoft) }
+        }
+    }
+}
+
+private const val MANY_OFFERS = 5
+
+/** A page waits so long for its first rows before it shows what it has. */
+private const val PATIENCE = 600L
+
+/** Looks for a company that sends offers which nobody opens. The bold marks and the answers are kept, so each sender is asked about once. */
+@Composable
+private fun OfferSeeker(rows: () -> List<ListItem>, count: Int, model: InboxModel) {
+    LaunchedEffect(count) {
+        if (model.offer != null) return@LaunchedEffect
+        model.offer = rows().firstNotNullOfOrNull { item ->
+            (item as? ListItem.Row)?.row?.takeIf { it.company && it.category == CategoryId.OFFERS && it.unread >= MANY_OFFERS && !it.muted && it.id.value !in model.memory.asked }?.id
+        }
+    }
+}
+
+private const val LOOKED_AT = 2_000L
+
+/**
+ * A company's new message is bold until it was fully in view for two seconds without scrolling, with the app in front.
+ * Nothing is marked as read by this: the count, the filter "Unread" and the phone's own store stay as they are.
+ */
+@Composable
+private fun SeenRows(list: LazyListState, /** Those of the page from the top. They are read only as far as the last one on the screen. */ rows: () -> Sequence<RowUi>, active: Boolean, model: InboxModel) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val locks by rememberUpdatedState(LocalLocks.current)
+    val known by rememberUpdatedState(rows)
+    LaunchedEffect(list, active, lifecycle) {
+        if (!active) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            coroutineScope {
+                val waiting = HashMap<MessageId, Job>()
+                snapshotFlow {
+                    if (list.isScrollInProgress) return@snapshotFlow emptySet()
+                    val info = list.layoutInfo
+                    val end = info.viewportEndOffset - info.afterContentPadding
+                    val chats = info.visibleItemsInfo.filter { it.offset >= info.viewportStartOffset && it.offset + it.size <= end }.mapNotNullTo(HashSet()) { chatOf(it.key) }
+                    if (chats.isEmpty()) return@snapshotFlow emptySet()
+                    known().filter { it.id in chats }.take(chats.size).filter { it.company && it.unread > 0 && !locks.hides(it.id, it.money) && model.isBold(it) }.mapNotNullTo(HashSet()) { it.messageId }
+                }.distinctUntilChanged().collect { inView ->
+                    waiting.keys.filter { it !in inView }.forEach { waiting.remove(it)?.cancel() }
+                    inView.filter { it !in waiting }.forEach { id -> waiting[id] = launch { delay(LOOKED_AT); model.saw(id) } }
+                }
+            }
+        }
+    }
+}
+
+/** Large pinned chats: a card each, with the last message. */
+@Composable
+private fun PinnedCards(rows: List<RowUi>, edge: Dp, actions: PageActions, modifier: Modifier) {
+    val options = stringResource(R.string.inbox_card_options)
+    androidx.compose.foundation.lazy.LazyRow(modifier.fillMaxWidth(), rememberStart(rows.firstOrNull()?.id), PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(rows.size, { rows[it].id.value }) { n ->
+            val row = rows[n]
+            val shape = AppTheme.shapes.card
+            Column(
+                Modifier.width(196.dp).cardSurface(shape).tap(press = 0.985f, onLongClick = { actions.hold(HomeSectionKind.PINNED) }, longLabel = options) { actions.open(row) }
+                    .semantics(mergeDescendants = true) { contentDescription = row.spoken }.padding(14.dp),
+                Arrangement.spacedBy(8.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PictureTile(row.picture, 40.dp)
+                    Column(Modifier.weight(1f)) {
+                        AppText(row.title, style = AppTheme.type.bodyStrong, maxLines = 1)
+                        AppText(row.time, style = AppTheme.type.meta, color = AppTheme.colors.inkSoft, maxLines = 1)
+                    }
+                    com.dhananjaytech.messages.design.component.UnreadBadge(row.unread)
+                }
+                AppText(row.snippet, Modifier.heightIn(min = 38.dp), AppTheme.type.snippet, AppTheme.colors.inkSoft, maxLines = 2)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SkeletonRow(modifier: Modifier = Modifier) {
+    val colors = AppTheme.colors
+    val sizes = AppTheme.sizes
+    Row(modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = sizes.rowPadding), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Box(Modifier.size(sizes.avatar).drawBehind { drawRoundRect(colors.track, cornerRadius = CornerRadius(size.width * 0.32f)) })
+        Box(
+            Modifier.weight(1f).height(if (sizes.oneLine) 28.dp else 42.dp).drawBehind {
+                val r = CornerRadius(5.dp.toPx())
+                drawRoundRect(colors.track, Offset(0f, 3.dp.toPx()), Size(size.width * 0.38f, 12.dp.toPx()), r)
+                if (!sizes.oneLine) drawRoundRect(colors.track, Offset(0f, 26.dp.toPx()), Size(size.width * 0.82f, 11.dp.toPx()), r)
+            },
+        )
+    }
+}
+
+/** Rows that are still coming. The light runs over the card only while this is on screen. */
+@Composable
+internal fun SkeletonCard(modifier: Modifier = Modifier, rows: Int = 7) {
+    val loading = stringResource(R.string.inbox_loading)
+    // A quick read shows no placeholder at all.
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(150); late = true }
+    if (late) AppCard(modifier.semantics { contentDescription = loading }) { Column(Modifier.shimmer()) { repeat(rows) { SkeletonRow() } } }
+}
+
+@Composable
+private fun Blank(tab: TabUi?, home: Boolean, access: Access, simName: String?, busy: Boolean, request: (() -> Unit)?) {
+    val colors = AppTheme.colors
+    when {
+        busy -> SkeletonCard()
+        access != Access.FINE -> EmptyState(
+            stringResource(if (access == Access.NOT_DEFAULT) DesignR.string.common_not_default_app else DesignR.string.common_sms_access_is_off), LineIcons.Message.ref,
+            action = stringResource(if (access == Access.NOT_DEFAULT) DesignR.string.common_set_default_app else R.string.inbox_allow_messages), onAction = request ?: {},
+        )
+        home && simName == null -> EmptyState(stringResource(DesignR.string.common_no_messages_yet), emptyPicture)
+        else -> EmptyState(if (simName == null) stringResource(R.string.inbox_nothing_here) else stringResource(R.string.inbox_nothing_here_on, simName), tab?.icon ?: emptyPicture, color = tab?.color ?: colors.accent)
+    }
+}
+
+/** The app may read but is not the default app, or may not read: one line and one button. */
+@Composable
+private fun AccessCard(access: Access, request: (() -> Unit)?, modifier: Modifier) {
+    val colors = AppTheme.colors
+    AppCard(modifier, fill = colors.warnSoft) {
+        Row(Modifier.padding(start = 14.dp, end = 12.dp).heightIn(min = 58.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            AppIcon(LineIcons.Alert, size = 22.dp, tint = colors.warn)
+            AppText(stringResource(if (access == Access.NOT_DEFAULT) DesignR.string.common_not_default_app else DesignR.string.common_sms_access_is_off), Modifier.weight(1f).padding(vertical = 8.dp), AppTheme.type.bodyStrong)
+            SmallButton(stringResource(if (access == Access.NOT_DEFAULT) DesignR.string.common_set_default_short else DesignR.string.common_allow), request ?: {})
+        }
+    }
+}
+
+/** The card "Sorting …" stays a moment after the work is done: full bar, a tick, and it folds away. */
+@Stable
+internal class Reading(busy: Boolean) {
+    var shown by mutableStateOf(busy)
+    var done by mutableStateOf(false)
+}
+
+@Composable
+private fun rememberReading(busy: Boolean): Reading {
+    val reading = remember { Reading(busy) }
+    LaunchedEffect(busy) {
+        if (busy) { reading.done = false; reading.shown = true } else if (reading.shown) reading.done = true
+    }
+    return reading
+}
+
+/** The first read of a phone with many messages. The list fills under it, so the app can be used at once. */
+@Composable
+private fun ReadingCard(index: IndexState, reading: Reading, modifier: Modifier) {
+    val colors = AppTheme.colors
+    val motion = AppTheme.motion
+    val done = reading.done
+    val share = if (done) 1f else if (index.total > 0) index.done.toFloat() / index.total else 0f
+    val bar = remember { Animatable(share) }
+    val tick = remember { Animatable(0f) }
+    var open by remember { mutableStateOf(true) }
+    LaunchedEffect(share, done) {
+        bar.animateTo(share, motion.tween(AppMotion.Standard))
+        if (!done) return@LaunchedEffect
+        tick.animateTo(1f, motion.tween(AppMotion.Quick))
+        if (!motion.off) delay(900)
+        open = false
+        if (motion.full) delay(motion.millis(AppMotion.Slow).toLong())
+        reading.shown = false
+    }
+    // The last numbers stay on the card while it says that it is done.
+    val words = remember { mutableStateOf("") }
+    val now = if (index.total > 0) pluralStringResource(R.plurals.inbox_reading_count, index.total, group(index.done.toString(), indian = true), group(index.total.toString(), indian = true)) else stringResource(R.string.inbox_reading)
+    if (!done) words.value = now
+    FoldAway(open) {
+        AppCard(modifier) {
+            Column(Modifier.padding(14.dp).semantics(mergeDescendants = true) { progressBarRangeInfo = ProgressBarRangeInfo(share, 0f..1f) }, Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppText(if (done) stringResource(R.string.inbox_sorted) else words.value, Modifier.weight(1f), AppTheme.type.bodyStrong)
+                    if (done) Spacer(Modifier.size(18.dp).drawBehind { drawTick(tick.value, colors.accentTone) })
+                }
+                Box(
+                    Modifier.fillMaxWidth().height(6.dp).drawBehind {
+                        val r = CornerRadius(size.height / 2)
+                        drawRoundRect(colors.trackStrong, cornerRadius = r)
+                        drawRoundRect(colors.accent, size = Size((size.width * bar.value).coerceAtLeast(size.height), size.height), cornerRadius = r)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** A tick that is drawn from its short end, [share] of it. */
+private fun DrawScope.drawTick(share: Float, color: Color) {
+    if (share <= 0f) return
+    val w = size.width
+    val whole = Path().apply {
+        moveTo(w * 0.16f, w * 0.54f)
+        lineTo(w * 0.40f, w * 0.77f)
+        lineTo(w * 0.85f, w * 0.25f)
+    }
+    val measure = PathMeasure().apply { setPath(whole, false) }
+    val part = Path().also { measure.getSegment(0f, measure.length * share, it, true) }
+    drawPath(part, color, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/** Once a week has gone by without a backup. "Hide" is for good. */
+@Composable
+private fun BackupCard(onBackUp: () -> Unit, onHide: () -> Unit, modifier: Modifier) {
+    AppCard(modifier) {
+        Row(Modifier.padding(start = 14.dp, end = 6.dp).heightIn(min = 58.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            AppIcon(LineIcons.Cloud, size = 22.dp, tint = AppTheme.colors.accentTone)
+            if (AppTheme.bigText) Column(Modifier.weight(1f).padding(vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
+                AppText(stringResource(R.string.inbox_no_backup), style = AppTheme.type.bodyStrong)
+                Row(verticalAlignment = Alignment.CenterVertically) { BackupButtons(onBackUp, onHide) }
+            } else {
+                AppText(stringResource(R.string.inbox_no_backup), Modifier.weight(1f).padding(vertical = 8.dp), AppTheme.type.bodyStrong)
+                BackupButtons(onBackUp, onHide)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupButtons(onBackUp: () -> Unit, onHide: () -> Unit) {
+    SmallButton(stringResource(R.string.inbox_back_up), onBackUp, soft = true)
+    TextAction(stringResource(R.string.inbox_hide), onHide, style = AppTheme.type.buttonSmall, color = AppTheme.colors.inkSoft)
+}
+
+/** The ticket is as wide as on a phone that stands upright. */
+private val TicketWidth = 366.dp

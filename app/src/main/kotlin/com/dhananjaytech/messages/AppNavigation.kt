@@ -1,0 +1,474 @@
+package com.dhananjaytech.messages
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.dhananjaytech.messages.chat.ChatNav
+import com.dhananjaytech.messages.chat.ChatScreen
+import com.dhananjaytech.messages.chat.DetailNav
+import com.dhananjaytech.messages.chat.MessageDetailScreen
+import com.dhananjaytech.messages.chat.NewMessageNav
+import com.dhananjaytech.messages.chat.NewMessageScreen
+import com.dhananjaytech.messages.chat.talk.ChatAhead
+import com.dhananjaytech.messages.chat.talk.rememberChatAhead
+import com.dhananjaytech.messages.design.R as DesignR
+import com.dhananjaytech.messages.design.glass.BarItem
+import com.dhananjaytech.messages.design.glass.BottomDock
+import com.dhananjaytech.messages.design.component.BottomFade
+import com.dhananjaytech.messages.design.glass.DockButton
+import com.dhananjaytech.messages.design.glass.DockState
+import com.dhananjaytech.messages.design.glass.LocalDock
+import com.dhananjaytech.messages.design.glass.glassBackdrop
+import com.dhananjaytech.messages.design.glass.glassBarTop
+import com.dhananjaytech.messages.design.glass.rememberGlassBackdrop
+import com.dhananjaytech.messages.design.icon.LineIcons
+import com.dhananjaytech.messages.design.motion.openTravel
+import com.dhananjaytech.messages.design.motion.tabTravel
+import com.dhananjaytech.messages.design.motion.SharedScreen
+import com.dhananjaytech.messages.design.motion.SharedStage
+import com.dhananjaytech.messages.design.theme.AppTheme
+import com.dhananjaytech.messages.inbox.ArchiveScreen
+import com.dhananjaytech.messages.inbox.BinScreen
+import com.dhananjaytech.messages.inbox.InboxNav
+import com.dhananjaytech.messages.inbox.InboxScreen
+import com.dhananjaytech.messages.inbox.ListNav
+import com.dhananjaytech.messages.inbox.SearchScreen
+import com.dhananjaytech.messages.inbox.StarredScreen
+import com.dhananjaytech.messages.look.CategoryScreen
+import com.dhananjaytech.messages.look.ChatLookScreen
+import com.dhananjaytech.messages.look.DeveloperOptionsScreen
+import com.dhananjaytech.messages.look.DualSimScreen
+import com.dhananjaytech.messages.look.HomeLayoutScreen
+import com.dhananjaytech.messages.look.LookNav
+import com.dhananjaytech.messages.look.LookScreen
+import com.dhananjaytech.messages.look.TabsScreen
+import com.dhananjaytech.messages.model.AccountId
+import com.dhananjaytech.messages.model.AppGraph
+import com.dhananjaytech.messages.model.Attachment
+import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.ConversationFilter
+import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.DeepLink
+import com.dhananjaytech.messages.model.MessageId
+import com.dhananjaytech.messages.model.ReminderId
+import androidx.compose.animation.ContentTransform
+import com.dhananjaytech.messages.model.settings.AppSettings
+import com.dhananjaytech.messages.model.settings.BottomTab
+import com.dhananjaytech.messages.model.settings.LockScope
+import com.dhananjaytech.messages.model.settings.Side
+import com.dhananjaytech.messages.plan.AccountScreen
+import com.dhananjaytech.messages.plan.MoneyNav
+import com.dhananjaytech.messages.plan.MoneyScreen
+import com.dhananjaytech.messages.plan.NotRecognisedScreen
+import com.dhananjaytech.messages.plan.ReminderEditScreen
+import com.dhananjaytech.messages.plan.RemindersNav
+import com.dhananjaytech.messages.plan.RemindersScreen
+import com.dhananjaytech.messages.settings.AboutScreen
+import com.dhananjaytech.messages.settings.BackupScreen
+import com.dhananjaytech.messages.settings.BlockedScreen
+import com.dhananjaytech.messages.settings.CleanUpScreen
+import com.dhananjaytech.messages.settings.HealthScreen
+import com.dhananjaytech.messages.settings.LanguageScreen
+import com.dhananjaytech.messages.settings.LockSettingsScreen
+import com.dhananjaytech.messages.settings.MovingScreen
+import com.dhananjaytech.messages.settings.NotificationsScreen
+import com.dhananjaytech.messages.settings.SendingScreen
+import com.dhananjaytech.messages.settings.SettingsNav
+import com.dhananjaytech.messages.settings.SettingsScreen
+import com.dhananjaytech.messages.settings.SwipesScreen
+import com.dhananjaytech.messages.settings.UnlockScreen
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val SPENDSENSE = "com.dhananjaytech.spendsense"
+
+private fun BottomTab.route(): Any = when (this) {
+    BottomTab.MESSAGES -> MessagesTab
+    BottomTab.REMINDERS -> RemindersTab
+    BottomTab.MONEY -> MoneyTab
+    BottomTab.SETTINGS -> SettingsTab
+}
+
+private fun BottomTab.label(): Int = when (this) {
+    BottomTab.MESSAGES -> DesignR.string.common_messages
+    BottomTab.REMINDERS -> DesignR.string.common_reminders
+    BottomTab.MONEY -> DesignR.string.common_money
+    BottomTab.SETTINGS -> DesignR.string.common_settings
+}
+
+private fun BottomTab.icon() = when (this) {
+    BottomTab.MESSAGES -> LineIcons.Message
+    BottomTab.REMINDERS -> LineIcons.Bell
+    BottomTab.MONEY -> LineIcons.Wallet
+    BottomTab.SETTINGS -> LineIcons.Gear
+}
+
+/** The user's order. Messages and Settings cannot be hidden. */
+internal fun shownTabs(chosen: List<BottomTab>): List<BottomTab> {
+    val tabs = chosen.distinct().toMutableList()
+    if (BottomTab.MESSAGES !in tabs) tabs.add(0, BottomTab.MESSAGES)
+    if (BottomTab.SETTINGS !in tabs) tabs.add(BottomTab.SETTINGS)
+    return tabs
+}
+
+private fun NavBackStackEntry.tab(tabs: List<BottomTab>): Int = tabs.indexOfFirst { destination.hasRoute(it.route()::class) }
+
+/** Opens SpendSense Pro's Play page. No data goes with it. */
+private fun Context.openSpendSense() {
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$SPENDSENSE")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: ActivityNotFoundException) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$SPENDSENSE")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+}
+
+/**
+ * The navigation shell. It calls one public entry composable per screen and connects their callbacks to routes.
+ * Feature modules never see the NavController or each other. The glass bar and the undo bar lie over the pages.
+ */
+@Composable
+fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLinkOpened: () -> Unit, onLockedPlace: (Boolean) -> Unit = {}) {
+    val nav = rememberNavController()
+    val context = LocalContext.current
+    val entry by nav.currentBackStackEntryAsState()
+    val tabs = remember(settings.tabs.bottomBar) { shownTabs(settings.tabs.bottomBar) }
+    val current = entry?.tab(tabs) ?: 0
+    val onTab = current >= 0
+    // The bar keeps its last place while it leaves the screen.
+    val lastTab = remember { intArrayOf(0) }
+    if (onTab) lastTab[0] = current
+
+    // A link from a notification or a shortcut goes straight to its place, without the page change of a tap.
+    val instant = remember { mutableStateOf(false) }
+    // Files another app shared to us wait here until the new-message screen takes them.
+    val shared = remember { mutableStateOf(emptyList<Attachment>()) }
+    val opened by rememberUpdatedState(onLinkOpened)
+    // A chat is read while the finger is still on its row, or while its link opens. Its page takes over what is there.
+    val ahead = rememberChatAhead(graph)
+    LaunchedEffect(link) {
+        val target = link ?: return@LaunchedEffect
+        instant.value = true
+        if (target is DeepLink.Compose) shared.value = target.attachments
+        if (target is DeepLink.Chat) ahead.touch(target.conversationId)
+        nav.open(target, graph, tabs)
+        repeat(2) { withFrameNanos { } }
+        instant.value = false
+        // Last: the link is then gone, and that ends this effect.
+        opened()
+    }
+
+    // Telephony shows no notification for the chat that is open in front of the user.
+    val openChat = entry?.takeIf { it.destination.hasRoute(ChatRoute::class) }?.toRoute<ChatRoute>()?.conversationId?.let(::ConversationId)
+    // Money and the chosen chats each have their own lock, which can be on beside the lock of the whole app.
+    // Read also while the app is away (no "with lifecycle"), so the first frame back is already the locked page.
+    val moneyOpen by remember(graph) { graph.lock.unlocked(LockScope.MONEY) }.collectAsState()
+    val chatsOpen by remember(graph) { graph.lock.unlocked(LockScope.CHOSEN_CHATS) }.collectAsState()
+    val chatOnScreen = openChat?.takeIf { !settings.lock.locks(LockScope.CHOSEN_CHATS) || chatsOpen || it !in settings.lock.chats }
+    // A locked chat or a page of Money is on the screen, open or not: the shell covers it while the app is paused.
+    val moneyPage = entry?.destination?.let { it.hasRoute(MoneyTab::class) || it.hasRoute(AccountRoute::class) || it.hasRoute(NotRecognisedRoute::class) } == true
+    val lockedPlace = (settings.lock.locks(LockScope.MONEY) && moneyPage) || (settings.lock.locks(LockScope.CHOSEN_CHATS) && openChat in settings.lock.chats)
+    SideEffect { onLockedPlace(lockedPlace) }
+    val host = context.applicationContext as? HostApplication
+    LifecycleResumeEffect(chatOnScreen, host) {
+        host?.chatOnScreen(chatOnScreen)
+        onPauseOrDispose { host?.chatOnScreen(null) }
+    }
+
+    val barOptions = settings.screens.bottomBar
+    val unread by remember(graph, barOptions.unreadBadge) {
+        if (barOptions.unreadBadge) graph.conversations.count(ConversationFilter(unreadOnly = true, peopleOnly = true)) else kotlinx.coroutines.flow.flowOf(0)
+    }.collectAsStateWithLifecycle(0)
+    val items = tabs.map { tab ->
+        val badge = if (tab == BottomTab.MESSAGES) unread else 0
+        BarItem(tab.name, tab.icon(), stringResource(tab.label()), badge, if (badge > 0) pluralStringResource(DesignR.plurals.common_unread_count, badge, badge) else null)
+    }
+
+    // The bar and its round button are one dock. A page tells it what it needs with `DockContent` of :core:design.
+    val dock = remember { DockState() }
+    val backdrop = rememberGlassBackdrop()
+    val barTop = glassBarTop()
+    // True while a tab's list is scrolled down, for `BottomBarOptions.hideOnScroll`.
+    val scrolledDown = remember { mutableStateOf(false) }
+    LaunchedEffect(current) { scrolledDown.value = false }
+    val hidden = !onTab || (barOptions.hideOnScroll && scrolledDown.value && !dock.selecting)
+    val newMessage = stringResource(DesignR.string.common_new_message)
+    val compose = remember(newMessage, nav) { DockButton(LineIcons.Pencil, newMessage) { nav.navigate(NewMessageRoute()) } }
+    CompositionLocalProvider(LocalDock provides dock) {
+        Box(Modifier.fillMaxSize()) {
+            SharedStage(Modifier.fillMaxSize().glassBackdrop(backdrop)) {
+                AppNavHost(
+                    graph, nav, tabs, ahead, PaddingValues(bottom = barTop), instant = { instant.value },
+                    moneyLocked = settings.lock.locks(LockScope.MONEY) && !moneyOpen,
+                    lockedChats = if (settings.lock.locks(LockScope.CHOSEN_CHATS) && !chatsOpen) settings.lock.chats else emptySet(),
+                    onScrolled = { down -> scrolledDown.value = down },
+                    openSpendSense = { context.openSpendSense() },
+                    takeShared = { shared.value.also { shared.value = emptyList() } },
+                )
+            }
+            // The list fades into the page from 24 dp above the dock, so no sharp text stands beside or under the bar and its button.
+            if (!hidden) BottomFade(Modifier.align(Alignment.BottomCenter), height = barTop + 24.dp)
+            BottomDock(
+                items, lastTab[0].coerceIn(0, items.lastIndex), onSelect = { nav.openTab(tabs[it].route()) },
+                // "New message" only on Messages: one meaning for one button. Another page puts its own there with
+                // `DockContent` (Reminders: "+"); Money and Settings have none. `steady`: the bar then keeps its width
+                // and slides to the middle, so the four tabs have one size on every page.
+                button = compose.takeIf { settings.screens.inbox.newMessageButton && roundButtonOn(tabs.getOrNull(lastTab[0])) },
+                modifier = Modifier.align(Alignment.BottomCenter), backdrop = backdrop, dock = dock, labels = barOptions.labels, hidden = hidden,
+                buttonAtStart = settings.screens.inbox.buttonSide == Side.START, steady = true,
+            )
+            val under = if (hidden) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 76.dp else barTop
+            UndoBar(graph, Modifier.align(Alignment.BottomCenter).padding(bottom = under + 12.dp))
+            if (settings.developer.debugOverlay) DebugOverlay(entry?.destination?.route, Modifier.align(Alignment.TopStart))
+        }
+    }
+}
+
+/** The app's own round button ("New message") belongs to the Messages tab alone. */
+internal fun roundButtonOn(tab: BottomTab?): Boolean = tab == BottomTab.MESSAGES
+
+/** Tabs keep their own scroll position and never pile up on the back stack. */
+/** Backup and "Moving here" link to each other: going there and back again must not pile up pages. */
+private fun NavHostController.backOrTo(route: Any) {
+    if (!popBackStack(route, inclusive = false)) navigate(route)
+}
+
+private fun NavHostController.openTab(route: Any) {
+    val home = graph.findStartDestination()
+    navigate(route) {
+        popUpTo(home.id) { saveState = true }
+        launchSingleTop = true
+        // Home is never popped, so it has no saved pages of its own. The library files what the line above saved under Home's
+        // id too when that id is free (a link opened the tab, not the bar): "restore Home" then brought the tab back.
+        restoreState = !home.hasRoute(route::class)
+    }
+}
+
+/** Back from a linked screen leads to Home. A chat or message that is gone opens Home alone. */
+private suspend fun NavHostController.open(link: DeepLink, graph: AppGraph, tabs: List<BottomTab>) {
+    fun onHome(route: Any) {
+        popBackStack(this.graph.findStartDestination().id, inclusive = false)
+        navigate(route) { launchSingleTop = true }
+    }
+    when (link) {
+        is DeepLink.Chat -> {
+            val there = withTimeoutOrNull(1_500) { graph.conversations.conversation(link.conversationId).first() != null } ?: true
+            if (there) onHome(ChatRoute(link.conversationId.value, link.messageId?.value)) else onHome(MessagesTab)
+        }
+        is DeepLink.MessageDetail -> {
+            val there = withTimeoutOrNull(1_500) { graph.messages.message(link.messageId).first() != null } ?: true
+            if (there) onHome(MessageDetailRoute(link.messageId.value)) else onHome(MessagesTab)
+        }
+        is DeepLink.ReminderEdit -> onHome(ReminderEditRoute(link.reminderId?.value))
+        is DeepLink.Compose -> onHome(NewMessageRoute(link.to.joinToString(","), link.body))
+        DeepLink.Search -> onHome(SearchRoute())
+        is DeepLink.Tab -> onHome((if (link.tab in tabs) link.tab else BottomTab.MESSAGES).route())
+    }
+}
+
+/** One destination. Its content can use `Modifier.shared(key)` to travel to the next screen. */
+private inline fun <reified T : Any> NavGraphBuilder.screen(crossinline content: @Composable (NavBackStackEntry) -> Unit) =
+    composable<T> { entry -> SharedScreen(this) { content(entry) } }
+
+@Composable
+private fun AppNavHost(
+    graph: AppGraph,
+    nav: NavHostController,
+    tabs: List<BottomTab>,
+    ahead: ChatAhead,
+    padding: PaddingValues,
+    instant: () -> Boolean,
+    moneyLocked: Boolean,
+    lockedChats: Set<ConversationId>,
+    onScrolled: (down: Boolean) -> Unit,
+    openSpendSense: () -> Unit,
+    takeShared: () -> List<Attachment>,
+) {
+    val back: () -> Unit = { nav.popBackStack() }
+    val openChat: (ConversationId, MessageId?) -> Unit = { id, focus -> nav.navigate(ChatRoute(id.value, focus?.value)) }
+    val openMessage: (MessageId) -> Unit = { nav.navigate(MessageDetailRoute(it.value)) }
+    val editReminder: (ReminderId?, MessageId?) -> Unit = { id, from -> nav.navigate(ReminderEditRoute(id?.value, from?.value)) }
+    val listNav = ListNav(back, openChat, openArchive = { nav.navigate(ArchiveRoute) }, openStarred = { nav.navigate(StarredRoute) }, openBin = { nav.navigate(BinRoute) }, touchChat = ahead::touch)
+
+    val motion = AppTheme.motion
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Between two tabs the new page comes from the side of its tab. Chat and detail: the avatar and the name travel
+    // as shared elements, the rest fades. Null: a link from outside, without a page change.
+    fun AnimatedContentTransitionScope<NavBackStackEntry>.travel(back: Boolean): ContentTransform? {
+        if (instant()) return null
+        val from = initialState.tab(tabs)
+        val to = targetState.tab(tabs)
+        return if (from < 0 || to < 0 || from == to) motion.openTravel(back) else motion.tabTravel(toRight = (to > from) != rtl)
+    }
+    fun enter(back: Boolean): AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = { travel(back)?.targetContentEnter ?: EnterTransition.None }
+    fun exit(back: Boolean): AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = { travel(back)?.initialContentExit ?: ExitTransition.None }
+
+    // Back, also the predictive back gesture, plays the change of the way home.
+    NavHost(nav, startDestination = MessagesTab, enterTransition = enter(false), exitTransition = exit(false), popEnterTransition = enter(true), popExitTransition = exit(true)) {
+        // Bottom bar
+        screen<MessagesTab> {
+            InboxScreen(
+                graph,
+                InboxNav(
+                    openChat = { openChat(it, null) }, openMessage = openMessage, openSearch = { nav.navigate(SearchRoute()) },
+                    newMessage = { nav.navigate(NewMessageRoute()) }, openArchive = { nav.navigate(ArchiveRoute) },
+                    openStarred = { nav.navigate(StarredRoute) }, openBin = { nav.navigate(BinRoute) },
+                    editReminder = { editReminder(it, null) }, openTabs = { nav.navigate(TabsRoute) },
+                    openHomeLayout = { nav.navigate(HomeLayoutRoute) }, openMoney = { if (BottomTab.MONEY in tabs) nav.openTab(MoneyTab) },
+                    remindAbout = { editReminder(null, it) }, openBackup = { nav.navigate(BackupRoute) }, touchChat = ahead::touch,
+                ),
+                contentPadding = padding, onScrolled = onScrolled,
+            )
+        }
+        screen<RemindersTab> {
+            RemindersScreen(graph, RemindersNav(editReminder = { editReminder(it, null) }, openMessage = openMessage, sendText = { nav.navigate(NewMessageRoute(body = it)) }), contentPadding = padding, onScrolled = onScrolled)
+        }
+        screen<MoneyTab> {
+            if (moneyLocked) UnlockScreen(graph, Modifier.padding(padding), LockScope.MONEY) else MoneyScreen(
+                graph,
+                MoneyNav(
+                    openAccount = { nav.navigate(AccountRoute(it.value)) }, openMessage = openMessage,
+                    openNotRecognised = { nav.navigate(NotRecognisedRoute) }, openSpendSense = openSpendSense,
+                    openReminders = if (BottomTab.REMINDERS in tabs) ({ nav.openTab(RemindersTab) }) else null,
+                ),
+                contentPadding = padding, onScrolled = onScrolled,
+            )
+        }
+        screen<SettingsTab> {
+            SettingsScreen(
+                graph,
+                SettingsNav(
+                    openLook = { nav.navigate(LookRoute()) }, openTabs = { nav.navigate(TabsRoute) }, openDualSim = { nav.navigate(DualSimRoute) },
+                    openNotifications = { nav.navigate(NotificationsRoute) }, openSwipes = { nav.navigate(SwipesRoute) },
+                    openCleanUp = { nav.navigate(CleanUpRoute) }, openBlocked = { nav.navigate(BlockedRoute) },
+                    openLanguage = { nav.navigate(LanguageRoute) }, openLock = { nav.navigate(LockRoute) }, openBackup = { nav.navigate(BackupRoute) },
+                    openHealth = { nav.navigate(HealthRoute) }, openDeveloperOptions = { nav.navigate(DeveloperOptionsRoute) },
+                    openAbout = { nav.navigate(AboutRoute) }, openSpendSense = openSpendSense,
+                    openSending = { nav.navigate(SendingRoute) }, openMoving = { nav.navigate(MovingRoute) },
+                    openHomeLayout = { nav.navigate(HomeLayoutRoute) }, openTextSize = { nav.navigate(LookRoute(text = true)) },
+                ),
+                contentPadding = padding, onScrolled = onScrolled,
+            )
+        }
+
+        // Messages
+        screen<ChatRoute> {
+            val route = it.toRoute<ChatRoute>()
+            val id = ConversationId(route.conversationId)
+            if (id in lockedChats) UnlockScreen(graph, part = LockScope.CHOSEN_CHATS) else ChatScreen(
+                graph, id,
+                ChatNav(
+                    back = back, openMessage = openMessage, openChat = { other -> openChat(other, null) },
+                    openChatLook = { other -> nav.navigate(ChatLookRoute(other.value)) }, editReminder = editReminder,
+                ),
+                focusMessage = route.focusMessageId?.let(::MessageId), ahead = ahead,
+            )
+        }
+        screen<NewMessageRoute> {
+            val route = it.toRoute<NewMessageRoute>()
+            val files = remember { takeShared() }
+            NewMessageScreen(
+                graph,
+                NewMessageNav(back) { id -> nav.navigate(ChatRoute(id.value)) { popUpTo<NewMessageRoute> { inclusive = true } } },
+                to = route.to.split(',', ';').map(String::trim).filter(String::isNotEmpty), body = route.body, attachments = files,
+            )
+        }
+        screen<MessageDetailRoute> {
+            MessageDetailScreen(
+                graph, MessageId(it.toRoute<MessageDetailRoute>().messageId),
+                DetailNav(back, openChat = { id, focus -> openChat(id, focus) }, editReminder = editReminder, openMoney = { nav.openTab(MoneyTab) }),
+            )
+        }
+        screen<SearchRoute> { SearchScreen(graph, listNav, inChat = it.toRoute<SearchRoute>().inConversationId?.let(::ConversationId)) }
+        screen<ArchiveRoute> { ArchiveScreen(graph, listNav) }
+        screen<StarredRoute> { StarredScreen(graph, listNav) }
+        screen<BinRoute> { BinScreen(graph, listNav) }
+
+        // Reminders and Money
+        screen<ReminderEditRoute> {
+            val route = it.toRoute<ReminderEditRoute>()
+            ReminderEditScreen(graph, back, reminderId = route.reminderId?.let(::ReminderId), fromMessage = route.fromMessageId?.let(::MessageId))
+        }
+        screen<AccountRoute> {
+            if (moneyLocked) UnlockScreen(graph, part = LockScope.MONEY) else AccountScreen(graph, AccountId(it.toRoute<AccountRoute>().accountId), back, openMessage)
+        }
+        screen<NotRecognisedRoute> { if (moneyLocked) UnlockScreen(graph, part = LockScope.MONEY) else NotRecognisedScreen(graph, back, openMessage) }
+
+        // Look
+        screen<LookRoute> {
+            LookScreen(
+                graph,
+                LookNav(
+                    back, openTabs = { nav.navigate(TabsRoute) }, openDualSim = { nav.navigate(DualSimRoute) },
+                    openHomeLayout = { nav.navigate(HomeLayoutRoute) }, openDeveloperOptions = { nav.navigate(DeveloperOptionsRoute) },
+                ),
+                text = it.toRoute<LookRoute>().text,
+            )
+        }
+        screen<ChatLookRoute> { ChatLookScreen(graph, ConversationId(it.toRoute<ChatLookRoute>().conversationId), back) }
+        screen<TabsRoute> { TabsScreen(graph, back, openCategory = { id -> nav.navigate(CategoryRoute(id?.value)) }) }
+        screen<CategoryRoute> { CategoryScreen(graph, it.toRoute<CategoryRoute>().categoryId?.let(::CategoryId), back) }
+        screen<DualSimRoute> { DualSimScreen(graph, back) }
+        screen<HomeLayoutRoute> { HomeLayoutScreen(graph, back) }
+        screen<DeveloperOptionsRoute> { DeveloperOptionsScreen(graph, back, openHomeLayout = { nav.navigate(HomeLayoutRoute) }) }
+
+        // Settings
+        screen<NotificationsRoute> { NotificationsScreen(graph, back) }
+        screen<SwipesRoute> { SwipesScreen(graph, back) }
+        screen<CleanUpRoute> { CleanUpScreen(graph, back, openBin = { nav.navigate(BinRoute) }) }
+        screen<BlockedRoute> { BlockedScreen(graph, back) }
+        screen<SendingRoute> { SendingScreen(graph, back) }
+        screen<MovingRoute> { MovingScreen(graph, back, openBackup = { nav.backOrTo(BackupRoute) }) }
+        screen<LanguageRoute> { LanguageScreen(graph, back) }
+        screen<LockRoute> { LockSettingsScreen(graph, back) }
+        screen<BackupRoute> { BackupScreen(graph, back, openMoving = { nav.backOrTo(MovingRoute) }) }
+        screen<HealthRoute> { HealthScreen(graph, back) }
+        screen<AboutRoute> { AboutScreen(graph, back, openSpendSense) }
+    }
+}
