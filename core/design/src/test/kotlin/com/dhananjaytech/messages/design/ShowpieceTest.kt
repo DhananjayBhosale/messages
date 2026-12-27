@@ -154,13 +154,13 @@ class ShowpieceTest {
         assertTrue("the levels end differently", values.map { it.last() }.zipWithNext().all { (a, b) -> a.sameAs(b) })
 
     @Test fun tear() = film("tear", 392, 150, listOf(0, 32, 64, 96, 128, 208, 320, 1400)) { go ->
-        Box(Modifier.fillMaxSize().padding(16.dp), Alignment.Center) { CodeTicket("₹2,499 at Myntra", "482 916", "HDFC Bank · 4:08 left", {}, timeLeft = 0.8f, copied = go) }
+        Box(Modifier.fillMaxSize().padding(16.dp), Alignment.Center) { CodeTicket(MyntraPay, "482 916", "HDFC Bank · 4:08 left", {}, timeLeft = 0.8f, copied = go) }
     }.run { moves(); agree() }
 
     /** The same sender's next code, while the old one hangs torn off. Then a code that is only uncovered: no brackets. */
     @Test fun freshCode() = film("fresh", 392, 150, listOf(0, 16, 48, 80, 128, 176, 208, 480)) { go ->
         Box(Modifier.fillMaxSize().padding(16.dp), Alignment.Center) {
-            CodeTicket("₹2,499 at Myntra", if (go) "739 204" else "482 916", "HDFC Bank · 4:59 left", {}, copied = !go)
+            CodeTicket(MyntraPay, if (go) "739 204" else "482 916", "HDFC Bank · 4:59 left", {}, copied = !go)
         }
     }.run { moves(); agree() }
 
@@ -342,7 +342,7 @@ class ShowpieceTest {
                 LaunchedEffect(go) { if (go) wave.paint(Offset(130f, 560f)) { accent = Accent.Swatch(AccentSwatch.Teal) } }
                 Page {
                     Column(Modifier.fillMaxSize().colorWave(wave).drawBehind { drawRect(Color(0xFFF8F4EE)) }.padding(12.dp), Arrangement.spacedBy(10.dp)) {
-                        CodeTicket("₹2,499 at Myntra", "482 916", "HDFC Bank", {})
+                        CodeTicket(MyntraPay, "482 916", "HDFC Bank", {})
                         AppButton("Send", {}, Modifier.fillMaxWidth())
                         SettingRow("Colour", trailing = { AppToggle(true, {}) })
                     }

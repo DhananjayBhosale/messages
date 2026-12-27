@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Telephony
 import androidx.annotation.RequiresApi
+import com.dhananjaytech.messages.design.phone.isDefaultSmsApp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,10 +18,7 @@ class DefaultApp(private val context: Context) {
     private val state = MutableStateFlow(isDefault())
     val held: StateFlow<Boolean> = state.asStateFlow()
 
-    fun isDefault(): Boolean {
-        if (Build.VERSION.SDK_INT >= 29 && smsRole()?.isRoleHeld(RoleManager.ROLE_SMS) == true) return true
-        return runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull() == context.packageName
-    }
+    fun isDefault(): Boolean = context.isDefaultSmsApp()
 
     /** Its chat features may be on. Android does not tell, so this only says that they can be. */
     fun isGoogleMessages(): Boolean = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull() == GOOGLE_MESSAGES

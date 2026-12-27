@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -33,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -115,13 +115,9 @@ import com.dhananjaytech.messages.model.MessageAction
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.SimFilter
 import com.dhananjaytech.messages.model.settings.LockScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private val Edge = 12.dp
-
-/** The most results that "All" takes. */
-private const val MOST = 2_000
 
 /** What lies over the picked results: they stand for these chats. */
 private sealed interface PickedSheet {
@@ -137,10 +133,12 @@ internal fun Search(graph: AppGraph, nav: ListNav, modifier: Modifier, inChat: C
     val (words, today) = rememberWords(graph.clock, settings.language.use24Hour)
     model.speak(words, today)
     val filters by model.filters.collectAsStateWithLifecycle()
-    val query by model.query.collectAsStateWithLifecycle()
-    val hits = model.hits.collectAsLazyPagingItems()
+    val answer by model.answer.collectAsStateWithLifecycle()
+    val query = answer.query
+    // Both belong to this question, including its filters: the old results are gone before the list goes to the top.
+    val hits = key(answer) { answer.hits.collectAsLazyPagingItems() }
+    val count by key(answer) { answer.count.collectAsStateWithLifecycle() }
     WhenShown(model::check)
-    val count by model.count.collectAsStateWithLifecycle()
     val sims by model.sims.collectAsStateWithLifecycle()
     val tabs by model.tabs.collectAsStateWithLifecycle()
     val locks = LocalLocks.current
@@ -168,44 +166,26 @@ internal fun Search(graph: AppGraph, nav: ListNav, modifier: Modifier, inChat: C
         }
     }
     // Scrolling the results puts the keyboard away.
-    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { if (it && !query.isEmpty) keyboard?.hide() } }
-    LaunchedEffect(query) {
-        if (query == model.top) return@LaunchedEffect
-        list.scrollToItem(0)
+    LaunchedEffect(list, query.isEmpty) { snapshotFlow { list.isScrollInProgress }.collect { if (it && !query.isEmpty) keyboard?.hide() } }
+    val answered = query.isEmpty || hits.itemCount > 0 || count == 0 || hits.loadState.refresh !is LoadState.Loading
+    val fresh = remember(query) { Animatable(1f) }
+    LaunchedEffect(query, answered, motion.off) {
+        if (!answered || query == model.top) return@LaunchedEffect
         model.top = query
-    }
-    // New results come as one group, never row after row. While the best one stays the same, nothing moves under the eyes.
-    val fresh = remember { Animatable(1f) }
-    val first = if (hits.itemCount > 0) hits.peek(0)?.id else null
-    val shown = remember { arrayOf(first) }
-    LaunchedEffect(first) {
-        val before = shown[0]
-        if (first == null || first == before) return@LaunchedEffect
-        shown[0] = first
-        if (before == null || motion.off) return@LaunchedEffect
-        fresh.snapTo(0.85f)
-        fresh.animateTo(1f, motion.fade(120))
-    }
-
-    // "All" also takes what is not loaded yet, up to a number that a phone can hold.
-    fun pickAll() = scope.launch {
-        while (hits.itemCount in 1 until MOST) {
-            val more = hits.loadState.append
-            if (more.endOfPaginationReached || more is LoadState.Error) break
-            val before = hits.itemCount
-            hits[before - 1]
-            snapshotFlow { hits.itemCount to hits.loadState.append }.first { (n, state) -> n != before || state.endOfPaginationReached || state is LoadState.Error }
+        list.requestScrollToItem(0)
+        if (!query.isEmpty && !motion.off && hits.itemCount > 0) {
+            fresh.snapTo(0.85f)
+            fresh.animateTo(1f, motion.fade(120))
         }
-        if (selection.on) model.pick(hits.itemSnapshotList.items)
     }
 
-    val below = WindowInsets.ime.union(WindowInsets.navigationBars).asPaddingValues().calculateBottomPadding()
+    val below = WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)
     Box(modifier.fillMaxSize().sky()) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
             if (selection.on) {
                 val all = count ?: hits.itemCount
-                val full = selection.size > 0 && selection.size >= all.coerceAtMost(hits.itemCount)
-                SelectHeader(selection, all, full, { if (full) selection.set(emptySet()) else pickAll() }, selection::stop)
+                val full = selection.size > 0 && selection.size >= (count ?: model.everything ?: Int.MAX_VALUE)
+                SelectHeader(selection, all, full, { if (full) selection.set(emptySet()) else model.pickAll() }, selection::stop)
             } else Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 RoundButton(LineIcons.Back, stringResource(DesignR.string.common_back), nav.back)
                 SearchField(
@@ -214,29 +194,39 @@ internal fun Search(graph: AppGraph, nav: ListNav, modifier: Modifier, inChat: C
                 ) { model.keep(); focusManager.clearFocus() }
             }
             val chips = rememberScrollState()
+            LaunchedEffect(filters) { if (filters.any) chips.animateScrollTo(0, motion.fade()) }
             if (!selection.on) Row(Modifier.fillMaxWidth().edgeFade(chips).horizontalScroll(chips).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-                if (inChat == null) FilterChip(stringResource(R.string.inbox_filter_person), filters.person?.second, { sheet = Sheet.PERSON }, { model.change { it.copy(person = null) } })
-                if (!locks.money) FilterChip(stringResource(DesignR.string.common_amount), filters.amount?.label(), { sheet = Sheet.AMOUNT }, { model.change { it.copy(amount = null) } })
-                FilterChip(stringResource(DesignR.string.common_date), filters.days?.label(today, words), { sheet = Sheet.DATE }, { model.change { it.copy(days = null) } })
-                if (sims.size > 1 || filters.sim != SimFilter.All) {
-                    val name = when (val sim = filters.sim) {
-                        SimFilter.All -> null
-                        SimFilter.Unknown -> stringResource(R.string.inbox_unknown_sim)
-                        is SimFilter.One -> sims.firstOrNull { it.id == sim.simId }?.let { it.label ?: it.carrier } ?: stringResource(R.string.inbox_unknown_sim)
-                    }
-                    FilterChip(stringResource(DesignR.string.common_sim), name, { sheet = Sheet.SIM }, { model.change { it.copy(sim = SimFilter.All) } })
+                val simChosen = when (val sim = filters.sim) {
+                    SimFilter.All -> null
+                    SimFilter.Unknown -> stringResource(R.string.inbox_unknown_sim)
+                    is SimFilter.One -> sims.firstOrNull { it.id == sim.simId }?.let { it.label ?: it.carrier } ?: stringResource(R.string.inbox_unknown_sim)
                 }
-                if (inChat == null) FilterChip(stringResource(DesignR.string.common_category), filters.category?.let { id -> tabs.firstOrNull { it.id == id }?.name ?: id.value }, { sheet = Sheet.CATEGORY }, { model.change { it.copy(category = null) } })
-                @Composable
-                fun toggle(name: Int, on: Boolean, change: (Boolean) -> Unit) = stringResource(name).let { text -> FilterChip(text, text.takeIf { on }, { change(true) }, { change(false) }, menu = false) }
-                toggle(R.string.inbox_filter_links, filters.links) { on -> model.change { it.copy(links = on) } }
-                toggle(R.string.inbox_codes, filters.codes) { on -> model.change { it.copy(codes = on) } }
-                toggle(DesignR.string.common_starred_list, filters.starred) { on -> model.change { it.copy(starred = on) } }
+                val chip = @Composable { filter: Filter ->
+                    fun drop(edit: (Filters) -> Filters): () -> Unit = { model.change(edit) }
+                    @Composable
+                    fun toggle(name: Int, on: Boolean, change: (Boolean) -> Unit) = stringResource(name).let { text -> FilterChip(text, text.takeIf { on }, { change(true) }, { change(false) }, menu = false) }
+                    when (filter) {
+                        Filter.PERSON -> if (inChat == null) FilterChip(stringResource(R.string.inbox_filter_person), filters.person?.second, { sheet = Sheet.PERSON }, drop { it.copy(person = null) })
+                        Filter.AMOUNT -> if (!locks.money) FilterChip(stringResource(DesignR.string.common_amount), filters.amount?.label(), { sheet = Sheet.AMOUNT }, drop { it.copy(amount = null) })
+                        Filter.DATE -> FilterChip(stringResource(DesignR.string.common_date), filters.days?.label(today, words), { sheet = Sheet.DATE }, drop { it.copy(days = null) })
+                        Filter.SIM -> if (sims.size > 1 || simChosen != null) FilterChip(stringResource(DesignR.string.common_sim), simChosen, { sheet = Sheet.SIM }, drop { it.copy(sim = SimFilter.All) })
+                        Filter.CATEGORY -> if (inChat == null) FilterChip(stringResource(DesignR.string.common_category), filters.category?.let { id -> tabs.firstOrNull { it.id == id }?.name ?: id.value }, { sheet = Sheet.CATEGORY }, drop { it.copy(category = null) })
+                        Filter.LINKS -> toggle(R.string.inbox_filter_links, filters.links) { on -> model.change { it.copy(links = on) } }
+                        Filter.CODES -> toggle(R.string.inbox_codes, filters.codes) { on -> model.change { it.copy(codes = on) } }
+                        Filter.STARRED -> toggle(DesignR.string.common_starred_list, filters.starred) { on -> model.change { it.copy(starred = on) } }
+                    }
+                }
+                // What narrows the results stands first, so it is never out of sight at the end of the row.
+                val active = Filter.entries.filter(filters::has)
+                active.forEach { key(it) { chip(it) } }
+                // With one filter its own cross does the same, and an empty list has the button.
+                if (active.size > 1) key("clear") { SmallButton(stringResource(R.string.inbox_clear_filters), { model.change { Filters() } }) }
+                Filter.entries.forEach { if (it !in active) key(it) { chip(it) } }
             }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = fresh.value }, list, PaddingValues(bottom = if (selection.on) glassBarTop() + 16.dp else below + 20.dp)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().then(if (selection.on) Modifier else Modifier.windowInsetsPadding(below)).graphicsLayer { alpha = if (motion.off || !fresh.isRunning) 1f else fresh.value }, list, PaddingValues(bottom = if (selection.on) glassBarTop() + 16.dp else 20.dp)) {
                 if (query.isEmpty) before(model, nav, inChat) { word -> model.type(word); model.keep(); focusManager.clearFocus() }
                 else {
-                    results(hits, count, locks.money, filters.any, { model.change { Filters() } }, selection, { hit ->
+                    results(hits, count, locks.money, Filter.entries.count(filters::has) == 1, { model.change { Filters() } }, selection, { hit ->
                         haptics.hold()
                         keyboard?.hide()
                         focusManager.clearFocus()
@@ -269,7 +259,7 @@ internal fun Search(graph: AppGraph, nav: ListNav, modifier: Modifier, inChat: C
                 ),
             )
         }
-        ToastHost(toast, Modifier.align(Alignment.BottomCenter).padding(bottom = below + 20.dp))
+        ToastHost(toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(below).padding(bottom = 20.dp))
     }
 
     when (val now = over) {

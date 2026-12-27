@@ -10,6 +10,7 @@ android {
     val bench = providers.gradleProperty("messages.bench").isPresent
     testOptions {
         unitTests.all {
+            it.inputs.dir("../intel/src/test/resources/exam").withPathSensitivity(PathSensitivity.RELATIVE)
             it.systemProperty("messages.bench", bench)
             if (bench) {
                 // The memory is fixed, so that collections do not blur the times.

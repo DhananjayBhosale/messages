@@ -3,7 +3,6 @@
 package com.dhananjaytech.messages.chat.talk
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,10 +21,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -47,9 +48,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -96,6 +94,7 @@ import com.dhananjaytech.messages.chat.text.soon
 import com.dhananjaytech.messages.chat.text.spokenWords
 import com.dhananjaytech.messages.chat.text.trusted
 import com.dhananjaytech.messages.chat.write.AttachSheet
+import com.dhananjaytech.messages.chat.write.Composer
 import com.dhananjaytech.messages.chat.write.ComposerBar
 import com.dhananjaytech.messages.chat.write.GroupSend
 import com.dhananjaytech.messages.chat.write.SimSheet
@@ -113,6 +112,7 @@ import com.dhananjaytech.messages.design.component.rememberToastState
 import com.dhananjaytech.messages.design.component.smallTap
 import com.dhananjaytech.messages.design.component.tap
 import com.dhananjaytech.messages.design.icon.LineIcons
+import com.dhananjaytech.messages.design.motion.SendLift
 import com.dhananjaytech.messages.design.motion.SendLiftLayer
 import com.dhananjaytech.messages.design.motion.rememberSendLift
 import com.dhananjaytech.messages.design.theme.AppTheme
@@ -131,10 +131,14 @@ import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.MessagePart
 import com.dhananjaytech.messages.model.SearchQuery
 import com.dhananjaytech.messages.model.Sim
+import com.dhananjaytech.messages.model.hasCode
+import com.dhananjaytech.messages.model.mayHoldCode
 import com.dhananjaytech.messages.model.chat
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.with
+import com.dhananjaytech.messages.model.signed
 import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -170,7 +174,7 @@ private sealed interface Over {
 }
 
 @Composable
-internal fun Chat(graph: AppGraph, id: ConversationId, nav: ChatNav, modifier: Modifier, focus: MessageId?, ahead: ChatAhead?) {
+internal fun Chat(graph: AppGraph, id: ConversationId, nav: ChatNav, modifier: Modifier, focus: MessageId?, ahead: ChatAhead?, onNewestShown: (Boolean) -> Unit) {
     val model = viewModel(key = "chat-${id.value}") { ahead?.take(id) ?: ChatModel(graph, id) }
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
     val unlock = rememberKey(graph)
@@ -179,14 +183,14 @@ internal fun Chat(graph: AppGraph, id: ConversationId, nav: ChatNav, modifier: M
         LockGate(graph, id, { part -> Page(modifier) { LockedPage(part, unlock, nav.back) } }) {
             ChatTheme(settings.chat(id).look, settings.look.autoUsesBlack) {
                 val wallpaper = settings.look.with(settings.chat(id).look).chatWallpaper
-                Wallpaper(wallpaper, modifier.fillMaxSize()) { ChatPage(graph, model, nav, focus, wallpaper.needsLabelGround, unlock) }
+                Wallpaper(wallpaper, modifier.fillMaxSize()) { ChatPage(graph, model, nav, focus, wallpaper.needsLabelGround, unlock, onNewestShown) }
             }
         }
     }
 }
 
 @Composable
-private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: MessageId?, labelGround: Boolean, unlock: (LockScope) -> Unit) {
+private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: MessageId?, labelGround: Boolean, unlock: (LockScope) -> Unit, onNewestShown: (Boolean) -> Unit) {
     val context = LocalContext.current
     val colors = AppTheme.colors
     val motion = AppTheme.motion
@@ -198,8 +202,7 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
     val loaded by model.conversation.collectAsStateWithLifecycle()
     val chat = loaded?.value
-    val siblings by model.siblings.collectAsStateWithLifecycle()
-    val categories by graph.categories.categories.collectAsStateWithLifecycle(emptyList())
+    val categories by model.categories.collectAsStateWithLifecycle()
     val sims by graph.sims.sims.collectAsStateWithLifecycle()
     val rule by model.replySim.collectAsStateWithLifecycle()
     val system by graph.system.state.collectAsStateWithLifecycle()
@@ -207,16 +210,16 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
     val list = rememberLazyListState()
     val today = rememberToday(graph.clock)
     var over by remember { mutableStateOf<Over?>(null) }
+    /** What the page showed at the tap that opened the sheets. It goes along from one sheet to the next. */
+    var seen by remember { mutableStateOf<Composer.Seen?>(null) }
     val moneyClosed = rememberMoneyClosed(graph)
     val shown = over?.takeUnless { moneyClosed && it.messages.any { each -> each.isPayment } }
     // It does not come back with the unlock.
-    LaunchedEffect(moneyClosed) { if (shown == null) over = null }
+    if (over != null && shown == null) LaunchedEffect(moneyClosed) { over = null }
     val picked = model.picked?.let { all -> if (moneyClosed) all.filterValues { !it.isPayment } else all }?.ifEmpty { null }
-    LaunchedEffect(moneyClosed) { model.picked = picked }
+    if (model.picked != picked) LaunchedEffect(moneyClosed) { model.picked = picked }
     val chosen = rememberUpdatedState(picked?.keys)
     val lift = rememberSendLift()
-    var sent by remember { mutableStateOf<Sent?>(null) }
-    var reply by remember { mutableStateOf<ReplyFlight?>(null) }
     var flash by remember { mutableStateOf<MessageId?>(null) }
     var finding by rememberSaveable { mutableStateOf(false) }
     var words by rememberSaveable { mutableStateOf("") }
@@ -228,34 +231,59 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
     LifecycleStartEffect(model) { onStopOrDispose { model.saveDraft() } }
 
     val copied = stringResource(DesignR.string.common_copied)
-    fun copy(text: String, secret: Boolean = false) {
-        context.copyText(text, secret)
+    fun copy(text: String, secret: Boolean = false, source: MessageId? = null) {
+        context.copyText(text, secret, source)
         haptics.confirm()
         if (!phoneSaysCopied) toast.show(copied)
     }
-    suspend fun jump(to: MessageId) {
-        val index = graph.messages.indexOf(model.id, to) ?: return
-        if (!items.reach(index)) return
-        list.scrollToItem(index, -(list.layoutInfo.viewportSize.height / 3))
-        if (items.itemSnapshotList.getOrNull(index) == null) {
-            // Far away there are only empty places. The messages that take them are taller and push this one off the screen.
-            withTimeoutOrNull(5_000) { snapshotFlow { items.itemSnapshotList.getOrNull(index) }.first { it != null } }
-            list.scrollToItem(index, -(list.layoutInfo.viewportSize.height / 3))
+    /** Brings the message to the eye. False when it is not there, or when the user scrolls away first. */
+    suspend fun bring(to: MessageId): Boolean {
+        fun place() = items.itemSnapshotList.indexOfFirst { it?.id == to }
+        val above = -(list.layoutInfo.viewportSize.height / 3)
+        if (place() < 0) {
+            val index = graph.messages.indexOf(model.id, to) ?: return false
+            if (!items.reach(index)) return false
+            if (place() < 0) {
+                // Far away there are only empty places, and they load when they are on the screen.
+                list.scrollToItem(index, above)
+                withTimeoutOrNull(5_000) { snapshotFlow { list.isScrollInProgress || place() >= 0 }.first { it } }
+                if (list.isScrollInProgress) return false
+            }
         }
-        flash = to
-        delay(1_600)
-        if (flash == to) flash = null
+        val index = place()
+        if (index >= 0) list.scrollToItem(index, above)
+        return index >= 0
     }
-    LaunchedEffect(focus) {
-        if (focus == null) return@LaunchedEffect
-        snapshotFlow { items.itemCount }.first { it > 0 }
-        jump(focus)
+    suspend fun jump(to: MessageId, onThere: () -> Unit = {}) {
+        flash = null
+        val found = try { bring(to) } finally { onThere() } // also when a finger stops it
+        if (!found) return
+        try {
+            flash = to
+            delay(1_600)
+        } finally {
+            if (flash == to) flash = null
+        }
+    }
+    var opensAtNewest by remember(focus) { mutableStateOf(if (focus == null) true else null) }
+    if (focus != null) {
+        LaunchedEffect(focus) {
+            snapshotFlow { items.itemCount }.first { it > 0 }
+            jump(focus) { opensAtNewest = !list.canScrollBackward }
+        }
+        val tell by rememberUpdatedState(onNewestShown)
+        LaunchedEffect(focus) {
+            snapshotFlow { opensAtNewest != null && list.firstVisibleItemIndex == 0 && items.itemCount > 0 && items.peek(0) != null }.first { it }
+            tell(true)
+        }
+        DisposableEffect(focus) { onDispose { tell(false) } }
     }
 
     val textSize = model.pinch ?: settings.chat(model.id).look?.textScale ?: settings.look.textScale
     val scale = textSize / settings.look.textScale
     val category = categories.firstOrNull { it.id == chat?.category }
     val warns = settings.spam.scamWarnings && chat?.trusted != true
+    val first = rememberFirstChoice(items.itemSnapshotList.items, warns, graph.clock, moneyClosed)
     val scamOf: (Message) -> Boolean = { warns && it.insight?.scamReasons?.isNotEmpty() == true }
     val isScam by rememberUpdatedState(scamOf)
     val warnLinks by rememberUpdatedState(settings.screens.chat.linkPreviewWarning)
@@ -263,7 +291,8 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
     val key by rememberUpdatedState(unlock)
     val actions = remember(model) {
         MessageActions(
-            hold = { message, place -> over = Over.Menu(Held(message, place)) },
+            // Words that only stand in for their message have no menu.
+            hold = { message, place -> if (model.taps.none { it.message.id == message.id }) over = Over.Menu(Held(message, place)) },
             open = nav.openMessage,
             link = { message, link ->
                 val known = current?.participants?.any { it.isSavedContact } == true
@@ -281,16 +310,17 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
             remind = { over = Over.Remind(it) },
             editReminder = { reminder, message -> nav.editReminder(reminder, message) },
             retry = { model.retry(it.id) }, cancel = { model.cancel(it.id) }, download = { model.download(it.id) }, changeTime = { over = Over.Move(it) },
-            copyCode = { copy(it, secret = true) },
+            copyCode = { code, source -> copy(code, secret = true, source = source) },
             paid = { model.paid(it) },
             unlockMoney = { key(LockScope.MONEY) },
             held = { (over as? Over.Menu)?.message?.id }, picked = { chosen.value }, pick = model::pick,
         )
     }
     val allowed = system.isDefaultSmsApp && AppPermission.SMS in system.granted
-    val sim = model.composer.sim(rule?.value, sims)
+    val sim = model.composer.sim(rule?.value, sims, settings.chat(model.id).simId)
 
-    fun send(with: Sim? = sim, at: Long? = model.composer.sendAt) {
+    /** [before]: what the page showed when the sheet opened that sends now. */
+    fun send(with: Sim? = sim, at: Long? = model.composer.sendAt, before: Composer.Seen? = null) {
         if (!model.composer.hasContent) return
         if (sims.isEmpty()) {
             model.problem = R.string.chat_error_no_sim
@@ -298,32 +328,40 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
         }
         if (with == null) {
             model.composer.sendAt = at
+            seen = before ?: model.composer.seen(sim)
             over = Over.Sims(sends = true)
             return
         }
+        if (before != null && !model.composer.stillAs(before, with)) return
         val text = model.composer.text.trimEnd()
         val textPlace = textAt[0]
         haptics.tap()
-        if (motion.full && at == null && model.composer.files.isEmpty() && text.length < 400 && textPlace != Rect.Zero) {
+        val shows = motion.full && at == null && model.composer.files.isEmpty() && text.length < 400 && !text.mayHoldCode()
+        val stands = Message(
+            MessageId("tap:${UUID.randomUUID()}"), model.id, chat?.participants?.firstOrNull()?.address.orEmpty(), text.signed(settings.sending.signature), graph.clock.now(),
+            outgoing = true, state = DeliveryState.SENDING, simId = with.id,
+        )
+        val tap = Sent(stands, if (items.itemCount > 0) items.peek(0)?.id else null, shows)
+        if (shows && textPlace != Rect.Zero) {
             val edge = Offset(density.run { BubbleSide.toPx() }, density.run { BubbleTop.toPx() })
-            val now = Sent(text, if (items.itemCount > 0) items.peek(0)?.id else null)
-            sent = now
-            lift.start(now, AnnotatedString(text), Rect(textPlace.topLeft - edge, textPlace.bottomRight + edge), textPlace.topLeft)
-        } else sent = null
-        model.send(with, at) { lift.stop(); sent = null }
+            lift.start(tap.key, AnnotatedString(stands.body), Rect(textPlace.topLeft - edge, textPlace.bottomRight + edge), textPlace.topLeft)
+        } else lift.stop()
+        model.send(with, at, tap) { lift.stop() }
+        // The user's own message is always shown. What comes later follows only a reader who is at the end.
+        list.requestScrollToItem(0)
     }
 
     val ui = chat?.let {
         ChatUi(
             // Not what changes with every message, draft and look: each change here draws all messages on the screen again.
-            it.copy(last = null, unreadCount = 0, draft = null), moneyClosed, sims, settings.screens.chat, today, scale, warns, settings.money.hideAmounts, settings.otp.grouping, labelGround,
+            it.copy(last = null, unreadCount = 0, draft = null, readThrough = null), moneyClosed, sims, settings.screens.chat, today, scale, warns, settings.money.hideAmounts, settings.otp.grouping, labelGround,
             category?.let { tab -> Color(tab.colour) } ?: colors.accentTone, graph.clock, actions,
         )
     }
     // Speech stops when Money is locked over the message that is read.
     val speaker = rememberSpeaker()
     var read by remember { mutableStateOf<Message?>(null) }
-    LaunchedEffect(moneyClosed) { if (moneyClosed && read?.isPayment == true) speaker.stop() }
+    if (moneyClosed && read?.isPayment == true) LaunchedEffect(speaker) { speaker.stop() }
     val said = stringResource(R.string.chat_said_link) to stringResource(R.string.chat_said_amount)
     fun readAloud(message: Message) {
         read = message
@@ -335,18 +373,17 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
     var answered by rememberSaveable { mutableStateOf<String?>(null) }
     val trap = newest?.takeIf { !it.outgoing && scamOf(it) && !(moneyClosed && it.isPayment) && chat?.blocked == false && answered != it.id.value }
     val held = (shown as? Over.Menu)?.held
-    val veil = animateFloatAsState(if (held != null) 1f else 0f, motion.fade(), label = "veil")
     Column(
-        Modifier.fillMaxSize().behindMenu(veil).statusBarsPadding().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        Modifier.fillMaxSize().statusBarsPadding().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .then(if (held != null) Modifier.clearAndSetSemantics { } else Modifier),
     ) {
         if (picked != null) {
             PickHeader(picked.size) { model.picked = null }
         } else if (finding) {
-            Find(graph, model.id, moneyClosed, words, { words = it }, { finding = false; words = "" }, ::jump)
+            Find(graph, model.id, moneyClosed, words, { words = it }, { finding = false; words = "" }, { jump(it) })
         } else {
             ChatHeader(
-                chat, category, settings.spam.senderTypeLabel, chatMenu(chat, model, nav, { finding = true }, { over = Over.People }, { over = Over.Own }), trap == null, nav.back,
+                chat, category, settings.spam.senderTypeLabel, { chatMenu(chat, model, nav, { finding = true }, { over = Over.People }, { over = Over.Own }) }, trap == null, nav.back,
                 onTitle = {
                     when (chat?.kind) {
                         ConversationKind.GROUP -> over = Over.People
@@ -366,13 +403,13 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
             chat == null || ui == null -> LoadingBubbles(Modifier.weight(1f))
             else -> {
                 if (chat.blocked) Notice(stringResource(R.string.chat_is_blocked), stringResource(R.string.chat_unblock), { model.apply(ConversationAction.UNBLOCK) }, strip)
-                if (chat.kind == ConversationKind.COMPANY) Siblings(chat, siblings, categories, { nav.openChat(it.id) })
+                if (chat.kind == ConversationKind.COMPANY) Siblings(chat, model.siblings.collectAsStateWithLifecycle().value, categories, { nav.openChat(it.id) })
                 val larger = stringResource(R.string.chat_text_larger)
                 val smaller = stringResource(R.string.chat_text_smaller)
                 val pinches = settings.screens.chat.pinchToZoom
                 CompositionLocalProvider(LocalFind provides { words }) {
                     MessageList(
-                        items, list, ui, graph, model, lift, sent, flash,
+                        items, list, ui, graph, model, lift, flash, first, remember(model) { chat }, { opensAtNewest },
                         Modifier.weight(1f).fillMaxWidth()
                             .pinch(pinches, { model.startPinch(textSize) }, { if (model.pinchBy(it)) haptics.tick() }, model::endPinch)
                             .semantics {
@@ -389,7 +426,7 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
                         val all = picked.values.toList()
                         val text = all.forwarded(signature = "").body
                         PickBar(
-                            onCopy = if (text.isBlank()) null else ({ copy(text, secret = all.any { it.hasCode }); model.picked = null }),
+                            onCopy = if (text.isBlank()) null else ({ copy(text, secret = all.any { it.hasCode || ui?.hidesAmounts(it) == true }); model.picked = null }),
                             onForward = { over = Over.Forward(all) }, onDelete = { model.delete(all) },
                         )
                     } else if (trap != null && allowed && !finding) {
@@ -399,17 +436,12 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
                             else AppButton(stringResource(R.string.chat_report), { over = Over.Report(trap) }, Modifier.weight(1f), ButtonKind.Quiet, height = 48.dp)
                         }
                     } else if (chat.canReply && allowed && !finding) {
-                        val offers = settings.screens.chat.readyReplies && !writes && newest != null && !newest.outgoing && !scamOf(newest) && !(moneyClosed && newest.isPayment)
-                        ReadyReplies(if (offers) (settings.sending.quickReplies + newest.insight?.quickReplies.orEmpty()).distinct().take(8) else emptyList()) { text, place ->
-                            fun fill() {
-                                model.composer.put(text)
-                                runCatching { box.requestFocus() }
-                            }
-                            val textPlace = textAt[0]
-                            if (motion.full && textPlace != Rect.Zero) reply = ReplyFlight(text, place, place.topLeft + chipPadding, textPlace.topLeft) { reply = null; fill() }
-                            else fill()
+                        val offers = settings.screens.chat.readyReplies && !writes && model.taps.all { it.there } && newest != null && !newest.outgoing && !scamOf(newest) && !(moneyClosed && newest.isPayment)
+                        ReadyReplies(if (offers) (settings.sending.quickReplies + newest.insight?.quickReplies.orEmpty()).distinct().take(8) else emptyList()) { text ->
+                            // Two quick taps are one choice.
+                            if (!model.composer.hasContent) model.composer.put(text)
+                            runCatching { box.requestFocus() }
                         }
-                        val cameOn = remember(items.itemSnapshotList) { items.itemSnapshotList.items.firstOrNull { !it.outgoing }?.simId }
                         val people = chat.participants.size
                         ComposerBar(
                             model.composer, sims, sim, { model.cost(it, people) }, settings.screens.chat.enterSends, { send() },
@@ -417,9 +449,9 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
                                 val other = sims.firstOrNull { it.id != sim?.id }
                                 if (sims.size == 2 && sim != null && other != null) model.composer.pickedSim = other.id else over = Over.Sims(sends = false)
                             },
-                            onAttach = { over = Over.Attach }, onSendLater = { over = Over.Later },
-                            chosenTime = model.composer.sendAt?.let { time.nearTime(it, today) }, cameOn = cameOn,
-                            group = if (people < 2) null else GroupSend(settings.sending.groupAsMms) { model.swapGroupMms() }, focus = box, textPlace = { textAt[0] = it },
+                            onAttach = { seen = model.composer.seen(sim); over = Over.Attach }, onSendLater = { seen = model.composer.seen(sim); over = Over.Later },
+                            chosenTime = model.composer.sendAt?.let { time.nearTime(it, today) }, cameOn = first.cameOn,
+                            group = if (people < 2) null else GroupSend(settings.sending.groupAsMms, model.composer::swapGroupMms), focus = box, textPlace = { textAt[0] = it },
                         )
                     } else if (!chat.canReply) {
                         AppText(
@@ -432,23 +464,23 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
         }
     }
     SendLiftLayer(lift, style = AppTheme.type.bubble.let { if (scale == 1f) it else it.copy(fontSize = it.fontSize * scale) })
-    reply?.let { ReplyFlightLayer(it) }
+    EndLift(lift, model.composer, list)
     Box(Modifier.fillMaxSize()) {
         ToastHost(toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)).padding(bottom = 84.dp))
     }
     BackHandler(finding) { finding = false; words = "" }
     BackHandler(picked != null) { model.picked = null }
 
-    AskForAlarms(remember(items.itemSnapshotList) { items.itemSnapshotList.items.any { it.state == DeliveryState.SCHEDULED } }, system, graph.system)
+    AskForAlarms(first.scheduled, system, graph.system)
 
     val dismiss = { over = null }
     when (val now = shown) {
         null -> Unit
         is Over.Menu -> if (ui != null) Box(if (now.message.isPayment) Modifier.payment(graph) else Modifier) {
             val select = { finding = false; words = ""; model.pick(now.message) }
-            HoldMenu(now.held, ui, messageMenu(now.message, model, ui, ::copy, select, speaker, ::readAloud, { over = it }), { if (over === now) over = null })
+            HoldMenu(now.held, ui, messageMenu(now.message, model, ui, { text, secret -> copy(text, secret, now.message.id) }, select, speaker, ::readAloud, { over = it }), { if (over === now) over = null })
         }
-        is Over.Part -> CopyPartSheet(now.message.body, now.message.hasCode, { haptics.confirm(); if (!phoneSaysCopied) toast.show(copied) }, dismiss)
+        is Over.Part -> CopyPartSheet(now.message.body, ui?.let { shownText(now.message, it) } ?: now.message.body, now.message.hasCode || ui?.hidesAmounts(now.message) == true, { haptics.confirm(); if (!phoneSaysCopied) toast.show(copied) }, dismiss)
         is Over.Forward -> PeopleSheet(
             graph, stringResource(R.string.chat_forward_to), dismiss,
             onPerson = { model.forward(now.messages, listOf(it.address), null, nav.openChat) },
@@ -476,13 +508,13 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
             { at ->
                 model.composer.sendAt = at
                 // With words in the box this is the send; without, the time waits for them.
-                if (model.composer.hasContent) send(at = at) else runCatching { box.requestFocus() }
+                if (model.composer.hasContent) send(at = at, before = seen) else runCatching { box.requestFocus() }
             },
             { if (over == Over.Later) over = null }, time.zone, time.is24Hour,
         )
-        is Over.Sims -> SimSheet(sims, { picked -> model.composer.pickedSim = picked.id; if (now.sends) send(picked) }, { if (over === now) over = null })
+        is Over.Sims -> SimSheet(sims, { picked -> model.composer.pickedSim = picked.id; if (now.sends) send(picked, before = seen) }, { if (over === now) over = null })
         is Over.Report -> {
-            val done = stringResource(R.string.chat_report_sent)
+            val done = stringResource(R.string.chat_report_sending)
             ReportSheet(graph, now.message, { text, by -> model.report(text, by) { toast.show(done) } }, dismiss)
         }
         Over.Own -> OwnSheet(settings.chat(model.id), settings.notifications.preview, sims, { model.change(it) }, { model.problem = R.string.chat_no_app }, dismiss)
@@ -490,7 +522,18 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
     }
 }
 
-private val chipPadding = Offset(16f, 12f)
+/** New words, a scroll or a moving keyboard end the flight of the last message at once: its places are not true any more. */
+@Composable
+private fun EndLift(lift: SendLift, composer: Composer, list: LazyListState) {
+    val flying = lift.flying ?: return
+    val keyboard = WindowInsets.ime
+    val density = LocalDensity.current
+    LaunchedEffect(flying) {
+        val high = keyboard.getBottom(density)
+        snapshotFlow { composer.hasContent || list.isScrollInProgress || keyboard.getBottom(density) != high }.first { it }
+        lift.stop()
+    }
+}
 
 /** Everything that can be done with a held message. */
 @Composable
@@ -507,7 +550,7 @@ private fun messageMenu(
     val hasText = message.body.isNotBlank()
     return listOfNotNull(
         code?.let { MenuItem(stringResource(DesignR.string.common_copy_code), LineIcons.Key) { copy(it, true) } },
-        if (hasText) MenuItem(stringResource(DesignR.string.common_copy), LineIcons.Copy) { copy(message.body, code != null) } else null,
+        if (hasText) MenuItem(stringResource(DesignR.string.common_copy), LineIcons.Copy) { copy(message.body, code != null || message.hasCode || ui.hidesAmounts(message)) } else null,
         if (hasText) MenuItem(stringResource(R.string.chat_copy_part), LineIcons.TextSelect) { go(Over.Part(message)) } else null,
         if (message.state == DeliveryState.FAILED) MenuItem(stringResource(DesignR.string.common_try_again), LineIcons.Reset) { model.retry(message.id) } else null,
         if (message.state == DeliveryState.SCHEDULED) MenuItem(stringResource(R.string.chat_change_time), LineIcons.Clock) { go(Over.Move(message)) } else null,
@@ -584,15 +627,14 @@ private data class Found(val query: SearchQuery, val count: Int)
 
 /** One tap puts the words in the box, where they can still be changed. Nothing is sent. */
 @Composable
-private fun ReadyReplies(replies: List<String>, onPick: (String, Rect) -> Unit) {
+private fun ReadyReplies(replies: List<String>, onPick: (String) -> Unit) {
     if (replies.isEmpty()) return
     val colors = AppTheme.colors
     val label = stringResource(R.string.chat_use_reply)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
         replies.forEach { text ->
-            val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
             Box(
-                Modifier.onPlaced { place[0] = it }.smallTap(label) { onPick(text, place[0]?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero) }
+                Modifier.smallTap(label) { onPick(text) }
                     .heightIn(min = 36.dp).drawBehind {
                         val line = 1.dp.toPx()
                         val r = CornerRadius(size.height / 2)

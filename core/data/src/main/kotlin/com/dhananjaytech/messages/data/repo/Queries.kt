@@ -34,7 +34,8 @@ internal object Queries {
         val args = arrayListOf<Any>(f.sim.key(), if (f.folder == Folder.BIN) 1 else 0)
         if (f.folder != Folder.BIN) { where.append(" AND archived = ?"); args += if (f.folder == Folder.ARCHIVE) 1 else 0 }
         when (val c = f.category) {
-            null, CategoryId.ALL -> if (f.folder != Folder.BIN) where.append(" AND category != 'spam'")
+            // An archived chat of Spam is in no other list, so the archive shows it.
+            null, CategoryId.ALL -> if (f.folder == Folder.INBOX) where.append(" AND category != 'spam'")
             else -> { where.append(" AND category = ?"); args += c.value }
         }
         if (f.unreadOnly) where.append(" AND unread > 0")
@@ -53,7 +54,7 @@ internal object Queries {
      * Null = nothing can match. The names are looked up in the query itself, so that hits, count and place always agree. [place] = only [size] hits from there on. [many] = the text is in
      * [MANY] messages: then SQLite goes from the newest message on until the page is full, and does not sort all hits. The "+" does that.
      */
-    fun search(q: SearchQuery, count: Boolean, locked: Set<String> = emptySet(), place: Int? = null, size: Int = 1, many: Boolean = false): SimpleSQLiteQuery? {
+    fun search(q: SearchQuery, count: Boolean, locked: Set<String> = emptySet(), place: Int? = null, size: Int = 1, many: Boolean = false, columns: String = if (count) "COUNT(*)" else "*"): SimpleSQLiteQuery? {
         val where = ArrayList<String>()
         val args = ArrayList<Any>()
         if (q.text.isNotBlank()) {
@@ -72,7 +73,7 @@ internal object Queries {
         where += "binned = 0"
         where += "conversation NOT LIKE '~%'"
         // A hit would tell what is in the chat.
-        if (locked.isNotEmpty()) { where += "instr(?, char(10) || conversation || char(10)) = 0"; args += Cover.text(locked) }
+        if (locked.isNotEmpty()) { where += OPEN; args += Cover.text(locked) }
         q.category?.takeIf { it != CategoryId.ALL }?.let { where += "category = ?"; args += it.value }
         if (q.sim != SimFilter.All) { where += "sim = ?"; args += q.sim.key() }
         q.conversationId?.let { where += "conversation = ?"; args += it.value }
@@ -83,11 +84,14 @@ internal object Queries {
         if (q.hasCode) where += "hasCode = 1"
         if (q.hasLink) where += "hasLink = 1"
         if (q.starredOnly) where += "starred = 1"
-        if (q.withoutPayments) where += "COALESCE(kind, '') NOT IN ('TRANSACTION', 'BILL') AND COALESCE(detail, '') NOT IN ('Transaction', 'Bill', 'Balance')"
+        if (q.withoutPayments) where += NO_PAYMENT
         if (!q.includeArchive) where += "conversation NOT IN (SELECT conversation FROM chat_state WHERE archivedAt IS NOT NULL)"
-        val columns = if (count) "COUNT(*)" else "*"
         return SimpleSQLiteQuery("SELECT $columns FROM message WHERE ${where.joinToString(" AND ")}" + (if (count) "" else " ORDER BY at DESC, `row` DESC") + (if (place == null) "" else " LIMIT $size OFFSET $place"), args.toTypedArray())
     }
+
+    private const val NO_PAYMENT = "COALESCE(kind, '') NOT IN ('TRANSACTION', 'BILL') AND COALESCE(detail, '') NOT IN ('Transaction', 'Bill', 'Balance')"
+    /** Not in a locked chat; its value is `Cover.text`. */
+    private const val OPEN = "instr(?, char(10) || conversation || char(10)) = 0"
 
     /** The digits of every script as 0 to 9. */
     fun digits(text: String) = text.filter(Char::isDigit).map { it.digitToInt() }.joinToString("")
@@ -101,9 +105,10 @@ internal object Queries {
 
     /**
      * Messages a rule may touch, found by SQLite so that only these are looked at again. It may find a few too many
-     * (the exact test is `Prepared.matches`), never too few. [keys] = chat keys of the "sender is" conditions.
+     * (the exact test is `Prepared.matches`), never too few. [keyOf] = chat keys of the "sender is" conditions. What
+     * a preview must not tell, also not by its number, is left out with [locked] and [withoutPayments].
      */
-    fun candidates(rule: SortRule, columns: String, keyOf: (String) -> String): SimpleSQLiteQuery {
+    fun candidates(rule: SortRule, columns: String, locked: Set<String> = emptySet(), withoutPayments: Boolean = false, keyOf: (String) -> String): SimpleSQLiteQuery {
         val args = ArrayList<Any>()
         fun like(column: String, text: String): String { args += "%" + text.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"; return "$column LIKE ? ESCAPE '\\'" }
         val tests = rule.conditions.map { c ->
@@ -113,10 +118,12 @@ internal object Queries {
                 is RuleCondition.BodyContains -> like("body", c.text)
                 is RuleCondition.KindIs -> { args += c.kind.name; "kind = ?" }
                 is RuleCondition.OnSim -> { args += c.simId.value; "sim = ?" }
+                is RuleCondition.InTab -> "1"
             }
         }
         val test = if (tests.isEmpty()) "0" else tests.joinToString(if (rule.matchAll) " AND " else " OR ", "(", ")")
-        return SimpleSQLiteQuery("SELECT $columns FROM message WHERE outgoing = 0 AND $test ORDER BY at DESC", args.toTypedArray())
+        val hidden = (if (withoutPayments) " AND $NO_PAYMENT" else "") + if (locked.isEmpty()) "" else { args += Cover.text(locked); " AND $OPEN" }
+        return SimpleSQLiteQuery("SELECT $columns FROM message WHERE outgoing = 0 AND $test$hidden ORDER BY at DESC", args.toTypedArray())
     }
 
     const val SORT_COLUMNS = "`row`, address, body, outgoing, chat, conversation, category, sim, kind, fallback, confidence, spend, ruleWhy, moved"

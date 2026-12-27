@@ -66,6 +66,7 @@
     <string name="settings_buttons">बटणे</string>
     <string name="settings_buttons_title">जास्तीत जास्त तीन बटणे</string>
     <string name="settings_preview">मेसेज दाखवा</string>
+    <string name="settings_sticky">OTP टिकवून ठेवा</string>
     <string name="settings_quiet">रात्री शांत</string>
     <string name="settings_quiet_hours">%1$s ते %2$s</string>
     <string name="settings_quiet_note">कोड, वैयक्तिक मेसेज आणि फसवणुकीचे इशारे यांचा आवाज तरीही येतो.</string>
@@ -90,6 +91,8 @@
     <string name="settings_check_notifications">नोटिफिकेशनची अनुमती</string>
     <string name="settings_check_sound">नोटिफिकेशनचा आवाज</string>
     <string name="settings_check_battery">बॅटरीचे निर्बंध नाहीत</string>
+    <string name="settings_check_battery_bad">बॅटरीवर निर्बंध आहेत</string>
+    <string name="settings_check_battery_look">बॅटरी सेटिंग्ज तपासा</string>
     <string name="settings_check_autostart">बॅकग्राउंडमध्ये चालते</string>
     <string name="settings_check_alarms">रिमाइंडर वेळेवर</string>
     <string name="settings_check_sim">SIM कार्ड</string>
@@ -207,7 +210,6 @@
     <string name="settings_folder">फोल्डर</string>
     <string name="settings_place_card">मेमरी कार्ड</string>
     <string name="settings_place_other">दुसरे ॲप</string>
-    <string name="settings_drive">Google Drive</string>
     <string name="settings_last_backup">शेवटचा बॅकअप</string>
     <string name="settings_not_yet">अजून नाही</string>
     <string name="settings_just_now">आत्ताच</string>
@@ -248,8 +250,8 @@
     <string name="settings_restored_of">%2$s पैकी %1$s परत आणले</string>
     <string name="settings_restored_so_far">%1$s परत आणले</string>
     <string name="settings_progress">%1$s, %3$s पैकी %2$s</string>
-    <string name="settings_backup_note">मेसेज या फोनवरच राहतात. फक्त Google Drive बॅकअप ते अपलोड करतो, आणि तोही सुरू असेल तेव्हाच.</string>
-    <string name="settings_backup_note_card">बॅकअप मेमरी कार्डवर जातात. फक्त Google Drive बॅकअप मेसेज अपलोड करतो, आणि तोही सुरू असेल तेव्हाच.</string>
+    <string name="settings_backup_note">हे बॅकअप याच फोनवर राहतात.</string>
+    <string name="settings_backup_note_card">हे बॅकअप मेमरी कार्डवर जातात.</string>
     <string name="settings_backup_note_app">हे बॅकअप %1$s मध्ये राहतात आणि ते ॲप त्यांना अपलोड करू शकते.</string>
     <string name="settings_more">आणखी पर्याय</string>
     <string name="settings_schedule">आपोआप बॅकअप</string>
@@ -266,12 +268,14 @@
     <string name="settings_export">एक्स्पोर्ट करा</string>
     <string name="settings_exported">फाइल सेव्ह झाली</string>
     <string name="settings_drive_ask">Google Drive वर बॅकअप घ्यायचा?</string>
-    <string name="settings_drive_what">तुमचे मेसेज तुमच्या स्वतःच्या Google Drive वर अपलोड होतील.</string>
+    <string name="settings_drive_what">तुमचे मेसेज याच फोनवर एन्क्रिप्ट होऊन तुमच्या स्वतःच्या Google Drive वर अपलोड होतील.</string>
+    <string name="settings_drive_password_why">Google Drive वरील बॅकअप या पासवर्डने एन्क्रिप्ट होतात. पासवर्ड आणि रिकव्हरी की दोन्ही हरवल्यास ते कोणालाही उघडता येणार नाहीत.</string>
+    <string name="settings_password_remove_drive">Google Drive वर बॅकअप घेणे बंद होईल.</string>
+    <string name="settings_drive_copies">Google Drive वरील बॅकअप</string>
+    <string name="settings_drive_delete_all">Google Drive वरील सर्व बॅकअप हटवा</string>
+    <string name="settings_sign_out">साइन आउट करा</string>
     <string name="settings_choose_account">खाते निवडा</string>
     <string name="settings_choose_folder">फोल्डर निवडा</string>
-    <string name="settings_error_network">इंटरनेट कनेक्शन नाही</string>
-    <string name="settings_error_wifi">Wi-Fi कनेक्शन नाही</string>
-    <string name="settings_error_sign_in">Google Drive मध्ये पुन्हा साइन इन करा</string>
     <string name="settings_error_space">बॅकअपसाठी पुरेशी जागा नाही</string>
     <string name="settings_error_phone_space">फोनमध्ये पुरेशी जागा नाही</string>
     <string name="settings_free_up">जागा मोकळी करा</string>
@@ -285,8 +289,6 @@
     <string name="settings_error_not_set_up">या आवृत्तीत Google Drive सेट केलेले नाही</string>
     <string name="settings_error_password_needed">बॅकअपसाठी पासवर्ड आवश्यक आहे</string>
     <string name="settings_error_newer">हा बॅकअप ॲपच्या नवीन आवृत्तीचा आहे</string>
-    <string name="settings_error_default">फक्त डीफॉल्ट SMS ॲप मेसेज परत आणू शकते</string>
-    <string name="settings_error_no_drive_backup">Google Drive वर बॅकअप सापडला नाही</string>
     <string name="settings_password">पासवर्ड</string>
     <string name="settings_new_password">नवीन पासवर्ड</string>
     <string name="settings_password_again">तोच पासवर्ड पुन्हा</string>
@@ -317,7 +319,6 @@
     <string name="settings_fact_pictures">जोडायचे फोटो</string>
     <string name="settings_not_in_backup">या बॅकअपमध्ये नाही</string>
     <string name="settings_import_pictures">जोडलेले फोटो</string>
-    <string name="settings_reading_drive">Google Drive वर शोधत आहे</string>
     <string name="settings_delete_backup">हा बॅकअप हटवायचा?</string>
     <string name="settings_delete_named">%1$s हटवा</string>
     <string name="settings_fact_dates">तारखा</string>
@@ -335,13 +336,15 @@
     <string name="settings_policy">प्रायव्हसी पॉलिसी</string>
     <string name="settings_policy_web">वेबवर उघडा</string>
     <string-array name="settings_policy_text">
-        <item>तुमचे मेसेज या फोनवरच राहतात. ते नीट लावण्यासाठी, कोड, बिले आणि प्रवास शोधण्यासाठी आणि तुम्हाला फसवणुकीबद्दल सावध करण्यासाठी ॲप ते इथेच वाचते. ॲप ते कोणालाही पाठवत नाही, ॲप बनवणाऱ्यांनाही नाही.</item>
+        <item>ॲप तुमचे मेसेज याच फोनवर वाचते आणि नीट लावते, म्हणजे कोड, बिले आणि प्रवास शोधता येतात आणि फसवणुकीचा इशारा देता येतो. ॲप बनवणाऱ्यांना ते मिळत नाहीत.</item>
         <item>यात खाते नाही, जाहिराती नाहीत आणि ट्रॅकिंग नाही. तुम्ही ॲप कसे वापरता याची माहिती ॲप गोळा करत नाही.</item>
-        <item>ॲप फक्त Google Drive बॅकअपसाठी ऑनलाइन जाते, आणि तेही तुम्ही तो सुरू केला तरच. बॅकअप तुमच्या स्वतःच्या Google खात्यात जातो. पासवर्ड असेल तर तो इतर कोणालाही वाचता येत नाही.</item>
-        <item>SMS आणि फोटो मेसेज तुमच्या मोबाइल कंपनीमार्फत जातात, जसे प्रत्येक SMS ॲपमध्ये होते.</item>
-        <item>संपर्क नावे दाखवण्यासाठी वापरले जातात. ते कॉपी केले जात नाहीत किंवा पाठवले जात नाहीत.</item>
-        <item>तुम्ही सर्व काही हटवू शकता: मेसेज ॲपमध्ये, बॅकअप “बॅकअप” मध्ये आणि सर्व सेटिंग्ज ॲप काढून टाकून.</item>
+        <item>ॲप फक्त Google Drive बॅकअपसाठी ऑनलाइन जाते, आणि तेही तुम्ही तो सुरू केला तरच. बॅकअप तुमच्या स्वतःच्या Google खात्यात जातो. तो नेहमी तुमच्या पासवर्डने एन्क्रिप्ट केलेला असतो, त्यामुळे तो इतर कोणालाही वाचता येत नाही.</item>
+        <item>बॅकअप आणि एक्स्पोर्ट तुम्ही निवडलेल्या जागी जातात. ती जागा दुसऱ्या ॲपची असेल, उदाहरणार्थ क्लाउड ॲपची, तर ते त्यांना अपलोड करू शकते. पासवर्ड नसेल तर फाइल मिळालेली कोणतीही व्यक्ती ती वाचू शकते. एक्स्पोर्टला कधीच पासवर्ड नसतो.</item>
+        <item>SMS आणि फोटो मेसेज तुमच्या मोबाइल कंपनीमार्फत जातात, जसे प्रत्येक SMS ॲपमध्ये होते. तुम्ही जे पाठवता, शेअर करता किंवा रिपोर्ट करता ते फोनबाहेर जाते.</item>
+        <item>संपर्क नावे आणि फोटो दाखवण्यासाठी वापरले जातात. ॲप त्यांची एक प्रत याच फोनवर ठेवते. तुम्ही मेसेजला जोडला तरच संपर्क पाठवला जातो.</item>
+        <item>तुम्ही मेसेज ॲपमध्ये आणि बॅकअप त्यांच्या फोल्डरमध्ये हटवू शकता. ॲप काढल्यावर त्याची सेटिंग्ज आणि त्याने शोधलेली माहिती हटते.</item>
     </string-array>
+    <string name="settings_policy_offline">या आवृत्तीला इंटरनेटची अनुमती नाही.</string>
     <string name="settings_source">सोर्स कोड</string>
     <string name="settings_report">समस्या कळवा</string>
     <string name="settings_rate">ॲपला रेटिंग द्या</string>
@@ -351,8 +354,9 @@
     <string name="settings_reset_ask">सर्व सेटिंग्ज रीसेट करायच्या?</string>
     <string name="settings_reset_what">तुमचे मेसेज तसेच राहतात. लूक, टॅब, सही, झटपट उत्तरे आणि ॲप लॉक सुरुवातीसारखे होतात.</string>
     <string name="settings_reset_done">सेटिंग्ज रीसेट झाल्या</string>
-    <string name="settings_privacy_phone">मेसेज या फोनवरच राहतात</string>
-    <string name="settings_privacy_online">ॲप फक्त Google Drive बॅकअपसाठी ऑनलाइन जाते, आणि तेही तुम्ही तो सुरू केला तरच</string>
+    <string name="settings_privacy_phone">मेसेज याच फोनवर नीट लावले जातात</string>
+    <string name="settings_privacy_online">ॲप फक्त तुमच्या स्वतःच्या Google Drive वरील एन्क्रिप्ट केलेल्या बॅकअपसाठी ऑनलाइन जाते, आणि तेही तुम्ही तो सुरू केला तरच</string>
+    <string name="settings_privacy_offline">ॲपला इंटरनेटची अनुमती नाही</string>
     <string name="settings_privacy_tracking">जाहिराती नाहीत आणि ट्रॅकिंग नाही</string>
     <string name="settings_licences">फॉन्ट आणि लायसन्स</string>
     <string name="settings_show_developer">डेव्हलपर पर्याय दाखवा</string>

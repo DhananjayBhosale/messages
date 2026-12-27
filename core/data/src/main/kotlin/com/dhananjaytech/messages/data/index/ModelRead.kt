@@ -11,8 +11,6 @@ import android.os.PowerManager
 import android.util.Log
 import com.dhananjaytech.messages.data.db.MessageRow
 import com.dhananjaytech.messages.data.db.MetaRow
-import com.dhananjaytech.messages.data.db.UnreadByModel
-import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.intel.ModelInput
 import com.dhananjaytech.messages.intel.ModelReader
 import com.dhananjaytech.messages.model.IndexPhase
@@ -105,9 +103,10 @@ class ModelRead(
         scope.launch {
             for (signal in signals) {
                 if (broken || !ready()) continue
-                val left = left() ?: continue
-                if (left.rows.isEmpty() && !left.later) continue
-                val rest = if (left.rows.isEmpty()) Rest.SOON else if (times.inFront()) withContext(Dispatchers.Default) { read { times.inFront() } } else Rest.SOME
+                val rest = if (times.inFront()) withContext(Dispatchers.Default) { read { times.inFront() } } else {
+                    val left = left() ?: continue
+                    if (left.next().isNotEmpty()) Rest.SOME else if (left.later) Rest.SOON else Rest.NONE
+                }
                 if (rest == Rest.SOON) launch { delay(ARRIVES); look() }
                 if (rest != Rest.SOME) continue
                 if (!planned) { planned = true; plan() }
@@ -131,20 +130,49 @@ class ModelRead(
     /** The rules come first: after the first read, and after an update of the rules. */
     private fun ready() = syncer.state.value.let { it.phase == IndexPhase.IDLE && it.complete } && indexer.readBy == indexer.engineVersion
 
-    private class Left(val number: Int, val rows: List<Long>, /** Some came in the last seconds. */ val later: Boolean, /** The highest row of all. */ val top: Long)
+    private data class Cursor(val at: Long = Long.MAX_VALUE, val row: Long = Long.MAX_VALUE)
 
-    /** Null = no model. */
+    /** Keep only a page of candidates. After the newest eligible messages, visit the tail twice, unsure first.
+     * A stopped run needs no saved cursor: the model number on each written row is its durable checkpoint. */
+    private inner class Left(val number: Int, val top: Long, val from: Long) {
+        private val now = indexer.clock.now()
+        private var cursor = Cursor()
+        private var tail: Cursor? = null
+        private var recent = NEWEST
+        private var sure: Boolean? = null
+        private var done = false
+        var later = false
+            private set
+
+        suspend fun next(): List<Long> {
+            while (!done) {
+                val limit = if (recent > 0) minOf(GROUP, recent) else GROUP
+                val page = messages.unreadByModel(from, top, number, cursor.at, cursor.row, sure, SURE, limit)
+                val rows = page.mapNotNull {
+                    if (it.at > now - ARRIVES && it.at <= now) { later = true; null } else it.row
+                }
+                page.lastOrNull()?.let { cursor = Cursor(it.at, it.row) }
+                if (page.size < limit) {
+                    if (sure == false) {
+                        cursor = checkNotNull(tail)
+                        sure = true
+                    } else done = true
+                } else if (recent > 0) {
+                    recent -= rows.size
+                    if (recent == 0) { tail = cursor; sure = false }
+                }
+                if (rows.isNotEmpty()) return rows
+            }
+            return emptyList()
+        }
+    }
+
     private suspend fun left(): Left? {
         val now = number.now()
         if (now == 0) return null
-        val from = user.meta(ModelNumber.READ)?.split(' ')?.takeIf { it[0] == "$now" }?.get(1)?.toLongOrNull() ?: 0
+        val from = user.meta(ModelNumber.READ)?.split(' ')?.takeIf { it[0] == "$now" }?.getOrNull(1)?.toLongOrNull() ?: 0
         val top = messages.newestRow()
-        val contacts = indexer.contacts.all()
-        val fresh = indexer.clock.now() - ARRIVES
-        val (late, old) = messages.unreadByModel(from, now).filterNot { it.kind == MessageKind.PERSONAL.name && it.chat in contacts }.partition { it.at > fresh && it.at <= fresh + ARRIVES }
-        val first = old.take(NEWEST)
-        val (unsure, sure) = old.drop(NEWEST).partition { it.confidence < SURE }
-        return Left(now, (first + unsure + sure).map(UnreadByModel::row), late.isNotEmpty(), top)
+        return if (top <= from) null else Left(now, top, from)
     }
 
     /** Reads until nothing is left or [goOn] says no. */
@@ -154,7 +182,9 @@ class ModelRead(
             val asked = number.asked
             val left = left() ?: return Rest.NONE
             var lowest = Long.MAX_VALUE
-            for (part in left.rows.chunked(GROUP)) {
+            while (true) {
+                val part = left.next()
+                if (part.isEmpty()) break
                 val order = part.withIndex().associate { it.value to it.index }
                 val rows = messages.byRows(part).filter { it.model != left.number && !it.outgoing && it.body.isNotBlank() }.sortedBy { order[it.row] }
                 val (open, closed) = rows.partition { it.conversation != chatOnScreen }

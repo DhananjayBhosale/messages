@@ -10,6 +10,7 @@ import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.AppPermission
 import com.dhananjaytech.messages.model.Argb
 import com.dhananjaytech.messages.model.BackupError
+import com.dhananjaytech.messages.model.DriveCopy
 import com.dhananjaytech.messages.model.IndexPhase
 import com.dhananjaytech.messages.model.RestorePreview
 import com.dhananjaytech.messages.model.Sim
@@ -23,8 +24,10 @@ import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -51,10 +54,13 @@ internal sealed interface Restore {
     data object Choose : Restore
     /** The file is being read. */
     data object Checking : Restore
+    /** The backups on Google Drive, newest first. Null = they are being asked for. */
+    data class Copies(val list: List<DriveCopy>?) : Restore
     data class Ready(val preview: RestorePreview) : Restore
     /** The file has a password. [wrong] = the one that was typed did not open it. */
     data class Locked(val wrong: Boolean) : Restore
-    data class Failed(val error: BackupError) : Restore
+    /** [loading] = while a backup came from Google Drive, which can need Wi-Fi. */
+    data class Failed(val error: BackupError, val loading: Boolean = false) : Restore
     /** Messages are being written; the step shows the count. */
     data object Running : Restore
 }
@@ -91,7 +97,7 @@ internal class StartState(
     var opened by mutableStateOf(saved?.getOrNull(2) == "1")
         private set
 
-    /** The preview is growing into the inbox. */
+    /** The user has finished setup and the host is opening the inbox. */
     var leaving by mutableStateOf(saved?.getOrNull(3) == "1")
         private set
 
@@ -107,6 +113,8 @@ internal class StartState(
     private val seen = saved?.getOrNull(5).orEmpty().split(',').mapNotNull(::stepOf).toMutableSet()
     private var finished = false
     private var backupFile: String? = null
+    /** Reads a file, or asks Google Drive. */
+    private var asking: Job? = null
 
     private val system: SystemState get() = graph.system.state.value
 
@@ -244,16 +252,17 @@ internal class StartState(
 
     // ---- The end ----
 
-    /** The default app is set and the steps are over: the preview grows into the inbox, then [complete]. */
+    /** The real inbox is owned by the host. Do not wait for a sample page to grow. */
     private fun finish() {
         seen += Step.IMPORT
         leaving = true
+        complete()
     }
 
     /** "Not now": the app opens in its limited state, at once and without a show. */
     private fun notNow() = complete()
 
-    /** Called when the growing preview has arrived, was touched, or cannot be shown. Calls [done] once. */
+    /** Calls [done] once, including repeated taps during the settings write. */
     fun complete() {
         if (finished) return
         finished = true
@@ -269,17 +278,46 @@ internal class StartState(
         check(null)
     }
 
+    /** The file that is open came from Google Drive, so "Choose another file" goes back to the list. */
+    val fromDrive: Boolean get() = backupFile?.startsWith(DriveCopy.URI_START) == true
+
+    /** "Google Drive": the backups there, after Google's own window when nobody is signed in yet. Signing in switches no backup on. */
+    fun pickFromDrive() {
+        val backup = graph.backup
+        asking?.cancel()
+        asking = scope.launch {
+            if (backup.state.value.driveAccount == null) {
+                backup.signInToDrive()
+                if (backup.state.first { it.driveAccount != null || it.jobError != null }.driveAccount == null) {
+                    restore = Restore.Failed(backupError())
+                    return@launch
+                }
+            }
+            restore = Restore.Copies(null)
+            val copies = backupJob { backup.driveCopies() }
+            val error = if (copies == null) backupError() else null
+            // The right to the folder is gone: the next tap asks Google again.
+            if (error == BackupError.SIGN_IN_NEEDED) backupJob { backup.setDriveAccount(null) }
+            restore = error?.let { Restore.Failed(it) } ?: Restore.Copies(copies)
+        }
+    }
+
+    fun copyPicked(copy: DriveCopy) = backupPicked(copy.uri)
+
     fun unlockBackup(secret: String) = check(secret)
 
-    private fun check(secret: String?) = scope.launch {
-        restore = Restore.Checking
-        val preview = backupJob { graph.backup.prepareRestore(backupFile, secret) }
-        restore = when {
-            preview != null -> Restore.Ready(preview)
-            else -> when (val error = backupError()) {
-                BackupError.PASSWORD_NEEDED -> Restore.Locked(wrong = false)
-                BackupError.WRONG_PASSWORD -> Restore.Locked(wrong = true)
-                else -> Restore.Failed(error)
+    private fun check(secret: String?) {
+        asking?.cancel()
+        asking = scope.launch {
+            restore = Restore.Checking
+            val preview = backupJob { graph.backup.prepareRestore(backupFile, secret) }
+            restore = when {
+                preview != null -> Restore.Ready(preview)
+                else -> when (val error = backupError()) {
+                    BackupError.PASSWORD_NEEDED -> Restore.Locked(wrong = false)
+                    BackupError.WRONG_PASSWORD -> Restore.Locked(wrong = true)
+                    else -> Restore.Failed(error, loading = fromDrive)
+                }
             }
         }
     }
@@ -296,16 +334,23 @@ internal class StartState(
                 true
             } == true
             val error = if (worked) graph.backup.state.value.jobError else backupError()
-            restore = error?.let(Restore::Failed)
+            restore = error?.let { Restore.Failed(it) }
         }
     }
 
-    /** The sheet was closed without "Restore": the file that was checked is given up. */
+    /** The sheet was closed without "Restore": the file that was checked is given up. A restore that has begun and failed stays: Settings offers "Continue". */
     fun closeRestore() {
         val open = restore
-        if (open == null || open == Restore.Running) return
+        if (open == Restore.Running) return
+        asking?.cancel()
         restore = null
-        if (open != Restore.Choose) scope.launch { backupJob { graph.backup.dropRestore() } }
+        if (open != null && open != Restore.Choose) scope.launch {
+            backupJob {
+                // A backup from Google Drive can take minutes to come.
+                if (open == Restore.Checking) graph.backup.cancel()
+                if (graph.backup.openRestore.value == null) graph.backup.dropRestore()
+            }
+        }
     }
 
     /** "Choose a file" and "Choose another file": Android's file window opens. */

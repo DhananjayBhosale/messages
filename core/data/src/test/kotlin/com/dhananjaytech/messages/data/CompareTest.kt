@@ -2,6 +2,7 @@ package com.dhananjaytech.messages.data
 
 import android.net.Uri
 import androidx.work.WorkManager
+import com.dhananjaytech.messages.data.db.Source
 import com.dhananjaytech.messages.data.provider.TelephonyStore
 import com.dhananjaytech.messages.model.BlockKind
 import com.dhananjaytech.messages.model.BlockRule
@@ -22,6 +23,72 @@ import kotlin.test.assertTrue
 
 /** When everything is compared with Android's store (review 3, 10.4 and 10.11), what the comparison counts, and smaller requests. */
 class CompareTest : DataTest() {
+    @Test fun aDeferredOpeningSkipsWaitingPicturesButAnExplicitReadIncludesThem() = test {
+        val sender = "+919000000001"
+        phone.sms(sender, "newest", NOW)
+        data.syncer.sync()
+        val opening = data.conversations.conversation(inbox().single().id).first()!!
+        indexer.wholeChats = { false }
+        data.conversations.markRead(opening.id, opening)
+        restart()
+        val waiting = phone.mmsWaiting(sender, (NOW - MIN) / 1000)
+        data.arrival(Ref(Source.MMS, waiting))
+        data.arrival(Ref(Source.SMS, phone.sms(sender, "older", NOW - 2 * MIN)))
+        data.conversations.finish()
+        assertEquals(1, inbox().single().unreadCount)
+        assertTrue(!data.messages.message(data.messageId(Ref(Source.MMS, waiting))).first()!!.read)
+        indexer.wholeChats = { false }
+        data.conversations.apply(setOf(opening.id), ConversationAction.MARK_READ)
+        data.arrival(Ref(Source.MMS, phone.mmsWaiting(sender, (NOW - 3 * MIN) / 1000)))
+        data.conversations.finish()
+        assertEquals(0, inbox().single().unreadCount)
+    }
+
+    @Test fun openingSkipsWaitingPicturesButExplicitMarkReadStillWorks() = test {
+        val sender = "+919000000001"
+        phone.sms(sender, "hello", NOW - MIN, read = false)
+        val first = phone.mmsWaiting(sender, NOW / 1000)
+        phone.mmsWaiting(sender, NOW / 1000 + 1)
+        data.syncer.sync()
+        val opening = data.conversations.conversation(inbox().single().id).first()!!
+        data.conversations.markRead(opening.id, opening)
+        assertEquals(2, inbox().single().unreadCount)
+        phone.mmsArrived(first, "group picture", phone.thread(sender, "+919000000002"))
+        val group = data.arrival(Ref(Source.MMS, first))!!
+        assertTrue(!group.message.read && group.conversation.id != opening.id)
+        data.conversations.markRead(opening.id)
+        assertEquals(0, data.conversations.conversation(opening.id).first()!!.unreadCount)
+    }
+
+    @Test fun openingAChatExcludesLaterArrivalsEvenWithTheSameOrAnOlderDate() = test {
+        val sender = "+919000000001"
+        repeat(120) { phone.sms(sender, "before $it", NOW - MIN, read = false) }
+        data.syncer.sync()
+        val id = inbox().single().id
+        val opening = checkNotNull(data.conversations.conversation(id).first())
+        phone.sms(sender, "later", NOW, read = false)
+        phone.sms(sender, "same date", NOW - MIN, read = false)
+        phone.sms(sender, "delayed", NOW - 2 * MIN, read = false)
+        data.syncer.sync()
+        data.conversations.markRead(id, opening)
+        assertEquals(listOf("later", "same date", "delayed"), texts(opening).filterNot { it.read }.map { it.body })
+        assertEquals(3, inbox().single().unreadCount)
+        assertNull(data.undo.pending.value)
+    }
+
+    @Test fun theLockPickerKeepsArchivedChoicesFirstAndShowsEachNameOnce() = test {
+        repeat(85) { phone.sms("+9190000" + it.toString().padStart(5, '0'), "sample $it", NOW - it * MIN) }
+        data.syncer.sync()
+        val before = inbox()
+        val archived = before.last()
+        data.conversations.apply(setOf(archived.id), ConversationAction.ARCHIVE)
+        val names = data.conversations.lockChoices(linkedSetOf(archived.id, before[5].id)).all()
+        assertEquals(listOf(before[5].id, archived.id), names.take(2).map { it.id })
+        assertEquals(before.size, names.size)
+        assertEquals(before.associate { it.id to it.title }, names.associate { it.id to it.title })
+        assertEquals(before.dropLast(1).map { it.id }, data.conversations.lockChoices(emptySet()).all().map { it.id })
+    }
+
     private fun signal(uri: Uri) = context.contentResolver.notifyChange(uri, null)
     private suspend fun until(what: String, done: suspend () -> Boolean) = withTimeout(10_000) { while (!done()) delay(20) }.also { println(what) }
 

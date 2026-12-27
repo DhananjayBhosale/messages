@@ -56,7 +56,7 @@
     <string name="chat_scam_looks_like">ही फसवणूक वाटते</string>
     <string name="chat_report">तक्रार करा</string>
     <string name="chat_report_to">%1$s कडे तक्रार करा</string>
-    <string name="chat_report_sent">तक्रार पाठवली</string>
+    <string name="chat_report_sending">तक्रार पाठवत आहे</string>
     <string name="chat_send_sms">SMS पाठवा</string>
     <string name="chat_send_sms_with">%1$s ने SMS पाठवा</string>
     <string name="chat_sender_promotional">जाहिरात</string>
@@ -141,7 +141,6 @@
     <string name="chat_until">%1$s पर्यंत</string>
     <string name="chat_ends">संपते</string>
     <string name="chat_not_paid">अजून भरले नाही</string>
-    <string name="chat_mark_delivered">डिलिव्हर झाले म्हणून मार्क करा</string>
     <string name="chat_not_delivered">अजून डिलिव्हर झाले नाही</string>
     <string name="chat_open_details">तपशील उघडा</string>
     <string name="chat_balance_after">यानंतरचा बॅलन्स</string>
@@ -167,7 +166,7 @@
     <string name="chat_ferry">फेरी</string>
     <string name="chat_number_plate">गाडीचा नंबर</string>
     <string name="chat_coach_seat">कोच आणि सीट</string>
-    <string name="chat_seats">सीट</string>
+    <string name="chat_coach_seats">कोच आणि सीट</string>
     <string name="chat_pnr">PNR</string>
     <string name="chat_booking_number">बुकिंग नंबर</string>
     <string name="chat_copy_number">नंबर कॉपी करा</string>

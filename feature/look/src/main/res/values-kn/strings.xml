@@ -145,6 +145,7 @@
     <string name="look_rule_words">ಪದಗಳು</string>
     <string name="look_rule_sender_hint">ಹೆಸರು ಅಥವಾ ಕಳುಹಿಸಿದವರ ID</string>
     <string name="look_rule_words_hint">ಮೆಸೇಜ್‌ನಲ್ಲಿರುವ ಪದಗಳು</string>
+    <string name="look_whole_words">ಪೂರ್ಣ ಪದಗಳು ಮಾತ್ರ</string>
     <string name="look_add_rule">ನಿಯಮ ಸೇರಿಸಿ</string>
     <string name="look_rule_on">ಈ ನಿಯಮ ಬಳಸಿ</string>
     <string name="look_remove_rule">ನಿಯಮ ತೆಗೆದುಹಾಕಿ</string>

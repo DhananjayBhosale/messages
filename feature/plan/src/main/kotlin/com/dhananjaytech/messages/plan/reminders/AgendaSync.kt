@@ -1,6 +1,6 @@
 package com.dhananjaytech.messages.plan.reminders
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.dhananjaytech.messages.design.motion.AppMotion
 import com.dhananjaytech.messages.design.theme.AppTheme
-import com.dhananjaytech.messages.plan.common.toTop
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -40,7 +40,13 @@ internal class AgendaSync(val list: LazyListState, val strip: LazyListState, pri
     var empty by mutableStateOf<LocalDate?>(null)
         internal set
 
-    val fade = Animatable(1f)
+    var opacity by mutableFloatStateOf(1f)
+        private set
+
+    private fun stopTravel() {
+        travel?.cancel()
+        opacity = 1f
+    }
 
     /** True after a tap, until a finger moves the list. */
     internal var held = false
@@ -51,7 +57,7 @@ internal class AgendaSync(val list: LazyListState, val strip: LazyListState, pri
         held = true
         selected = date
         empty = if (filled) null else date
-        travel?.cancel()
+        stopTravel()
         travel = scope.launch {
             launch { strip.reveal(map, date, motion, always = false) }
             // Its last card can go at the moment of the tap. Then it is a day with nothing on it.
@@ -67,19 +73,19 @@ internal class AgendaSync(val list: LazyListState, val strip: LazyListState, pri
     /** Goes to the reminders without a date, at the end of the list. */
     fun goUndated(motion: AppMotion) {
         held = true
-        travel?.cancel()
+        stopTravel()
         travel = scope.launch { if (agenda.undated.isNotEmpty()) align(head + agenda.rows.size - agenda.undated.size, motion) }
     }
 
     /** Back to today and the top of the list. */
-    fun top(today: LocalDate, map: StripMap, motion: AppMotion) {
+    fun top(today: LocalDate, map: StripMap, motion: AppMotion, scrollHome: suspend (AppMotion) -> Unit) {
         held = true
         selected = today
         empty = null
-        travel?.cancel()
+        stopTravel()
         travel = scope.launch {
             launch { strip.reveal(map, today, motion, always = false) }
-            list.toTop(motion)
+            scrollHome(motion)
         }
     }
 
@@ -107,8 +113,11 @@ internal class AgendaSync(val list: LazyListState, val strip: LazyListState, pri
             else -> {
                 list.scrollToItem(target)
                 if (!motion.off) {
-                    fade.snapTo(0f)
-                    fade.animateTo(1f, motion.fade(100))
+                    try {
+                        animate(0.85f, 1f, animationSpec = motion.fade(100)) { alpha, _ -> opacity = alpha }
+                    } finally {
+                        opacity = 1f
+                    }
                 }
             }
         }
@@ -129,7 +138,7 @@ internal class AgendaSync(val list: LazyListState, val strip: LazyListState, pri
 
     internal fun release() {
         held = false
-        travel?.cancel()
+        stopTravel()
     }
 }
 

@@ -21,6 +21,8 @@ public final class Signals {
     private static final int SET = 3;
     private static final int[] WANTED = {NORMAL};
     private static final MethodHandle MASK;
+    /** Windows has no such signals, so there is nothing to set right. */
+    static final boolean NEEDED = !System.getProperty("os.name").startsWith("Windows");
     /** False until all is loaded: loading runs the same methods. */
     private static volatile boolean ready;
     private static int calls;
@@ -31,7 +33,7 @@ public final class Signals {
 
     static {
         var linker = Linker.nativeLinker();
-        MASK = linker.downcallHandle(linker.defaultLookup().find("pthread_sigmask").orElseThrow(),
+        MASK = !NEEDED ? null : linker.downcallHandle(linker.defaultLookup().find("pthread_sigmask").orElseThrow(),
             FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS), Linker.Option.critical(true));
     }
 

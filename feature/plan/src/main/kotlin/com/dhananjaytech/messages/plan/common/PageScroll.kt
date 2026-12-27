@@ -8,6 +8,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import com.dhananjaytech.messages.design.component.composeExpandsOn
+import com.dhananjaytech.messages.design.component.rememberScrollToStart
 import com.dhananjaytech.messages.design.glass.DockButton
 import com.dhananjaytech.messages.design.glass.DockContent
 import com.dhananjaytech.messages.design.motion.AppMotion
@@ -21,7 +22,7 @@ import kotlinx.coroutines.launch
  * tap on the open tab runs [toTop], and [onScrolled] hears which way the list goes.
  */
 @Composable
-internal fun DockLink(list: LazyListState, onScrolled: (down: Boolean) -> Unit, button: DockButton? = null, toTop: suspend (AppMotion) -> Unit = list::toTop) {
+internal fun DockLink(list: LazyListState, onScrolled: (down: Boolean) -> Unit, button: DockButton? = null, toTop: suspend (AppMotion) -> Unit = rememberScrollToStart(list)) {
     val scope = rememberCoroutineScope()
     val motion = AppTheme.motion
     val near = composeExpandsOn(list)
@@ -37,11 +38,4 @@ internal fun DockLink(list: LazyListState, onScrolled: (down: Boolean) -> Unit, 
             }
         }.filterNotNull().distinctUntilChanged().collect { tell(it) }
     }
-}
-
-/** Glides over the last few rows only, so a long list does not race past. */
-internal suspend fun LazyListState.toTop(motion: AppMotion) {
-    if (!motion.full) return scrollToItem(0)
-    if (firstVisibleItemIndex > 10) scrollToItem(10)
-    animateScrollToItem(0)
 }

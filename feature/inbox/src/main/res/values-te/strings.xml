@@ -58,6 +58,7 @@
     <string name="inbox_draft">డ్రాఫ్ట్:</string>
     <string name="inbox_not_sent">పంపబడలేదు:</string>
     <string name="inbox_not_sure_action">ఇది ఏ ట్యాబ్‌కు చెందుతుందో ఎంచుకోండి</string>
+    <string name="inbox_change_category">కేటగిరీ మార్చండి</string>
     <string name="inbox_possible_scam">మోసం అయ్యే అవకాశం ఉంది</string>
     <string name="inbox_you">మీరు</string>
     <string name="inbox_who_says">%1$s: %2$s</string>

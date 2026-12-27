@@ -67,10 +67,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDirection
@@ -85,7 +85,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.dhananjaytech.messages.design.R
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.motion.HopText
@@ -98,12 +97,16 @@ import com.dhananjaytech.messages.design.motion.fourFrames
 import com.dhananjaytech.messages.design.motion.rememberMoment
 import com.dhananjaytech.messages.design.motion.tearOff
 import com.dhananjaytech.messages.design.theme.AppColors
+import com.dhananjaytech.messages.design.text.payAmount
+import com.dhananjaytech.messages.design.text.payee
 import com.dhananjaytech.messages.design.text.rememberTextDensity
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.LocalCodesHiddenWhenShared
 import com.dhananjaytech.messages.design.theme.MotionPart
 import com.dhananjaytech.messages.design.theme.TicketStyle
+import com.dhananjaytech.messages.design.theme.contrast
 import com.dhananjaytech.messages.design.theme.mixInto
+import com.dhananjaytech.messages.design.theme.readOn
 import com.dhananjaytech.messages.design.theme.readableOn
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -122,10 +125,13 @@ enum class TicketSize { Small, Medium, Large }
  *
  * When the same sender sends a new [code] while the ticket is on the screen, two brackets close around the new digits.
  * Put the ticket in `key(sender)`, so that another sender's code does not count as new.
+ *
+ * A payment stands out: `"₹2,499 at Myntra".withPay("₹2,499", "Myntra")` as [purpose] gives the amount a label in the
+ * colour of money that goes out and the merchant a colour of its own. Then the small ticket says it too.
  */
 @Composable
 fun CodeTicket(
-    purpose: String,
+    purpose: AnnotatedString,
     code: String,
     meta: String,
     onCopy: () -> Unit,
@@ -140,7 +146,7 @@ fun CodeTicket(
     val place = modifier.hiddenWhenShared()
     // A new code starts whole: nothing of the old copy, tear or hop is left.
     key(code) { when (size) {
-        TicketSize.Small -> SlimTicket(code, meta, onCopy, place, copied, color, fresh, onOpen)
+        TicketSize.Small -> SlimTicket(purpose, code, meta, onCopy, place, copied, color, fresh, onOpen)
         TicketSize.Medium -> FullTicket(purpose, code, meta, onCopy, place, timeLeft, copied, color, fresh, onOpen)
         TicketSize.Large -> Box(place) {
             val density = LocalDensity.current
@@ -149,6 +155,47 @@ fun CodeTicket(
             }
         }
     } }
+}
+
+@Composable
+fun CodeTicket(
+    purpose: String,
+    code: String,
+    meta: String,
+    onCopy: () -> Unit,
+    modifier: Modifier = Modifier,
+    timeLeft: Float = 1f,
+    copied: Boolean = false,
+    color: Color = Color.Unspecified,
+    size: TicketSize = TicketSize.Medium,
+    onOpen: (() -> Unit)? = null,
+) = CodeTicket(remember(purpose) { AnnotatedString(purpose) }, code, meta, onCopy, modifier, timeLeft, copied, color, size, onOpen)
+
+/** What the code is for, in one line. The amount of a payment is never cut, also where the merchant stands before it. */
+@Composable
+private fun PurposeLine(purpose: AnnotatedString, paint: TicketPaint, modifier: Modifier = Modifier) {
+    val type = AppTheme.type
+    val style = type.cardTitle.capped(1.3f)
+    val sum = purpose.payAmount ?: return AppText(purpose, modifier, style, paint.ink, maxLines = 1)
+    val parts = remember(purpose, paint.payee) {
+        val text = purpose.text
+        val ends = text.substring(0, sum.first).trimEnd().length
+        val starts = text.length - text.substring(sum.last + 1).trimStart().length
+        fun part(from: Int, to: Int) = purpose.subSequence(from, to).let { part ->
+            buildAnnotatedString { append(part); part.payee?.let { addStyle(SpanStyle(paint.payee), it.first, it.last + 1) } }
+        }
+        part(0, ends) to part(starts, text.length)
+    }
+    Row(modifier.clearAndSetSemantics { this.text = purpose }, Arrangement.spacedBy(6.dp)) {
+        val rest = @Composable { part: AnnotatedString -> if (part.isNotEmpty()) AppText(part, Modifier.weight(1f, fill = false).alignByBaseline(), style, paint.ink, maxLines = 1) }
+        rest(parts.first)
+        AppText(
+            purpose.text.substring(sum),
+            Modifier.alignByBaseline().drawBehind { drawRoundRect(paint.label, cornerRadius = CornerRadius(6.dp.toPx())) }.padding(horizontal = 6.dp),
+            type.amount.capped(1.3f).code(), paint.onLabel, maxLines = 1,
+        )
+        rest(parts.second)
+    }
 }
 
 /** Android 15 and later show viewers of a shared or recorded screen no code, when the user wants that. */
@@ -191,7 +238,7 @@ private fun Modifier.freshBrackets(fresh: State<Float>, ink: Color): Modifier {
 private fun digits(code: String) = code.filterNot { it == ' ' }.toList().joinToString(" ")
 
 @Composable
-private fun SlimTicket(code: String, meta: String, onCopy: () -> Unit, modifier: Modifier, copied: Boolean, color: Color, fresh: State<Float>, onOpen: (() -> Unit)?) {
+private fun SlimTicket(purpose: AnnotatedString, code: String, meta: String, onCopy: () -> Unit, modifier: Modifier, copied: Boolean, color: Color, fresh: State<Float>, onOpen: (() -> Unit)?) {
     val colors = AppTheme.colors
     val type = AppTheme.type
     val paint = ticketPaint(AppTheme.spec.ticketStyle, colors, color)
@@ -213,9 +260,12 @@ private fun SlimTicket(code: String, meta: String, onCopy: () -> Unit, modifier:
         Arrangement.spacedBy(12.dp),
         Alignment.CenterVertically,
     ) {
-        Row(Modifier.weight(1f), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            HopText(remember(code) { spacedCode(code) }, copied, Modifier.freshBrackets(fresh, paint.code).semantics { contentDescription = digits(code) }, type.figure.capped(1.3f).code(), paint.code, plays = copied)
-            if (!AppTheme.bigText) AppText(meta, Modifier.weight(1f), type.meta, paint.ink.copy(alpha = 0.94f), maxLines = 1)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+            if (purpose.payAmount != null) PurposeLine(purpose, paint)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                HopText(remember(code) { spacedCode(code) }, copied, Modifier.freshBrackets(fresh, paint.code).semantics { contentDescription = digits(code) }, type.figure.capped(1.3f).code(), paint.code, plays = copied)
+                if (!AppTheme.bigText) AppText(meta, Modifier.weight(1f), type.meta, paint.ink.copy(alpha = 0.94f), maxLines = 1)
+            }
         }
         Box(
             Modifier.size(Finger).clip(CircleShape).tap(haptic = false, onClick = onCopy.withConfirm()).semantics { contentDescription = spoken },
@@ -226,7 +276,7 @@ private fun SlimTicket(code: String, meta: String, onCopy: () -> Unit, modifier:
 
 @Composable
 private fun FullTicket(
-    purpose: String, code: String, meta: String, onCopy: () -> Unit, modifier: Modifier, timeLeft: Float, copied: Boolean, color: Color, fresh: State<Float>,
+    purpose: AnnotatedString, code: String, meta: String, onCopy: () -> Unit, modifier: Modifier, timeLeft: Float, copied: Boolean, color: Color, fresh: State<Float>,
     onOpen: (() -> Unit)?,
 ) {
     val colors = AppTheme.colors
@@ -260,12 +310,12 @@ private fun FullTicket(
                     .padding(start = 18.dp, end = 14.dp),
                 Arrangement.Center,
             ) {
-                AppText(purpose, style = type.cardTitle.capped(1.3f), color = paint.ink, maxLines = 1)
+                PurposeLine(purpose, paint)
                 HopText(
                     remember(code) { spacedCode(code) }, copied, Modifier.freshBrackets(fresh, paint.code).semantics { contentDescription = digits(code) },
                     type.ticketCode.capped(1.2f).code().let { if (paint.halo.alpha == 0f) it else it.copy(shadow = TextShadow(paint.halo, blurRadius = 40f)) }, paint.code, plays = copied,
                 )
-                AppText(meta, style = type.meta.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(500)).capped(1.5f), color = paint.ink.copy(alpha = 0.94f), maxLines = 1)
+                AppText(meta, style = type.meta.capped(1.5f), color = paint.ink.copy(alpha = 0.94f), maxLines = 1)
             }
             Box(Modifier.width(stub).fillMaxHeight()) {
                 // Only the paper swings. Copy stays under the finger and its word stays straight.
@@ -310,10 +360,11 @@ private fun (() -> Unit).withConfirm(): () -> Unit {
     return { haptics.confirm(); this() }
 }
 
-/** The colours of a ticket. */
-private class TicketPaint(
+/** The colours of a ticket. [label] is behind the amount of a payment. */
+internal class TicketPaint(
     val fill: Array<Pair<Float, Color>>, val ink: Color, val code: Color, val stub: Color, val dots: Color,
-    val disc: Color, val onDisc: Color, val shadow: Color, val edge: Color = Color.Transparent, val halo: Color = Color.Transparent,
+    val disc: Color, val onDisc: Color, val shadow: Color, val label: Color, val onLabel: Color, val payee: Color,
+    val edge: Color = Color.Transparent, val halo: Color = Color.Transparent,
 ) {
     /** Torn paper: the ticket's own colours, a light one and a spark. */
     val bits = listOf(fill.first().second, fill.last().second, fill.first().second.mixInto(Color.White, 0.45f), Color(0xFFE8A13A))
@@ -322,30 +373,40 @@ private class TicketPaint(
 /** Reds, oranges and browns darken to brown. With the violet of the other colours they would turn grey. */
 private fun warm(color: Color) = color.red > color.blue * 1.6f && color.red > color.green
 
-private fun ticketPaint(style: TicketStyle, colors: AppColors, color: Color): TicketPaint {
+/** Warm and light, so the merchant stands apart from the white words. Lighter on a ticket that is not dark enough for it. */
+private fun goldOn(fill: Array<Pair<Float, Color>>): Color {
+    val gold = Color(0xFFFFE08A)
+    var share = 1f
+    while (share > 0f && fill.any { contrast(gold.mixInto(Color.White, share), it.second) < 4.5f }) share -= 0.1f
+    return gold.mixInto(Color.White, share.coerceAtLeast(0f))
+}
+
+internal fun ticketPaint(style: TicketStyle, colors: AppColors, color: Color): TicketPaint {
     val own = color != Color.Unspecified
     val start = if (own) color.mixInto(Color.Black, if (colors.isDark) 0.74f else 0.87f) else colors.ticketStart
     val end = if (own) color.mixInto(if (warm(color)) Color(0xFF14040A) else Color(0xFF12082E), if (colors.isDark) 0.42f else 0.54f) else colors.ticketEnd
     val white = Color.White
     val glow = Color(0xFFC9BEFF)
+    val money = colors.moneyOutOnWhite
     return when (style) {
-        TicketStyle.Classic -> TicketPaint(arrayOf(0f to start, 1f to end), white, white, white, white, white, start, start.copy(alpha = 0.26f))
+        TicketStyle.Classic -> arrayOf(0f to start, 1f to end).let { TicketPaint(it, white, white, white, white, white, start, start.copy(alpha = 0.26f), white, money, goldOn(it)) }
         TicketStyle.Paper -> {
             val mark = if (own) colors.tones(color).ink else colors.accent
+            val label = colors.moneyOut.mixInto(colors.card, 0.12f)
             TicketPaint(
                 arrayOf(0f to colors.card, 1f to colors.card), colors.ink, colors.ink, if (own) mark else colors.onAccentSoft, mark, mark,
-                if (own) readableOn(mark) else colors.onAccent, colors.shadow.copy(alpha = 0.10f), colors.ink.copy(alpha = 0.16f),
+                if (own) readableOn(mark) else colors.onAccent, colors.shadow.copy(alpha = 0.10f), label, colors.moneyOut.readOn(label), colors.payee.readOn(colors.card), colors.ink.copy(alpha = 0.16f),
             )
         }
-        TicketStyle.Night -> TicketPaint(
-            arrayOf(0f to Color(0xFF0E0C1C), 1f to Color(0xFF221A48)), white, glow, white, glow, glow, Color(0xFF17122E),
-            Color(0xFF0E0C1C).copy(alpha = 0.26f), if (colors.isDark) Color(0xFF8F7BFF).copy(alpha = 0.55f) else Color.Transparent,
-            Color(0xFF9678FF).copy(alpha = 0.85f),
-        )
-        TicketStyle.Sunset -> TicketPaint(
-            arrayOf(0f to Color(0xFF5B2BD0), 0.58f to Color(0xFFC22A72), 1f to Color(0xFFC2410C)), white, white, white, white, white, Color(0xFFA3255F),
-            Color(0xFFC22A72).copy(alpha = 0.26f),
-        )
+        TicketStyle.Night -> arrayOf(0f to Color(0xFF0E0C1C), 1f to Color(0xFF221A48)).let {
+            TicketPaint(
+                it, white, glow, white, glow, glow, Color(0xFF17122E), Color(0xFF0E0C1C).copy(alpha = 0.26f), white, money, goldOn(it),
+                if (colors.isDark) Color(0xFF8F7BFF).copy(alpha = 0.55f) else Color.Transparent, Color(0xFF9678FF).copy(alpha = 0.85f),
+            )
+        }
+        TicketStyle.Sunset -> arrayOf(0f to Color(0xFF5B2BD0), 0.58f to Color(0xFFC22A72), 1f to Color(0xFFC2410C)).let {
+            TicketPaint(it, white, white, white, white, white, Color(0xFFA3255F), Color(0xFFC22A72).copy(alpha = 0.26f), white, money, goldOn(it))
+        }
     }
 }
 
@@ -485,7 +546,7 @@ fun CopyChip(code: String, color: Color, onCopy: () -> Unit, modifier: Modifier 
                 Arrangement.spacedBy(6.dp),
                 Alignment.CenterVertically,
             ) {
-                AppText(code, ink, style = (if (small) type.meta.copy(fontWeight = FontWeight.SemiBold) else type.rowCode).capped(1.5f).code(), maxLines = 1)
+                AppText(code, ink, style = (if (small) type.label else type.rowCode).capped(1.5f).code(), maxLines = 1)
                 SwapIcon(if (copied) LineIcons.Check else LineIcons.Copy, size = if (small) 14.dp else 16.dp, tint = ink)
             }
         }

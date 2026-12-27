@@ -13,6 +13,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -74,6 +75,14 @@ private val SETTINGS_TYPES = arrayOf("application/json", "*/*")
 
 private enum class BackupSheetKind { DRIVE, PASSWORD, RESTORE, COPIES, IMPORT, EXPORT, TEST }
 
+/** What waits for a folder or an account. Android can make the page again behind the window that asks, so it is a value and no code. */
+private enum class Waiting(val schedule: BackupSchedule? = null) {
+    BACK_UP, OFF(BackupSchedule.OFF), DAILY(BackupSchedule.DAILY), WEEKLY(BackupSchedule.WEEKLY), MONTHLY(BackupSchedule.MONTHLY),
+    /** The offer after a restore. */
+    DAILY_TOLD(BackupSchedule.DAILY),
+    DRIVE_ON, COPIES,
+}
+
 /** A job of this page that the repository reports as a plain backup or restore. */
 private enum class FileJob(val phase: Int) { IMPORT(DesignR.string.common_reading_the_file), EXPORT(R.string.settings_saving_file) }
 
@@ -102,10 +111,16 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
     val resources = LocalResources.current
     val times = rememberTimes(graph.clock, settings.language.use24Hour)
     var sheet by remember { mutableStateOf<BackupSheetKind?>(null) }
-    var source by remember { mutableStateOf<String?>(null) }
+    /** The backup that the question is about, until it is answered. The question comes back when Android makes the page again. */
+    var asked by rememberSaveable { mutableStateOf<String?>(null) }
+    /** The same while its sheet is there, also while that leaves. */
+    var source by remember { mutableStateOf(asked) }
+    /** The answer so far about the look and settings. A new question starts with "yes". */
+    val withLook = rememberSaveable(source) { mutableStateOf(true) }
     var fileJob by remember { mutableStateOf<FileJob?>(null) }
     var hasPassword by remember(now.encrypt) { mutableStateOf(now.encrypt) }
-    var afterFolder by remember { mutableStateOf<(suspend () -> Unit)?>(null) }
+    var afterFolder by rememberSaveable { mutableStateOf<Waiting?>(null) }
+    var afterSignIn by rememberSaveable { mutableStateOf<Waiting?>(null) }
     var more by rememberSaveable { mutableStateOf(false) }
     val running = state.running
     val idle = running == null && fileJob == null && !jobs.saving && !jobs.restoring
@@ -119,14 +134,31 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
     fun time(at: Long?) = at?.let { times.nearTime(it, graph.clock.now()) } ?: neverText
     fun writable(then: () -> Unit) = if (system.isDefaultSmsApp) then() else askDefault()
     fun ask(kind: BackupSheetKind) = owner { sheet = kind }
+    /** Another file would replace the restore that stopped, so its card comes first: "Continue" or "Stop here". */
+    fun choose(backupFile: String) { if (backup.openRestore.value == null) { asked = backupFile; source = backupFile } }
     fun work(job: FileJob, block: suspend () -> Unit) {
         fileJob = job
-        jobs.forgetSeen()
+        jobs.forgetSeen(importing = job == FileJob.IMPORT)
         page.finish { try { block() } finally { fileJob = null } }
     }
 
     LaunchedEffect(Unit) { backup.checkFolder() }
 
+    suspend fun goOn(next: Waiting) {
+        when (next) {
+            Waiting.BACK_UP -> {
+                val onPhone = graph.settings.settings.value.backup.localFolder != null || backup.firstFolder != null
+                jobs.backUp(listOfNotNull(BackupTarget.LOCAL_FILE.takeIf { onPhone }, BackupTarget.GOOGLE_DRIVE.takeIf { driveOn }))
+            }
+            Waiting.DRIVE_ON -> graph.settings.update { it.copy(backup = it.backup.copy(toDrive = true, driveSchedule = it.backup.schedule)) }
+            Waiting.COPIES -> sheet = BackupSheetKind.COPIES
+            // One schedule for every place.
+            else -> {
+                graph.settings.update { it.copy(backup = it.backup.copy(schedule = next.schedule!!, driveSchedule = next.schedule)) }
+                if (next == Waiting.DAILY_TOLD) page.toast.show(dailyText)
+            }
+        }
+    }
     val pickFolder = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
         val next = afterFolder
         afterFolder = null
@@ -135,20 +167,20 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
             page.finish {
                 graph.settings.update { it.copy(backup = it.backup.copy(localFolder = uri.toString())) }
                 backup.checkFolder()
-                next?.invoke()
+                next?.let { goOn(it) }
             }
         }
     }
     /** A new folder can be in a cloud or open to other apps, so with a lock on only the owner chooses it. */
-    fun chooseFolder(then: (suspend () -> Unit)? = null) = owner { afterFolder = then; pickFolder.launch(null) }
-    /** Runs [then] when there is a place for the backup. The first one on this phone needs the owner. */
-    fun withPlace(then: suspend () -> Unit) = when {
-        now.localFolder != null || driveOn -> page.finish(then)
-        backup.firstFolder == null -> chooseFolder(then)
-        state.lastLocalAt == null -> owner { page.finish(then) }
-        else -> page.finish(then)
+    fun chooseFolder(next: Waiting? = null) = owner { afterFolder = next; pickFolder.launch(null) }
+    /** Goes on with [next] when there is a place for the backup. The first one on this phone needs the owner. */
+    fun withPlace(next: Waiting) = when {
+        now.localFolder != null || driveOn -> page.finish { goOn(next) }
+        backup.firstFolder == null -> chooseFolder(next)
+        state.lastLocalAt == null -> owner { page.finish { goOn(next) } }
+        else -> page.finish { goOn(next) }
     }
-    val pickBackup = rememberLauncherForActivityResult(remember(now.localFolder, backup) { OpenBackup(backupFolderUri(now.localFolder, backup.firstFolder)) }) { uri -> if (uri != null) source = uri.toString() }
+    val pickBackup = rememberLauncherForActivityResult(remember(now.localFolder, backup) { OpenBackup(backupFolderUri(now.localFolder, backup.firstFolder)) }) { uri -> uri?.let { choose(it.toString()) } }
     val pickImport = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) work(FileJob.IMPORT) {
             val counted = backup.importFile(uri.toString())
@@ -162,24 +194,20 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
     val saveCsv = rememberSave("text/csv") { uri -> work(FileJob.EXPORT) { backup.exportCsv(uri); if (backup.state.value.jobProblem == null) page.toast.show(savedText) } }
     val saveSettings = rememberSave("application/json") { uri -> work(FileJob.EXPORT) { backup.exportSettings(uri); if (backup.state.value.jobProblem == null) page.toast.show(savedText) } }
 
-    // Google's own window signs in. Drive is on as soon as there is an account.
-    var signingIn by remember { mutableStateOf(false) }
-    fun signIn(email: String?) = owner { signingIn = true; backup.signInToDrive(email) }
+    /** Google's own window signs in. [next] comes when there is an account. */
+    fun signIn(next: Waiting? = null) = owner { afterSignIn = next; backup.signInToDrive() }
+    /** After a question that was not answered, or access that was taken away. What was to come after it still comes. */
+    fun signInAgain() = owner { backup.signInToDrive(state.driveAccount) }
+    fun withDrive(next: Waiting) = if (state.driveAccount != null) page.finish { goOn(next) } else signIn(next)
     LaunchedEffect(state.driveAccount) {
-        if (signingIn && state.driveAccount != null) {
-            signingIn = false
-            page.finish { graph.settings.update { it.copy(backup = it.backup.copy(toDrive = true, driveSchedule = it.backup.schedule)) } }
-        }
+        val next = afterSignIn
+        if (state.driveAccount != null && next != null) { afterSignIn = null; page.finish { goOn(next) } }
     }
 
-    fun backUp() = withPlace {
-        val onPhone = graph.settings.settings.value.backup.localFolder != null || backup.firstFolder != null
-        jobs.backUp(listOfNotNull(BackupTarget.LOCAL_FILE.takeIf { onPhone }, BackupTarget.GOOGLE_DRIVE.takeIf { driveOn }))
-    }
-    /** One schedule for every place. */
-    fun schedule(pick: BackupSchedule, then: () -> Unit = {}) {
-        val save = suspend { graph.settings.update { it.copy(backup = it.backup.copy(schedule = pick, driveSchedule = pick)) }; then() }
-        if (pick == BackupSchedule.OFF) page.finish(save) else withPlace(save)
+    fun backUp() = withPlace(Waiting.BACK_UP)
+    fun schedule(pick: BackupSchedule) {
+        val next = Waiting.entries.first { it.schedule == pick }
+        if (pick == BackupSchedule.OFF) page.finish { goOn(next) } else withPlace(next)
     }
     fun test(place: BackupTarget) = page.finish {
         val check = tester?.run(place)
@@ -192,20 +220,23 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
     }
     /** What helps against [error] of a backup in [place], or of another job (null). Null = there is nothing to press. */
     fun fixFor(error: BackupError, place: BackupTarget?): Fix? = when (error) {
-        BackupError.SIGN_IN_NEEDED -> Fix(R.string.settings_choose_account) { signIn(state.driveAccount) }
+        BackupError.SIGN_IN_NEEDED -> Fix(R.string.settings_choose_account) { signInAgain() }
         BackupError.FOLDER_LOST -> Fix(R.string.settings_choose_folder) { chooseFolder() }
         BackupError.NO_SPACE ->
             if (place == BackupTarget.GOOGLE_DRIVE) Fix(R.string.settings_delete_old_backups) { ask(BackupSheetKind.COPIES) }
             else Fix(R.string.settings_free_up) { context.openStorage() }
         BackupError.PASSWORD_NEEDED -> Fix(R.string.settings_backup_password) { ask(BackupSheetKind.PASSWORD) }
-        BackupError.WRONG_PASSWORD -> Fix(DesignR.string.common_try_again) { ask(BackupSheetKind.RESTORE) }
-        BackupError.BAD_FILE, BackupError.NEWER_FILE -> Fix(DesignR.string.common_choose_a_file) { ask(BackupSheetKind.RESTORE) }
+        BackupError.WRONG_PASSWORD -> Fix(DesignR.string.common_try_again) { ask(BackupSheetKind.RESTORE) }.takeIf { open == null }
+        BackupError.BAD_FILE, BackupError.NEWER_FILE ->
+            if (jobs.importing) Fix(DesignR.string.common_choose_a_file) { ask(BackupSheetKind.IMPORT) }
+            else Fix(DesignR.string.common_choose_a_file) { ask(BackupSheetKind.RESTORE) }.takeIf { open == null }
         BackupError.NOT_DEFAULT_APP -> Fix(DesignR.string.common_set_default_app) { askDefault() }
+        BackupError.SMS_ACCESS_OFF -> Fix(DesignR.string.common_open_settings) { context.openPermissions() }
         BackupError.NOT_SET_UP -> null
         BackupError.NO_NETWORK, BackupError.STOPPED, BackupError.OTHER -> when {
             place != null -> Fix(DesignR.string.common_try_again) { jobs.backUp(listOf(place)) }
             // Without a place, only signing in to Google needs a network.
-            error == BackupError.NO_NETWORK -> Fix(DesignR.string.common_try_again) { signIn(state.driveAccount) }
+            error == BackupError.NO_NETWORK -> Fix(DesignR.string.common_try_again) { signInAgain() }
             else -> null
         }
     }
@@ -240,21 +271,22 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
             )
             PlaceProblem(state, BackupTarget.LOCAL_FILE, now.wifiOnly, idle, ::fixFor)
             WaitingRow(state, BackupTarget.LOCAL_FILE, now.schedule, idle)
-            if (backup.isDriveSetUp) SwitchRow(TileIcon.ConnectGoogleDrive.ref, stringResource(R.string.settings_drive), driveOn, { on ->
-                if (on) ask(BackupSheetKind.DRIVE) else page.finish {
-                    graph.settings.update { it.copy(backup = it.backup.copy(toDrive = false)) }
-                    backup.setDriveAccount(null)
-                }
-            })
+            if (backup.isDriveSetUp) SwitchRow(TileIcon.ConnectGoogleDrive.ref, stringResource(DesignR.string.common_google_drive), driveOn, { on -> if (on) ask(BackupSheetKind.DRIVE) else change { it.copy(toDrive = false) } })
             Unfold(driveOn) {
-                LinkRow(LineIcons.User.ref, state.driveAccount.orEmpty(), { signIn(null) }, color = TileTint.Sky)
                 SettingRow(stringResource(R.string.settings_last_backup), leading = { RowTile(LineIcons.Cloud.ref, TileTint.Teal) }, value = time(state.lastDriveAt), divider = true)
                 PlaceProblem(state, BackupTarget.GOOGLE_DRIVE, now.wifiOnly, idle, ::fixFor)
                 WaitingRow(state, BackupTarget.GOOGLE_DRIVE, now.schedule, idle)
                 SwitchRow(LineIcons.Globe.ref, stringResource(R.string.settings_wifi_only), now.wifiOnly, { on -> change { it.copy(wifiOnly = on) } }, TileTint.Blue)
             }
+            // Also without a backup to Drive: signed in only to restore, or to delete what is there.
+            Unfold(state.driveAccount != null) {
+                LinkRow(LineIcons.User.ref, state.driveAccount.orEmpty(), { signIn() }, color = TileTint.Sky)
+                LinkRow(LineIcons.List.ref, stringResource(R.string.settings_drive_copies), { ask(BackupSheetKind.COPIES) }, color = TileTint.Teal, enabled = idle && open == null)
+                SettingRow(stringResource(R.string.settings_sign_out), leading = { RowTile(LineIcons.Close.ref, TileTint.Grey) }, divider = true, onClick = { page.finish { backup.setDriveAccount(null) } }, arrow = false)
+            }
         }
-        Note(
+        // With Google Drive on, the backups do not stay on this phone only. The switch above says so.
+        if (!driveOn || place?.kind == FolderKind.OTHER_APP) Note(
             when (place?.kind) {
                 null, FolderKind.PHONE -> stringResource(R.string.settings_backup_note)
                 FolderKind.CARD -> stringResource(R.string.settings_backup_note_card)
@@ -279,7 +311,7 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
             }
         }
         AppCard {
-            LinkRow(TileIcon.RestoreFromDrive.ref, stringResource(DesignR.string.common_restore_a_backup), { ask(BackupSheetKind.RESTORE) }, first = true, enabled = idle)
+            LinkRow(TileIcon.RestoreFromDrive.ref, stringResource(DesignR.string.common_restore_a_backup), { ask(BackupSheetKind.RESTORE) }, first = true, enabled = idle && open == null)
             val daysLeft = daysLeftToMove(graph.clock)
             LinkRow(TileIcon.BackupFileImport.ref, stringResource(if (daysLeft == null) R.string.settings_import_after else R.string.settings_import), { ask(BackupSheetKind.IMPORT) }, enabled = idle)
             LinkRow(TileIcon.BackupFileExport.ref, stringResource(R.string.settings_export), { ask(BackupSheetKind.EXPORT) }, enabled = idle)
@@ -300,18 +332,19 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
 
     val close = { sheet = null }
     when (sheet) {
-        BackupSheetKind.DRIVE -> AppSheet(close, title = stringResource(R.string.settings_drive_ask)) { closer -> DriveQuestion { signIn(null); closer.close { } } }
-        BackupSheetKind.PASSWORD -> PasswordSheet(hasPassword, backup, { hasPassword = it }, close)
+        BackupSheetKind.DRIVE -> DriveSheet(hasPassword, state.driveAccount != null, backup, { hasPassword = true }, { withDrive(Waiting.DRIVE_ON) }, close)
+        BackupSheetKind.PASSWORD -> PasswordSheet(hasPassword, driveOn, backup, { hasPassword = it }, close)
         BackupSheetKind.RESTORE -> AppSheet(close, title = stringResource(DesignR.string.common_restore_a_backup)) { closer ->
             RestoreSources(
                 folder,
                 onFile = { pickBackup.launch(BACKUP_TYPES); closer.close { } },
-                onDrive = if (state.driveAccount != null) ({ closer.close { sheet = BackupSheetKind.COPIES } }) else null,
+                // On a new phone nobody is signed in yet, and a restore needs no backup to Drive.
+                onDrive = if (backup.isDriveSetUp) ({ closer.close { withDrive(Waiting.COPIES) } }) else null,
                 driveAt = state.lastDriveAt?.let(::time),
             )
         }
-        BackupSheetKind.COPIES -> AppSheet({ jobs.errorSeen(); sheet = null }, title = stringResource(R.string.settings_drive)) { closer ->
-            DriveCopies(backup, page.writes, times, graph.clock.now(), { source = it.uri; closer.close { } }, { signIn(state.driveAccount); closer.close { } })
+        BackupSheetKind.COPIES -> AppSheet({ jobs.errorSeen(); sheet = null }, title = stringResource(DesignR.string.common_google_drive)) { closer ->
+            DriveCopies(backup, page.writes, times, graph.clock.now(), { choose(it.uri); closer.close { } }, { signInAgain(); closer.close { } })
         }
         BackupSheetKind.IMPORT -> AppSheet(close, title = stringResource(R.string.settings_import)) { closer ->
             ImportChoices({ writable { pickImport.launch(IMPORT_TYPES) }; closer.close { } }, { pickSettings.launch(SETTINGS_TYPES); closer.close { } })
@@ -332,22 +365,25 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
     source?.let { from ->
         // The job can be at its end before the sheet has closed, so "is running" does not say whether it was started.
         var started by remember { mutableStateOf(false) }
+        // Without the SMS role nothing was read, and an older restore that stopped can still go on.
+        var prepared by remember { mutableStateOf(false) }
         AppSheet(
             onDismiss = {
                 source = null
+                asked = null
                 // Closing the sheet gives the prepared restore up, and its error was in the sheet.
-                if (!started) { jobs.errorSeen(); page.finish { backup.cancel(); backup.dropRestore() } }
+                if (prepared && !started) { jobs.errorSeen(); page.finish { backup.cancel(); backup.dropRestore() } }
             },
             title = stringResource(R.string.settings_restore_ask),
         ) { closer ->
-            RestoreBody(from, backup, times, graph.clock.now(), system.isDefaultSmsApp, askDefault) { withSettings -> started = true; jobs.restore(withSettings); closer.close { } }
+            RestoreBody(from, backup, times, graph.clock.now(), system.isDefaultSmsApp, askDefault, { prepared = true; jobs.preparing() }, withLook) { withSettings -> started = true; asked = null; jobs.restore(withSettings); closer.close { } }
         }
     }
     if (source == null) jobs.restored?.let { counts ->
         AppSheet(jobs::resultSeen, title = stringResource(DesignR.string.common_done)) { closer ->
             // A restore leaves the schedule as it is on this phone, so on a new phone it is off.
             val offer = jobs.fromBackup && now.schedule == BackupSchedule.OFF
-            ImportSummary(counts, if (offer) ({ closer.close { }; schedule(BackupSchedule.DAILY) { page.toast.show(dailyText) } }) else null)
+            ImportSummary(counts, if (offer) ({ closer.close { }; withPlace(Waiting.DAILY_TOLD) }) else null)
         }
     }
 }
@@ -432,8 +468,8 @@ private fun Context.keepAccess(uri: Uri) {
 /** [place] = the backup that failed; null = another job. */
 @StringRes
 internal fun BackupError.words(place: BackupTarget? = null, wifiOnly: Boolean = false): Int = when (this) {
-    BackupError.NO_NETWORK -> if (wifiOnly && place == BackupTarget.GOOGLE_DRIVE) R.string.settings_error_wifi else R.string.settings_error_network
-    BackupError.SIGN_IN_NEEDED -> R.string.settings_error_sign_in
+    BackupError.NO_NETWORK -> if (wifiOnly && place == BackupTarget.GOOGLE_DRIVE) DesignR.string.common_no_wifi_connection else DesignR.string.common_no_internet_connection
+    BackupError.SIGN_IN_NEEDED -> DesignR.string.common_sign_in_to_drive_again
     BackupError.NOT_SET_UP -> R.string.settings_error_not_set_up
     BackupError.NO_SPACE -> if (place == null) R.string.settings_error_phone_space else R.string.settings_error_space
     BackupError.FOLDER_LOST -> R.string.settings_error_folder
@@ -441,7 +477,8 @@ internal fun BackupError.words(place: BackupTarget? = null, wifiOnly: Boolean = 
     BackupError.WRONG_PASSWORD -> R.string.settings_error_password
     BackupError.BAD_FILE -> R.string.settings_error_file
     BackupError.NEWER_FILE -> R.string.settings_error_newer
-    BackupError.NOT_DEFAULT_APP -> R.string.settings_error_default
+    BackupError.NOT_DEFAULT_APP -> DesignR.string.common_not_default_app
+    BackupError.SMS_ACCESS_OFF -> DesignR.string.common_sms_access_is_off
     BackupError.STOPPED -> R.string.settings_error_stopped
     BackupError.OTHER -> if (place == null) R.string.settings_error_other else R.string.settings_error_backup
 }
@@ -490,7 +527,11 @@ private fun StoppedCard(soFar: ImportResult, onContinue: () -> Unit, onDrop: () 
             stringResource(R.string.settings_restore_stopped), leading = { RowTile(TileIcon.BackupRestore.ref) },
             value = if (soFar.total > 0) stringResource(R.string.settings_restored_of, done, count(soFar.total)) else stringResource(R.string.settings_restored_so_far, done),
         )
-        Row(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), Arrangement.spacedBy(10.dp)) {
+        FlowRow(
+            Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+            maxItemsInEachRow = if (AppTheme.bigText) 1 else 2,
+        ) {
             AppButton(stringResource(R.string.settings_give_up), onDrop, Modifier.weight(1f), ButtonKind.Quiet)
             AppButton(stringResource(R.string.settings_continue), onContinue, Modifier.weight(1f))
         }

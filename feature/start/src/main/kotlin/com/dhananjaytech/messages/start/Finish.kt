@@ -7,28 +7,18 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppButton
 import com.dhananjaytech.messages.design.component.AppCard
@@ -37,46 +27,13 @@ import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.GroupTitle
 import com.dhananjaytech.messages.design.component.RadioRow
 import com.dhananjaytech.messages.design.component.SettingRow
-import com.dhananjaytech.messages.design.component.SimStyle
-import com.dhananjaytech.messages.design.component.SimTag
 import com.dhananjaytech.messages.design.component.SolidTile
-import com.dhananjaytech.messages.design.component.capped
 import com.dhananjaytech.messages.design.component.ref
-import com.dhananjaytech.messages.design.component.sky
 import com.dhananjaytech.messages.design.icon.LineIcons
-import com.dhananjaytech.messages.design.motion.GrowReveal
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.AppPermission
 import com.dhananjaytech.messages.model.settings.AppLanguage
-
-/**
- * The end: the small phone grows until it is the screen, so the look the user chose carries into the inbox. The shared
- * [GrowReveal] moves it: the sample messages go first, then the empty page grows as one surface. This page has the
- * inbox's heading only; the real rows are the inbox's, which the app shows when [onArrived] comes.
- */
-@Composable
-internal fun GrowToInbox(graph: AppGraph, mini: MiniPose, onArrived: () -> Unit) {
-    GrowReveal(mini.bounds, onArrived, corner = 32.dp, sample = { MiniStill(mini) }) {
-        val settings by graph.settings.settings.collectAsStateWithLifecycle()
-        val phoneSims by graph.sims.sims.collectAsStateWithLifecycle()
-        val top = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
-        Box(Modifier.fillMaxSize().sky().clearAndSetSemantics { }) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = top + 12.dp).padding(horizontal = 20.dp),
-                Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-            ) {
-                AppText(stringResource(DesignR.string.common_messages), Modifier.weight(1f), style = AppTheme.type.pageTitle.capped(1.2f), maxLines = 1)
-                if (!AppTheme.bigText) {
-                    phoneSims.forEach { sim ->
-                        val own = settings.sims.looks[sim.id.value]
-                        SimTag(SimStyle(own?.label ?: sim.label ?: sim.carrier, Color(own?.colour ?: sim.colour)))
-                    }
-                }
-            }
-        }
-    }
-}
 
 /** Language, "From SMS Organizer", how to turn off RCS, and the backup that was chosen on the last step. */
 @Composable

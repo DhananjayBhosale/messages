@@ -61,7 +61,7 @@ class RealCategories(private val indexer: Indexer, private val store: CategorySt
                 indexer.summarise(user.statesMovedTo(category.id.value).map { it.conversation })
             }
             // A spending tab collects its payments at once.
-            listOfNotNull(before?.spendCategory, category.spendCategory).distinct().takeIf { before?.spendCategory != category.spendCategory }
+            listOfNotNull(before?.spendCategory, category.spendCategory).distinct().takeIf { before?.spendCategory != category.spendCategory || before?.hidden != category.hidden }
                 ?.forEach { spend -> indexer.sortAgain(messages.sortInputsOfSpend(spend)) }
             Unit
         }
@@ -95,7 +95,7 @@ class RealCategories(private val indexer: Indexer, private val store: CategorySt
                 moved.chunked(500).forEach { messages.setMoved(it, id.value) }
                 states.forEach { user.put((user.state(it.conversation) ?: it).copy(movedTo = id.value)) }
                 indexer.forgetRules()
-                rules.mapNotNull(store::rule).filter { it.target == id }.forEach { indexer.sortAgain(messages.sortInputs(Queries.candidates(it, Queries.SORT_COLUMNS, indexer.senders::chat))) }
+                rules.mapNotNull(store::rule).filter { it.target == id }.forEach { indexer.sortAgain(messages.sortInputs(Queries.candidates(it, Queries.SORT_COLUMNS, keyOf = indexer.senders::chat))) }
                 target.spendCategory?.let { indexer.sortAgain(messages.sortInputsOfSpend(it)) }
                 moved.chunked(500).forEach { indexer.sortAgain(messages.sortInputsOf(it)) }
                 indexer.summarise(states.map { it.conversation })
@@ -125,20 +125,19 @@ class RealCategories(private val indexer: Indexer, private val store: CategorySt
         indexer.forgetRules()
         val seen = HashSet<Long>()
         for (rule in rules) {
-            val inputs = messages.sortInputs(Queries.candidates(rule, Queries.SORT_COLUMNS, indexer.senders::chat)).filter { seen.add(it.row) }
+            val inputs = messages.sortInputs(Queries.candidates(rule, Queries.SORT_COLUMNS, keyOf = indexer.senders::chat)).filter { seen.add(it.row) }
             indexer.sortAgain(inputs)
         }
     }
 
-    /** Counts what would really move: a message that another rule, a block or the user's own hand holds is left out. */
+    /** Counts what would really move: a message that another rule, a block or the user's own hand holds is left out, and what a closed lock covers. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    override fun preview(rule: SortRule): Flow<RulePreview> = combine(messages.watchAny(), cover.chats) { _, locked -> locked }.conflate().mapLatest { locked ->
-        val others = store.rules().filter { it.id != rule.id }
-        val sorter = indexer.sorterWith(listOf(rule.copy(enabled = true)) + others)
+    override fun preview(rule: SortRule): Flow<RulePreview> = combine(messages.watchAny(), cover.chats, cover.money) { _, locked, money -> locked to money }.conflate().mapLatest { (locked, money) ->
+        val sorter = indexer.sorterWith(rule.copy(enabled = true))
         val prepared = Prepared(rule, indexer.senders::chat)
-        val hits = messages.sortInputs(Queries.candidates(rule, Queries.SORT_COLUMNS, indexer.senders::chat))
-            .filter { it.category != rule.target.value && prepared.matches(it) && sorter.place(it).category == rule.target.value }
-        val samples = messages.byRows(hits.filter { it.conversation !in locked }.take(3).map(SortInput::row)).sortedByDescending { it.at }.map { mapper.message(it) }
+        val hits = messages.sortInputs(Queries.candidates(rule, Queries.SORT_COLUMNS, locked, withoutPayments = money, indexer.senders::chat))
+            .filter { it.category != rule.target.value && prepared.matches(it, sorter.base(it)) && sorter.place(it).category == rule.target.value }
+        val samples = messages.byRows(hits.take(3).map(SortInput::row)).sortedByDescending { it.at }.map { mapper.message(it) }
         RulePreview(hits.size, samples)
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 }

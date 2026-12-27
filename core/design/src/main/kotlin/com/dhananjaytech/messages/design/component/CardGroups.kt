@@ -96,6 +96,7 @@ private data class PartElement(
 /** Says where a row of a card really is while it glides to its place, and keeps what the row draws inside the card. */
 internal class PartNode(private var groups: CardGroups, element: Any) : Modifier.Node(), DrawModifierNode {
     private var now = element as PartElement
+    private val clip = Path()
     val first get() = now.first
     val last get() = now.last
     val anchor get() = now.anchor
@@ -142,7 +143,7 @@ internal class PartNode(private var groups: CardGroups, element: Any) : Modifier
         clipRect(top = 0f, bottom = size.height) {
             if (!round) return@clipRect draw()
             val outline = now.shape.createOutline(Size(size.width, bottom - top), layoutDirection, this)
-            clipPath(Path().apply { addOutline(outline); translate(Offset(0f, top)) }) { draw() }
+            clipPath(clip.apply { reset(); addOutline(outline); translate(Offset(0f, top)) }) { draw() }
         }
     }
 }
@@ -167,6 +168,9 @@ private class GroupsNode(var groups: CardGroups, var edge: Dp, var shape: Shape,
     /** Top and bottom of each card in view, one after the other. */
     private val cards = ArrayList<Float>()
     private val shifts = ArrayList<Float>()
+    private val page = Path()
+    private val whole = Path()
+    private val cardPath = Path()
 
     /** Which cards have only page between them and the next card, or the end of the list. */
     private val alone = ArrayList<Int>()
@@ -272,8 +276,9 @@ private class GroupsNode(var groups: CardGroups, var edge: Dp, var shape: Shape,
     /** The page between the cards. A row that fades out stands still while its card closes, and must not show there. A row that crosses from card to card may. */
     private fun ContentDrawScope.gaps(left: Float): Path? {
         fun crossed(from: Float, to: Float) = groups.parts.values.any { it.travels && it.y < to && it.y + (it.place?.size?.height ?: 0) > from }
-        val page = Path()
-        val whole = Path()
+        if (alone.isEmpty()) return null
+        page.reset()
+        whole.reset()
         for (i in alone) {
             val below = if (i + 2 < cards.size) cards[i + 2] else maxOf(size.height, cards[i + 1])
             if (!crossed(cards[i + 1], below)) page.addRect(Rect(0f, cards[i + 1] - Beyond.toPx(), size.width, below + if (i + 2 < cards.size) Beyond.toPx() else 0f))
@@ -281,7 +286,7 @@ private class GroupsNode(var groups: CardGroups, var edge: Dp, var shape: Shape,
         if (page.isEmpty) return null
         for (i in cards.indices step 2) {
             val box = Size(size.width - 2 * left, cards[i + 1] - cards[i])
-            if (box.height > 0f && box.width > 0f) whole.addPath(Path().apply { addOutline(shape.createOutline(box, layoutDirection, this@gaps)) }, Offset(left, cards[i]))
+            if (box.height > 0f && box.width > 0f) whole.addPath(cardPath.apply { reset(); addOutline(shape.createOutline(box, layoutDirection, this@gaps)) }, Offset(left, cards[i]))
         }
         return Path.combine(PathOperation.Difference, page, whole)
     }

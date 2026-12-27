@@ -1,20 +1,23 @@
 package com.dhananjaytech.messages.telephony
 
+import android.app.ActivityManager
+import android.content.ClipboardManager
 import android.content.Context
 import android.database.ContentObserver
 import android.database.SQLException
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
 import android.provider.ContactsContract.PhoneLookup
 import android.provider.Settings
 import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.DeliveryState
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.MmsWaiting
 import com.dhananjaytech.messages.model.Sim
-import com.dhananjaytech.messages.model.SimChoice
 import com.dhananjaytech.messages.model.SimId
-import com.dhananjaytech.messages.model.SimRule
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockScreenText
@@ -27,6 +30,8 @@ import com.dhananjaytech.messages.telephony.health.Health
 import com.dhananjaytech.messages.telephony.mms.ImageFitter
 import com.dhananjaytech.messages.telephony.mms.MmsFiles
 import com.dhananjaytech.messages.telephony.mms.MmsInbound
+import com.dhananjaytech.messages.telephony.mms.NoRoomException
+import com.dhananjaytech.messages.telephony.mms.TooLargeException
 import com.dhananjaytech.messages.telephony.notify.ButtonPress
 import com.dhananjaytech.messages.telephony.notify.Buttons
 import com.dhananjaytech.messages.telephony.notify.Channels
@@ -37,6 +42,7 @@ import com.dhananjaytech.messages.telephony.receive.Inbound
 import com.dhananjaytech.messages.telephony.receive.Journal
 import com.dhananjaytech.messages.telephony.receive.Model
 import com.dhananjaytech.messages.telephony.receive.Recovery
+import com.dhananjaytech.messages.telephony.receive.reserveJournalSpace
 import com.dhananjaytech.messages.telephony.role.DefaultApp
 import com.dhananjaytech.messages.telephony.send.Composer
 import com.dhananjaytech.messages.telephony.send.Drafts
@@ -141,12 +147,16 @@ class Telephony(
         chatOf = ::chatOf,
         conversationOnScreen = { conversationOnScreen },
         arrivalOf = { ref -> ports?.index(ref) },
-        isRead = { ref -> runCatching { if (ref.store == Store.MMS) mmsStore.isRead(ref.id) ?: true else smsStore.isRead(ref.id) ?: true }.getOrNull() },
+        isIgnored = { id -> ports?.isIgnored(id) != false },
+        isRead = { ref -> runCatching { readMark(ref) ?: true }.getOrNull() },
+        isGone = ::isGone,
         now = now, zone = zone,
     )
 
+    internal val fitter = ImageFitter(app)
+
     val outbox: Outbox = Outbox(
-        table = OutboxTable(db, now, boot), sms = smsStore, mms = mmsStore, files = files, fitter = ImageFitter(app), radio = radio,
+        table = OutboxTable(db, now, boot), sms = smsStore, mms = mmsStore, files = files, fitter = fitter, radio = radio,
         phone = object : PhoneState {
             override fun isDefaultApp() = defaultApp.isDefault()
             override fun isSimPresent(sub: Int) = simReader.isPresent(sub)
@@ -154,7 +164,7 @@ class Telephony(
         },
         alarm = alarms.outbox, scope = scope, now = now,
         changed = { ref, was -> ports?.changed(ref, was) },
-        finished = { notifier.sendResult(it) },
+        finished = { notifier.sendResult(it) }, binned = ::isBinned,
     )
 
     private val groups = GroupChats(mmsStore, scope)
@@ -165,9 +175,9 @@ class Telephony(
     internal val mmsInbound: MmsInbound = MmsInbound(
         journal = journal, store = mmsStore, files = files, radio = radio, notifier = notifier,
         index = { ref -> ports?.index(ref)?.also { if (it.conversation.participants.size > 1) groups.saw(it.conversation.id) } }, changed = { ref -> ports?.changed(ref) },
-        delivered = { storeId, ok -> outbox.onMmsDelivered(storeId, ok) },
+        delivered = { outbox.onMmsDelivered(it) },
         // When the settings do not come: the cheap choice.
-        mayDownload = { sub -> settingsNow().sending.let { it.autoDownloadMms && (it.autoDownloadWhenRoaming || !simReader.isRoaming(sub)) } }, ownNumber = ::ownNumber, sameNumber = ::sameNumber,
+        mayDownload = { sub -> ports?.settings?.first()?.sending?.let { it.autoDownloadMms && (it.autoDownloadWhenRoaming || !simReader.isRoaming(sub)) } }, ownNumber = ::ownNumber, sameNumber = ::sameNumber,
         recovery = recovery, scope = scope, now = now, bootCount = boot, isRoaming = simReader::isRoaming,
     )
 
@@ -188,21 +198,27 @@ class Telephony(
 
     internal val reminders = ReminderAlarms(ports?.reminders, alarms.reminders, db, notifier::reminder, notifier::keepReminders, now, zone)
 
-    internal val buttons = Buttons(ports, notifier, ::markRead, ::reply, outbox::retry, mmsInbound::download, now, zone)
+    internal val buttons = Buttons(ports, notifier, ::markRead, ::reply, ::retried, mmsInbound::downloadFromNotification, now, zone)
 
     val health = Health(app, defaultApp, channels, alarms, notifier, sims, smsStore, db) { settingsNow() }
 
     /** Call when the app starts, after the first unlock. Again is harmless. */
     fun start() {
         if (!started.compareAndSet(false, true)) return
+        scope.launch { runCatching { reserveJournalSpace(app) } }
         scope.launch { resume() }
         scope.launch { composer?.finishDrafts() }
         scope.launch { outbox.tick() }
         scope.launch { mmsInbound.noteWaiting() }
         val ports = ports ?: return
+        scope.launch { ports.binned.collect { runCatching { notifier.binned(it) } } }
+        scope.launch { runCatching { settings.first(); if (defaultApp.isDefault()) mmsInbound.settingsReady() } }
+        scope.launch { runCatching { settings.first(); notifier.restore() } }
         scope.launch { ports.reminders.reminders().collect { runCatching { reminders.tick() } } }
         scope.launch { combine(settings, ports.categories, ::Pair).collect { (all, categories) -> runCatching { notifier.syncChannels(all, categories, ports::categoryName) } } }
         watchStore()
+        // Android 8 has no clipboard for a thread without a looper, and a message starts the app on such a thread.
+        app.mainLooper.let { if (it.isCurrentThread) watchCopies() else Handler(it).post(::watchCopies) }
     }
 
     /** The app came to the front, or Android said that the SMS role changed. */
@@ -210,7 +226,7 @@ class Telephony(
         simReader.refresh()
         val had = defaultApp.held.value
         val has = defaultApp.refresh()
-        if (had && !has) lost() else if (!had && has) scope.launch { resume(); outbox.tick() }
+        if (!has) lost() else if (!had) scope.launch { resume(); outbox.tick() }
         // Perhaps there is room on the disk again.
         scope.launch { composer?.finishDrafts() }
     }
@@ -235,7 +251,7 @@ class Telephony(
         // "New message" goes only when the message itself can take its place.
         runCatching { BeforeUnlock.adopt(app, journal, now) }.onSuccess { runCatching { notifier.cancel(Notifier.LOCKED) } }
         // Another app has the role: it stores the messages now, and Android would refuse ours.
-        if (defaultApp.isDefault()) inbound.resume(failuresBefore) else alarms.recovery.disarm()
+        if (defaultApp.isDefault()) inbound.resume(failuresBefore) else lost()
     }
 
     internal suspend fun onSystemEvent() {
@@ -245,28 +261,37 @@ class Telephony(
         reminders.tick()
     }
 
+    /** False = "Not sent" stays on the screen: it is not in the outbox, or it failed again at once and that stands there now. Of a deleted message nothing stays. */
+    private suspend fun retried(ref: StoredRef): Boolean = outbox.retry(ref) && outbox.item(ref).let { it == null || it.state != DeliveryState.FAILED || outbox.isDeleted(it) }
+
+    private suspend fun isBinned(ref: StoredRef): Boolean? {
+        val ports = ports ?: return null
+        return withTimeoutOrNull(FIND_LIMIT) { runCatching { ports.messages.message(ports.messageId(ref)).first()?.binnedAt != null }.getOrNull() }
+    }
+
     /** An answer to a call that the user did not take. */
     internal suspend fun respond(people: List<String>, text: String, sub: Int?) {
-        val chat = withTimeoutOrNull(FIND_LIMIT) { runCatching { ports?.conversations?.findOrCreate(people) }.getOrNull() }
-        val all = settingsNow()
+        // This chat may have a SIM of its own. While nobody can say, nothing goes out: it could show the wrong number.
+        val chat = withTimeoutOrNull(ANSWER_LIMIT) { runCatching { ports?.conversations?.findOrCreate(people) }.getOrNull() }
+        val all = withTimeoutOrNull(ANSWER_LIMIT) { runCatching { settings.first() }.getOrNull() }
+        if (chat == null || all == null) return notifier.notKept(people, text, chat)
         val sending = all.sending
         // Not from [sims]: its list is still empty when the app has just started.
         // "Always reply with this SIM" also counts for a call on the other one.
-        // No SIM is known: the message then stays as "not sent" instead of going out on a guessed one.
-        val fixed = chat?.let { all.chats[it]?.simId?.value }?.takeIf(simReader::isPresent)
-        val sim = fixed ?: sub ?: ruled(chat, all)?.value ?: NO_SIM
+        // That SIM is gone, or none is known: the message then stays as "not sent" instead of going out on another one.
+        val sim = all.chats[chat]?.simId?.value ?: sub ?: ruled(chat, all)?.value ?: NO_SIM
         val asMms = groups.asMms(0, people, chat, sending.groupAsMms)
         try {
             outbox.submit(Outgoing(people, text.signed(sending.signature), sim, chat, asMms = asMms, report = sending.deliveryReports))
-        } catch (_: SQLException) {
+        } catch (e: Exception) {
+            if (e !is SQLException && e !is NoRoomException && e !is TooLargeException) throw e
             notifier.notKept(people, text, chat)
         }
     }
 
-    private suspend fun ruled(chat: ConversationId?, all: AppSettings): SimId? {
-        val fixed = chat?.let { all.chats[it]?.simId }
-        val last = chat?.takeIf { fixed == null }?.let { id -> withTimeoutOrNull(FIND_LIMIT) { runCatching { ports?.conversations?.conversation(id)?.first() }.getOrNull() } }?.last?.simId
-        return Sims.pick(simsNow(), if (fixed != null) SimChoice(SimRule.FIXED, fixed) else all.sims.replyWith, last)?.id
+    private suspend fun ruled(chat: ConversationId, all: AppSettings): SimId? {
+        val last = withTimeoutOrNull(FIND_LIMIT) { runCatching { ports?.conversations?.conversation(chat)?.first() }.getOrNull() }?.last?.simId
+        return Sims.pick(simsNow(), all.sims.replyWith, last)?.id
     }
 
     private suspend fun simsNow(): List<Sim> = settingsNow().sims.let { look -> simReader.now().map { it.dressed(look) } }
@@ -293,13 +318,26 @@ class Telephony(
         val sending = all.sending
         // The user may have chosen another SIM for this chat since the notification came.
         val sub = press.conversation?.let { all.chats[it]?.simId?.value } ?: press.sub
-        outbox.submit(
-            Outgoing(
-                press.recipients, text.signed(sending.signature), sub, press.conversation,
-                asMms = groups.asMms(0, press.recipients, press.conversation, sending.groupAsMms), report = sending.deliveryReports, operation = operation,
-            ),
+        val answer = Outgoing(
+            press.recipients, text.signed(sending.signature), sub, press.conversation,
+            asMms = groups.asMms(0, press.recipients, press.conversation, sending.groupAsMms), report = sending.deliveryReports, operation = operation,
         )
+        // For the button both mean the same: it is not kept, and its words stay on the screen.
+        try { outbox.submit(answer) } catch (e: TooLargeException) { throw NoRoomException(e) }
     }
+
+    /** Null when the row is gone. */
+    private fun readMark(ref: StoredRef): Boolean? = if (ref.store == Store.MMS) mmsStore.isRead(ref.id) else smsStore.isRead(ref.id)
+
+    /** Deleted, or in the bin. The app marks a message as read just before it goes to the bin, so this waits a moment. */
+    private suspend fun isGone(ref: StoredRef): Boolean {
+        if (runCatching { readMark(ref) == null }.getOrDefault(false)) return true
+        val ports = ports ?: return false
+        return withTimeoutOrNull(FIND_LIMIT) { runCatching { ports.messages.message(ports.messageId(ref)).first { it?.binnedAt != null } }.isSuccess } == true
+    }
+
+    /** For [BannerJob]. */
+    internal suspend fun holdBanner(): Boolean = notifier.holdBanner()
 
     private suspend fun markRead(refs: List<StoredRef>) = refs.forEach { ref ->
         runCatching { if (ref.store == Store.MMS) mmsStore.markRead(ref.id) else if (ref.store == Store.SMS) smsStore.markRead(ref.id) }
@@ -326,6 +364,18 @@ class Telephony(
         }
     }
 
+    /** A code that is copied on a page of the app needs no notification any more. Android tells only the app in front, so this hears nothing of other apps. */
+    private fun watchCopies() {
+        val clipboard = app.getSystemService(ClipboardManager::class.java) ?: return
+        clipboard.addPrimaryClipChangedListener {
+            // Before Android 10 every app was told.
+            val state = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
+            if (Build.VERSION.SDK_INT < 29 && state.importance != ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) return@addPrimaryClipChangedListener
+            val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return@addPrimaryClipChangedListener
+            scope.launch { runCatching { notifier.codeCopied(clip) } }
+        }
+    }
+
     /** In its own job: the contacts app may be slow to start, and a message does not wait for it. */
     private suspend fun contactName(address: String): String? {
         if (address.count { it.isDigit() } < 7) return null
@@ -343,6 +393,8 @@ class Telephony(
         const val SETTINGS_WAIT = 1_500L
         const val CONTACT_WAIT = 400L
         const val FIND_LIMIT = 3_000L
+        /** Nobody watches an answer to a call, so it can wait for a slow start of the app. */
+        const val ANSWER_LIMIT = 10_000L
         const val OBSERVER_PAUSE = 400L
         const val DAY = 86_400_000L
     }

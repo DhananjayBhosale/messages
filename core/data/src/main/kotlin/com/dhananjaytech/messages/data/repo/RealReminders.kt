@@ -16,6 +16,8 @@ import com.dhananjaytech.messages.data.index.factId
 import com.dhananjaytech.messages.data.index.held
 import com.dhananjaytech.messages.data.index.isRound
 import com.dhananjaytech.messages.data.index.localAt
+import com.dhananjaytech.messages.data.index.ownMessages
+import com.dhananjaytech.messages.data.index.owners
 import com.dhananjaytech.messages.data.index.partsOf
 import com.dhananjaytech.messages.data.index.waitlistOf
 import com.dhananjaytech.messages.data.insightOf
@@ -228,14 +230,26 @@ class RealReminders(private val indexer: Indexer, private val messages: RealMess
     }
 
     /** For a backup: what the user made or changed, with the fingerprints of the two messages it names. */
-    suspend fun ofUser(): List<Triple<Reminder, Long?, Long?>> = dao.ofUser().map { row -> Triple(row.model(emptyMap()).let { if (it.over) it.copy(done = false, doneAt = null, over = false) else it }, row.sourceFingerprint, row.paidByFingerprint) }
+    suspend fun ofUser(): List<Triple<Reminder, Long?, Long?>> = dao.ofUser().map { row ->
+        val reminder = row.model(emptyMap()).copy(ignored = row.deleted)
+        val source = if (row.id.startsWith("own:")) row.sourceFingerprint else row.ownMessages().lastOrNull()
+        Triple(if (reminder.over) reminder.copy(done = false, doneAt = null, over = false) else reminder, source, row.paidByFingerprint)
+    }
 
     /** From a backup. A reminder the user already changed or removed on this phone stays as it is. */
     suspend fun keep(reminder: Reminder, source: MessageRow?, paidBy: MessageRow?) = indexer.change {
-        // On this phone the same messages may have been read under another id.
-        val old = dao.byId(reminder.id.value) ?: source?.takeIf { !reminder.id.value.startsWith("own:") }?.let { dao.withMessage(it.fingerprint.toString()) }
-        if (old != null && (old.deleted || old.edited || old.doneByUser || old.snoozedUntil != null || old.sourceFingerprint == null)) return@change
-        val row = rowOf(reminder, old?.id ?: reminder.id.value, source, old).copy(edited = reminder.edited)
+        // The first journey indexed on each phone gets the booking id. It may be a different journey.
+        val id = reminder.id.value
+        val message = source?.fingerprint?.takeUnless { id.startsWith("own:") }
+        val old = if (message == null) dao.byId(id) else dao.owners(message).firstOrNull()
+        // The restored message mark may already have hidden the generated row. Its edits still have to come from the backup.
+        if (old != null && (old.deleted && !reminder.ignored || old.edited || old.doneByUser || old.snoozedUntil != null || old.sourceFingerprint == null)) return@change
+        val target = old?.id ?: if (message == null || dao.byId(id) == null) id else {
+            val separate = "$id:$message"
+            if (dao.byId(separate) != null) return@change
+            separate
+        }
+        val row = rowOf(reminder, target, source, old).copy(edited = reminder.edited, deleted = reminder.ignored)
         val next = when {
             row.done -> row.copy(doneByUser = true, paidByFingerprint = paidBy?.fingerprint ?: old?.paidByFingerprint)
             // "Not paid": then no payment belongs to it, and none is a question.
@@ -302,7 +316,7 @@ class RealReminders(private val indexer: Indexer, private val messages: RealMess
             maybePaidByMessageId = maybePaidBy?.takeIf { !done && !ended }?.let(ids::get), detail = facts, edited = edited,
             // A trip ends with its day. But that a bill was paid or a parcel came, somebody must say.
             over = ended && kind in OPEN_ENDED, waitlist = if (facts is Detail.Trip) waitlistOf(partsOf(this)) else emptyList(), doneByHand = doneByUser,
-            roundOf = if (isRound) "${ending.orEmpty()}@$senderKey" else null,
+            roundOf = if (isRound) "${ending.orEmpty()}@$senderKey" else null, byApp = sourceFingerprint != null && !id.startsWith("own:"),
         )
     }
 

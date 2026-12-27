@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dhananjaytech.messages.chat.R
@@ -41,7 +40,7 @@ import java.util.Locale
 internal const val ReportNumber = "1909"
 
 internal suspend fun AppGraph.report(text: String, sim: SimId) {
-    composer.send(SendRequest(conversations.findOrCreate(listOf(ReportNumber)), text, sim, fromDraft = false))
+    composer.send(SendRequest(conversations.findOrCreate(listOf(ReportNumber)), text, sim, fromDraft = false, unsigned = true))
 }
 
 /** What India's number for unwanted messages wants to read: the text, who sent it and the day. */
@@ -61,13 +60,13 @@ internal fun ReportSheet(graph: AppGraph, message: Message, onSend: (String, Sim
     val allowed = system.isDefaultSmsApp && AppPermission.SMS in system.granted
     AppSheet(onDismiss, title = stringResource(R.string.chat_report_to, ReportNumber)) { closer ->
         AccessNotice(graph, Modifier.padding(bottom = 10.dp))
-        AppTextField(text, { text = it }, stringResource(DesignR.string.common_message), Modifier.fillMaxWidth(), AppTheme.type.bubble.copy(fontWeight = FontWeight.Normal), singleLine = false, error = text.isBlank())
+        AppTextField(text, { text = it }, stringResource(DesignR.string.common_message), Modifier.fillMaxWidth(), AppTheme.type.bubble, singleLine = false, error = text.isBlank())
         if (sims.isEmpty()) AppText(stringResource(R.string.chat_error_no_sim), Modifier.padding(top = 10.dp), AppTheme.type.value, colors.error)
         Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (sims.size > 1) SimChip(sim, sims, { picked = sims[(sims.indexOf(sim) + 1) % sims.size].id }, swaps = true)
             AppButton(
                 if (sim == null || sims.size < 2) stringResource(R.string.chat_send_sms) else stringResource(R.string.chat_send_sms_with, sim.style.name),
-                { if (sim != null) closer.close { onSend(text.trim(), sim.id) } },
+                { if (sim != null) closer.act { onSend(text.trim(), sim.id) } },
                 Modifier.weight(1f), icon = LineIcons.Send, enabled = allowed && sim != null && text.isNotBlank(),
             )
         }

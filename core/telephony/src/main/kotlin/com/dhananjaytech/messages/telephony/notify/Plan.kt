@@ -6,6 +6,7 @@ import com.dhananjaytech.messages.intel.SmsInsight
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.hasCode
 import com.dhananjaytech.messages.model.isMoney
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScope
@@ -25,6 +26,8 @@ sealed interface ChannelKey {
     data class OfChat(val id: ConversationId, val mode: NotifyMode, val sound: String?) : ChannelKey
     /** For a message that is not sorted yet. */
     data object New : ChannelKey
+    /** Holds the banner of a sticky code: shown like any other, without a sound. */
+    data object Sticky : ChannelKey
     data object Scam : ChannelKey
     data object Reminders : ChannelKey
     data object Failed : ChannelKey
@@ -39,10 +42,12 @@ data class Plan(
     val wakes: Boolean,
     /** The text is hidden everywhere: only who wrote. */
     val hideText: Boolean,
-    /** Money is locked: no amount and no balance. A payment does not show its own words either. */
+    /** Money is locked, or the user hides amounts: no amount and no balance. A payment does not show its own words either. */
     val hideMoney: Boolean,
     /** The text is hidden while the phone is locked, whatever Android's own setting is. */
     val hideOnLock: Boolean,
+    /** The text holds a code, whatever the settings say now: "Hide codes" can be switched on later. */
+    val hasCode: Boolean,
     /** At most three. */
     val buttons: List<Button>,
     /** The code that Copy copies. */
@@ -54,7 +59,7 @@ data class Plan(
         private val BEHIND_LOCK = setOf(Button.REPLY, Button.READ, Button.DELETE, Button.ARCHIVE)
 
         /** Null = the user wants no notification for this message. */
-        fun of(arrival: Arrival, settings: AppSettings, flash: Boolean = false): Plan? {
+        fun of(arrival: Arrival, settings: AppSettings, flash: Boolean = false, allowBill: Boolean = true): Plan? {
             val chat = arrival.conversation
             val insight = arrival.message.insight
             if (chat.blocked) return null
@@ -65,7 +70,7 @@ data class Plan(
             val face = when {
                 scam -> Face.SCAM
                 detail is Detail.Otp -> Face.CODE
-                detail is Detail.Bill && !detail.paid -> Face.BILL
+                detail is Detail.Bill && !detail.paid && allowBill -> Face.BILL
                 detail is Detail.Parcel && detail.deliveryCode != null -> Face.PARCEL
                 else -> Face.CHAT
             }
@@ -79,21 +84,20 @@ data class Plan(
                 mode == NotifyMode.NONE -> return null
                 else -> ofChat(settings, chat) ?: ChannelKey.OfCategory(chat.category, mode)
             }
-            val code = when (detail) {
-                is Detail.Otp -> detail.code
-                is Detail.Parcel -> detail.deliveryCode
-                else -> null
-            }.takeIf { !scam }
+            val code = detail?.code.takeIf { !scam }
             val lock = settings.notifications.lockScreen
+            val hasCode = arrival.message.hasCode || arrival.mayBeCode
+            val chosen = settings.notifications.buttons.let { if (allowBill) it else it - NotificationButton.REMIND }
             return Plan(
                 face = face,
                 channel = channel,
                 silent = chat.muted,
                 wakes = channel == ChannelKey.Scam || insight?.kind == MessageKind.OTP || insight?.detail is Detail.Otp || chat.category == CategoryId.PERSONAL,
                 hideText = hidesText(settings, chat.id),
-                hideMoney = settings.lock.locks(LockScope.MONEY),
-                hideOnLock = lock == LockScreenText.HIDE_ALL || lock == LockScreenText.HIDE_CODES && code != null,
-                buttons = buttons(face, code != null, chat.canReply && !scam, insight?.sender?.isPhoneNumber == true || insight == null && chat.canReply, settings.notifications.buttons, locked),
+                hideMoney = hidesMoney(settings),
+                hideOnLock = lock == LockScreenText.HIDE_ALL || lock == LockScreenText.HIDE_CODES && hasCode,
+                hasCode = hasCode,
+                buttons = buttons(face, code != null, chat.canReply && !scam, insight?.sender?.isPhoneNumber == true || insight == null && chat.canReply, chosen, locked),
                 code = code,
             )
         }
@@ -101,7 +105,7 @@ data class Plan(
         /** The user's choice for this chat comes before its category. Who picks a sound for a chat wants to hear it. */
         fun mode(settings: AppSettings, chat: Conversation): NotifyMode {
             val own = settings.chats[chat.id]
-            return own?.notify ?: NotifyMode.SOUND.takeIf { own?.sound != null } ?: settings.notifications.categories[chat.category] ?: NotifyMode.SOUND
+            return own?.notify ?: NotifyMode.SOUND.takeIf { own?.sound != null } ?: settings.notifications.modeOf(chat.category)
         }
 
         /** The own channel of a chat with an own choice, with its own sound. */
@@ -114,6 +118,9 @@ data class Plan(
         /** The same for the words that are not a message, such as a reminder: the user's choice for this chat, or a lock. */
         fun hidesChat(settings: AppSettings, chat: ConversationId?): Boolean =
             chat != null && settings.chats[chat]?.hideText == true || locked(settings, chat)
+
+        /** Amounts are never shown outside of the app: by the lock on Money, or by "Hide amounts". */
+        fun hidesMoney(settings: AppSettings): Boolean = settings.lock.locks(LockScope.MONEY) || settings.money.hideAmounts
 
         /** Something is hidden, so a message of an unknown chat is too. */
         fun hidesSome(settings: AppSettings): Boolean = settings.chats.values.any { it.hideText == true } || locksSome(settings)
@@ -153,6 +160,13 @@ data class Plan(
             return (first + rest - banned).distinct().take(MAX_BUTTONS)
         }
     }
+}
+
+/** What Copy copies. */
+internal val Detail.code: String? get() = when (this) {
+    is Detail.Otp -> code
+    is Detail.Parcel -> deliveryCode
+    else -> null
 }
 
 /** What the lock on Money covers. The same rule as in the inbox and in the chat. */

@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppButton
@@ -49,7 +50,8 @@ internal fun DriveCopies(backup: BackupRepository, writes: SafeWrites, times: Ti
     var copies by remember { mutableStateOf<List<DriveCopy>?>(null) }
     var gone by remember { mutableStateOf(emptySet<String>()) }
     var problem by remember { mutableStateOf<BackupError?>(null) }
-    var asking by remember { mutableStateOf<DriveCopy?>(null) }
+    /** The backups that the question is about. */
+    var asking by remember { mutableStateOf<List<DriveCopy>>(emptyList()) }
     var round by remember { mutableIntStateOf(0) }
     LaunchedEffect(round) {
         problem = null
@@ -64,26 +66,31 @@ internal fun DriveCopies(backup: BackupRepository, writes: SafeWrites, times: Ti
             else if (copies == null) AppButton(stringResource(DesignR.string.common_try_again), { round++ }, Modifier.fillMaxWidth(), ButtonKind.Soft)
         }
         when {
-            left == null -> if (problem == null) ProgressPill(stringResource(R.string.settings_reading_drive), 0, 0)
-            left.isEmpty() -> EmptyState(stringResource(R.string.settings_error_no_drive_backup), LineIcons.Cloud.ref)
+            left == null -> if (problem == null) ProgressPill(stringResource(DesignR.string.common_looking_on_drive), 0, 0)
+            left.isEmpty() -> EmptyState(stringResource(DesignR.string.common_no_backup_on_drive), LineIcons.Cloud.ref)
             else -> AppCard {
                 copies.orEmpty().forEach { copy ->
-                    key(copy.id) { Unfold(copy.id !in gone) { CopyRow(copy, times, now, copy.id != left.first().id, { onPick(copy) }) { asking = copy } } }
+                    key(copy.id) { Unfold(copy.id !in gone) { CopyRow(copy, times, now, copy.id != left.first().id, { onPick(copy) }) { asking = listOf(copy) } } }
                 }
             }
         }
+        if (left != null && left.size > 1) AppButton(stringResource(R.string.settings_drive_delete_all), { asking = left }, Modifier.fillMaxWidth(), ButtonKind.Quiet)
     }
-    asking?.let { copy ->
+    if (asking.isNotEmpty()) {
+        val chosen = asking
         AppDialog(
-            stringResource(R.string.settings_delete_backup), { asking = null }, stringResource(DesignR.string.common_delete),
+            stringResource(if (chosen.size == 1) R.string.settings_delete_backup else R.string.settings_drive_delete_all), { asking = emptyList() }, stringResource(DesignR.string.common_delete),
             {
-                asking = null
+                asking = emptyList()
                 writes.write {
-                    if (backup.deleteDriveCopies(setOf(copy.id))) { gone = gone + copy.id; problem = null }
+                    val ids = chosen.map { it.id }.toSet()
+                    if (backup.deleteDriveCopies(ids)) { gone = gone + ids; problem = null }
                     else problem = backup.state.value.error ?: BackupError.OTHER
                 }
             },
-            text = "${copy.device}, ${times.nearTime(copy.madeAt, now)}", cancel = stringResource(DesignR.string.common_cancel), danger = true,
+            // Other phones of the user can have their backups there too.
+            text = if (chosen.size == 1) "${chosen[0].device}, ${times.nearTime(chosen[0].madeAt, now)}" else chosen.map { it.device }.distinct().joinToString(),
+            cancel = stringResource(DesignR.string.common_cancel), danger = true,
         )
     }
 }
@@ -92,15 +99,18 @@ internal fun DriveCopies(backup: BackupRepository, writes: SafeWrites, times: Ti
 private fun CopyRow(copy: DriveCopy, times: Times, now: Long, divider: Boolean, onPick: () -> Unit, onDelete: () -> Unit) {
     val size = Formatter.formatShortFileSize(LocalContext.current, copy.sizeBytes)
     val name = copy.device.ifEmpty { stringResource(R.string.settings_fact_phone) }
+    val locked = if (copy.locked) stringResource(DesignR.string.common_backup_has_password) else null
     Row(
-        Modifier.fillMaxWidth().rowDivider(divider, 14.dp).tap(onClick = onPick).heightIn(min = 52.dp).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().rowDivider(divider, 14.dp).tap(stringResource(DesignR.string.common_restore), onClick = onPick)
+            .semantics { if (locked != null) stateDescription = locked }
+            .heightIn(min = 52.dp).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             AppText(name, style = AppTheme.type.bodyMedium)
             AppText("${times.nearTime(copy.madeAt, now)}, $size", style = AppTheme.type.value, color = AppTheme.colors.inkSoft)
         }
-        if (copy.locked) AppIcon(LineIcons.Lock, size = 18.dp, tint = AppTheme.colors.inkSoft, label = stringResource(DesignR.string.common_backup_has_password))
+        if (copy.locked) AppIcon(LineIcons.Lock, size = 18.dp, tint = AppTheme.colors.inkSoft)
         RoundButton(LineIcons.Trash, stringResource(R.string.settings_delete_named, "$name, ${times.nearTime(copy.madeAt, now)}"), onDelete, filled = false)
     }
 }

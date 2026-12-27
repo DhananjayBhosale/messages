@@ -4,8 +4,10 @@ import androidx.paging.Pager
 import androidx.paging.PagingData
 import androidx.paging.map
 import com.dhananjaytech.messages.data.MessageIds
+import com.dhananjaytech.messages.data.CorrectionJson
 import com.dhananjaytech.messages.data.correctionOf
 import com.dhananjaytech.messages.data.correctionText
+import com.dhananjaytech.messages.data.decodeOrNull
 import com.dhananjaytech.messages.data.db.AccountRow
 import com.dhananjaytech.messages.data.db.CorrectionRow
 import com.dhananjaytech.messages.data.db.MessageRow
@@ -17,6 +19,7 @@ import com.dhananjaytech.messages.data.index.AccountFacts
 import com.dhananjaytech.messages.data.index.Indexer
 import com.dhananjaytech.messages.data.index.MoneyBook
 import com.dhananjaytech.messages.data.index.Senders
+import com.dhananjaytech.messages.data.index.ShopName
 import com.dhananjaytech.messages.data.index.sortInput
 import com.dhananjaytech.messages.data.insightOf
 import com.dhananjaytech.messages.intel.Detail
@@ -114,16 +117,12 @@ class RealMoney(
             val row = messages.rowNow(messageId) ?: return@change null
             val before = correctionOf(dao.correction(row.fingerprint)?.json)
             val merged = correction.over(before)
-            val seller = (insightOf(row.insight)?.detail as? Detail.Transaction)?.counterparty
-            val savedId = "fix:${row.chat}:${seller.orEmpty().lowercase()}"
-            val oldSaved = dao.saved().firstOrNull { it.id == savedId }
-            // An amount or a date belongs to one message only, and a name without a payee would name every such payment.
-            val habit = correction.over(correctionOf(oldSaved?.json)).copy(amount = null, at = null).let { if (seller == null) it.copy(counterparty = null) else it }
-            val saved = if (remember && habit != Correction()) SavedCorrectionRow(savedId, row.chat, seller, correctionText(habit), clock.now()) else null
+            val shown = book.entryOf(row, insightOf(row.insight))?.counterparty
             dao.put(CorrectionRow(row.fingerprint, correctionText(merged), clock.now()))
-            if (saved != null) dao.put(saved)
-            apply(row, seller, all = saved != null)
-            Done(row.fingerprint, seller, before, merged, oldSaved, saved)
+            // Nothing is learned from the chat of a person.
+            val learned = if (remember && !Senders.isPrivate(row.chat)) learn(row, correction, merged, shown) else emptyList()
+            apply(listOf(row) + reach(learned))
+            Done(row.fingerprint, before, merged, learned)
         } ?: return@withContext
         undo.offer(UndoKind.OTHER, 1) {
             indexer.change {
@@ -131,15 +130,59 @@ class RealMoney(
                 val now = dao.correction(row.fingerprint)
                 val back = correctionOf(now?.json)?.without(done.written, done.before) ?: return@change
                 if (back == Correction()) dao.removeCorrection(row.fingerprint) else dao.put(CorrectionRow(row.fingerprint, correctionText(back), now?.at ?: clock.now()))
-                val forget = done.saved != null && dao.saved().firstOrNull { it.id == done.saved.id } == done.saved
-                if (forget) { if (done.oldSaved == null) dao.removeSaved(done.saved!!.id) else dao.put(done.oldSaved) }
-                apply(row, done.seller, all = forget)
+                val saved = dao.saved().associateBy { it.id }
+                // What somebody taught the app after it stays.
+                val mine = done.learned.filter { saved[it.id] == it.now }
+                mine.forEach { it.write(it.before) }
+                apply(listOf(row) + reach(mine))
             }
         }
     }
 
     /** What a correction did, for its undo. */
-    private class Done(val fingerprint: Long, val seller: String?, val before: Correction?, val written: Correction, val oldSaved: SavedCorrectionRow?, val saved: SavedCorrectionRow?)
+    private class Done(val fingerprint: Long, val before: Correction?, val written: Correction, val learned: List<Learned>)
+
+    /** One saved correction before and after. Null = it was not there, or it is not there any more. */
+    private class Learned(val before: SavedCorrectionRow?, val now: SavedCorrectionRow?) {
+        val row get() = now ?: before!!
+        val id get() = row.id
+    }
+
+    private suspend fun Learned.write(value: SavedCorrectionRow?) = if (value == null) dao.removeSaved(id) else dao.put(value)
+
+    /**
+     * Keeps [correction] for other payments. The category belongs to the shop, at every bank. The rest belongs to this sender
+     * and payee, and so does the category of a payment that names nobody. [shown] = the name that the user saw when they said "always".
+     */
+    private suspend fun learn(row: MessageRow, correction: Correction, merged: Correction, shown: String?): List<Learned> {
+        val saved = dao.saved().associateBy { it.id }
+        val read = insightOf(row.insight)?.detail as? Detail.Transaction
+        val seller = read?.counterparty
+        val senderId = "fix:${row.chat}:${seller.orEmpty().lowercase()}"
+        val old = saved[senderId]
+        val was = correctionOf(old?.json)
+        val name = shown ?: seller ?: merged.counterparty
+        val shop = ShopName.of(name)?.takeIf { correction.spendCategory != null }
+        // An amount or a date belongs to one message only, and a name without a payee would name every such payment.
+        val habit = correction.over(was).copy(amount = null, at = null).let { if (seller == null) it.copy(counterparty = null) else it }.let { if (shop == null) it else it.copy(spendCategory = null) }
+        return buildList {
+            if (habit != (was ?: Correction())) add(Learned(old, if (habit == Correction()) null else SavedCorrectionRow(senderId, row.chat, seller, correctionText(habit), clock.now())))
+            if (shop != null) {
+                val id = ShopName.id(shop, merged.incoming ?: habit.incoming ?: read?.incoming ?: false)
+                add(Learned(saved[id], SavedCorrectionRow(id, row.chat, name, correctionText(Correction(spendCategory = correction.spendCategory)), clock.now())))
+            }
+        }.onEach { it.write(it.now) }
+    }
+
+    /** The payments that these saved corrections are for. */
+    private suspend fun reach(learned: List<Learned>): List<MessageRow> = learned.flatMap { reach(it.row) }
+
+    private suspend fun reach(saved: SavedCorrectionRow): List<MessageRow> {
+        fun MessageRow.seller() = (insightOf(insight)?.detail as? Detail.Transaction)?.counterparty
+        if (!ShopName.isShop(saved.id)) return texts.paymentsOf(saved.senderKey).filter { it.seller().equals(saved.counterparty, ignoreCase = true) }
+        val shop = ShopName.ofId(saved.id)
+        return dao.names().filter { ShopName.of(it) == shop }.chunked(500).flatMap { texts.paymentsTo(it) } + texts.paymentsCorrected().filter { ShopName.of(it.seller()) == shop }
+    }
 
     /** Takes back what [written] says, field by field. What somebody chose after it stays. */
     private fun Correction.without(written: Correction, before: Correction?): Correction {
@@ -147,12 +190,12 @@ class RealMoney(
         fun <T> back(now: T, wrote: T, was: T) = if (now == wrote) was else now
         return Correction(
             back(amount, written.amount, old.amount), back(incoming, written.incoming, old.incoming), back(at, written.at, old.at), back(accountId, written.accountId, old.accountId),
-            back(counterparty, written.counterparty, old.counterparty), back(spendCategory, written.spendCategory, old.spendCategory), back(notMoney, written.notMoney, old.notMoney),
+            back(counterparty, written.counterparty, old.counterparty), back(spendCategory, written.spendCategory, old.spendCategory), back(notMoney, written.notMoney, old.notMoney), back(ignored, written.ignored, old.ignored),
         )
     }
 
     /** This correction on top of an earlier one. */
-    private fun Correction.over(before: Correction?) = if (before == null || notMoney) this else Correction(
+    private fun Correction.over(before: Correction?) = if (before == null) this else if (notMoney) copy(ignored = ignored || before.ignored) else Correction(
         amount ?: before.amount, incoming ?: before.incoming, at ?: before.at, accountId ?: before.accountId, counterparty ?: before.counterparty, spendCategory ?: before.spendCategory,
     )
 
@@ -167,15 +210,20 @@ class RealMoney(
             val row = messages.rowNow(messageId) ?: return@change
             val next = (correctionOf(dao.correction(row.fingerprint)?.json) ?: Correction()).copy(spendCategory = key)
             if (next == Correction()) dao.removeCorrection(row.fingerprint) else dao.put(CorrectionRow(row.fingerprint, correctionText(next), clock.now()))
-            apply(row, null, all = false)
+            apply(listOf(row))
         }
     }
 
-    /** Works out the money of this message again, and with [all] of every message the saved correction fits. */
-    private suspend fun apply(row: MessageRow, seller: String?, all: Boolean) {
+    /** Works out the money of these messages again. The book also forgets when there are none. */
+    private suspend fun apply(rows: List<MessageRow>) {
         book.forget()
-        val rows = if (all) texts.paymentsOf(row.chat).filter { it.row == row.row || (insightOf(it.insight)?.detail as? Detail.Transaction)?.counterparty.equals(seller, ignoreCase = true) } else listOf(row)
-        val fresh = rows.map { one -> one.copy(spend = book.entryOf(one, insightOf(one.insight))?.spend) }
+        if (rows.isNotEmpty()) refresh(rows)
+    }
+
+    /** The money, the reminders and the place of these messages after a change of their corrections. */
+    internal suspend fun refresh(rows: List<MessageRow>) {
+        val fixes = book.fixes()
+        val fresh = rows.distinctBy { it.row }.map { one -> one.copy(spend = book.spendOf(one, insightOf(one.insight), fixes)) }
         // Many payments of one bank: their bills are matched and their chats are counted once, at the end.
         for ((spend, same) in fresh.groupBy({ it.spend }, { it.row })) same.chunked(500).forEach { texts.setSpend(it, spend) }
         indexer.facts(fresh)
@@ -194,21 +242,29 @@ class RealMoney(
 
     override suspend fun forget(correctionId: String) = withContext(Dispatchers.Default) {
         val saved = dao.saved().firstOrNull { it.id == correctionId } ?: return@withContext
-        // The book forgets it also when no payment of this sender is left.
-        suspend fun again() { book.forget(); texts.newestPaymentOf(saved.senderKey)?.let { apply(it, saved.counterparty, all = true) } }
-        indexer.change { dao.removeSaved(correctionId); again() }
-        undo.offer(UndoKind.OTHER, 1) { indexer.change { dao.put(saved); again() } }
+        indexer.change { dao.removeSaved(correctionId); apply(reach(saved)) }
+        undo.offer(UndoKind.OTHER, 1) { indexer.change { dao.put(saved); apply(reach(saved)) } }
     }
 
-    /** From a backup: a correction that this phone already has wins. */
-    suspend fun keep(row: MessageRow, correction: Correction) = indexer.change {
-        if (dao.correction(row.fingerprint) == null) { dao.put(CorrectionRow(row.fingerprint, correctionText(correction), clock.now())); apply(row, null, all = false) }
+    /** Apply a backup batch together, before one restored Ignore can spread to its follow-ups. Local choices win. */
+    suspend fun keep(fixes: Map<Long, Correction>) = indexer.change {
+        val fresh = ArrayList<Long>()
+        for ((message, saved) in fixes) {
+            // An earlier batch may already have hidden this message. Keep that Ignore and restore its own fields.
+            val old = dao.correction(message)
+            if (old != null && decodeOrNull(CorrectionJson.serializer(), old.json)?.inheritedDuringRestore != true) continue
+            val fix = if (old == null) saved else saved.copy(notMoney = true, ignored = true)
+            dao.put(CorrectionRow(message, correctionText(fix), clock.now()))
+            fresh += message
+        }
+        if (fresh.isNotEmpty()) apply(fresh.chunked(500).flatMap { texts.byFingerprints(it) })
     }
 
     suspend fun keep(saved: SavedCorrection) = indexer.change {
         if (dao.saved().any { it.id == saved.id }) return@change
-        dao.put(SavedCorrectionRow(saved.id, saved.senderKey, saved.counterparty, correctionText(saved.correction), saved.madeAt))
-        texts.newestPaymentOf(saved.senderKey)?.let { apply(it, saved.counterparty, all = true) } ?: book.forget()
+        val row = SavedCorrectionRow(saved.id, saved.senderKey, saved.counterparty, correctionText(saved.correction), saved.madeAt)
+        dao.put(row)
+        apply(reach(row))
     }
 
     /** The first row is the account's own one; what the user said stands there, and only there. */
@@ -245,5 +301,6 @@ class RealMoney(
         messageId = MessageIds.of(source, providerId, outbox), conversationId = ConversationId(conversation), accountId = money.account?.let(::AccountId), amount = Money(money.amount, money.currency),
         incoming = money.incoming, counterparty = money.counterparty, at = money.at, spendCategory = money.spend, status = enumOr(money.status.removePrefix(MoneyBook.UNSURE), Detail.Transaction.Status.DONE), corrected = money.corrected,
         directionSure = !money.status.startsWith(MoneyBook.UNSURE), sameAs = sameProviderId?.let { MessageIds.of(sameSource!!, it, sameOutbox) },
+        teaches = !Senders.isPrivate(Senders.chatOf(conversation)),
     )
 }

@@ -61,7 +61,7 @@ internal data class Locks(val app: Boolean = false, val money: Boolean = false, 
 
     fun sections(list: List<SectionUi>): List<SectionUi> = if (!money && chats.isEmpty()) list else list.mapNotNull { section ->
         when (section) {
-            is TicketUi -> if (section.chat in chats) null else if (money) section.copy(purpose = section.quiet) else section
+            is TicketUi -> if (section.chat in chats) null else if (money) section.copy(purpose = AnnotatedString(section.quiet)) else section
             is TripTicketUi -> section.takeIf { chats.isEmpty() || (it.chat != null && it.chat !in chats) }
             is CardsUi -> if (money && section.kind == HomeSectionKind.BALANCES) null else section.cards.mapNotNull(::card).let { cards -> if (cards.isEmpty()) null else section.copy(cards = cards) }
             is PinnedUi -> section.copy(rows = section.rows.map(::row))

@@ -3,6 +3,7 @@ package com.dhananjaytech.messages.chat.talk
 import android.content.Context
 import android.net.Uri
 import android.text.format.Formatter
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -29,6 +31,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -48,7 +51,7 @@ import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.Avatar
 import com.dhananjaytech.messages.design.component.tap
 import com.dhananjaytech.messages.design.icon.LineIcons
-import com.dhananjaytech.messages.design.motion.shimmer
+import com.dhananjaytech.messages.design.phone.mayOpenFile
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.MessagePart
 import com.dhananjaytech.messages.model.MmsWaiting
@@ -65,6 +68,7 @@ internal fun Context.openPart(part: MessagePart): Boolean = openFile(part.uri, i
 
 /** The line "FN:Dev Patil" of a contact card. Null when it cannot be read. */
 private fun Context.nameOnCard(uri: String): String? = runCatching {
+    if (!mayOpenFile(uri)) return null
     contentResolver.openInputStream(Uri.parse(uri))?.bufferedReader()?.useLines { lines ->
         lines.take(40).firstOrNull { it.startsWith("FN", ignoreCase = true) && ':' in it && "QUOTED-PRINTABLE" !in it }?.substringAfter(':')?.trim()?.ifEmpty { null }
     }
@@ -104,17 +108,23 @@ private fun MediaTile(part: MessagePart, onOpen: () -> Unit, modifier: Modifier,
     val colors = AppTheme.colors
     var attempt by remember { mutableIntStateOf(0) }
     val picture = rememberPicture(part.uri, 270.dp, video = part.isVideo, attempt = attempt)
+    val motion = AppTheme.motion
+    // A picture that is there at once does not fade.
+    val waited = remember(part.uri) { picture is Picture.Loading }
     val missing = picture is Picture.Missing
     val broken = missing || picture is Picture.Broken
     val label = stringResource(if (missing) R.string.chat_picture_missing else if (broken) R.string.chat_picture_broken else if (part.isVideo) DesignR.string.common_video else DesignR.string.common_photo)
     Box(
         modifier.clip(shape).drawBehind { drawRect(colors.trackStrong) }
-            .then(if (picture is Picture.Loading) Modifier.shimmer() else Modifier)
             .tap(label = stringResource(if (broken && part.isImage) DesignR.string.common_try_again else R.string.chat_open)) { if (broken && part.isImage) attempt++ else onOpen() }
             .semantics { contentDescription = label },
         Alignment.Center,
     ) {
-        if (picture is Picture.Ready) Image(picture.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (picture is Picture.Ready) {
+            val shown = remember { Animatable(if (waited && !motion.off) 0f else 1f) }
+            LaunchedEffect(shown) { shown.animateTo(1f, motion.fade(140)) }
+            Image(picture.image, null, Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }, contentScale = ContentScale.Crop)
+        }
         if (part.isVideo) {
             Box(Modifier.size(48.dp).drawBehind { drawCircle(Color.Black.copy(alpha = 0.55f)) }, Alignment.Center) { AppIcon(LineIcons.Play, size = 24.dp, tint = Color.White) }
         } else if (broken) {
@@ -142,7 +152,7 @@ internal fun WaitingPicture(waiting: MmsWaiting, ink: Color, now: Long, onDownlo
     }
     val label = stringResource(if (waiting.failed) DesignR.string.common_try_again else R.string.chat_download)
     Row(
-        Modifier.widthIn(max = 270.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).drawBehind { drawRect(ink.copy(alpha = 0.10f)) }.shimmer(waiting.downloading)
+        Modifier.widthIn(max = 270.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).drawBehind { drawRect(ink.copy(alpha = 0.10f)) }
             .then(if (ready) Modifier.tap(label = label, onClick = onDownload) else Modifier).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
             .heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,

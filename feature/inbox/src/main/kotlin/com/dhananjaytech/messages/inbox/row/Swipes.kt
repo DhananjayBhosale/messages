@@ -12,6 +12,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.SwipeAction
+import com.dhananjaytech.messages.design.component.SwipeDemo
+import com.dhananjaytech.messages.design.component.SwipeDeparture
 import com.dhananjaytech.messages.design.component.SwipeRow
 import com.dhananjaytech.messages.design.component.TileTint
 import com.dhananjaytech.messages.design.icon.LineIcons
@@ -29,8 +31,6 @@ internal data class SwipeSetup(val right: Swipe, val left: Swipe, /** The part o
 
 @Stable
 internal interface SwipeTarget {
-    /** The row left the list to the [side] of the finger: 1 right, -1 left. */
-    fun left(row: RowUi, side: Int) = Unit
     fun act(row: RowUi, action: ConversationAction)
     fun star(row: RowUi)
     fun call(row: RowUi)
@@ -71,16 +71,17 @@ private val noSwipes = RowSwipes(null, null, emptyList())
 @Composable
 internal fun rememberSwipes(row: RowUi, setup: SwipeSetup, target: SwipeTarget, words: Words): RowSwipes = remember(row, setup, target, words) {
     if (setup.none) return@remember noSwipes
-    fun make(action: Swipe, side: Int) = look(action, row, target, setup.archived)?.let { SwipeAction(words.get(it.label), it.icon, it.color, it.removes) { if (it.removes) target.left(row, side); it.run() } }
-    val right = make(setup.right, 1)
-    val left = make(setup.left, -1)
+    fun make(action: Swipe) = look(action, row, target, setup.archived)?.let { SwipeAction(words.get(it.label), it.icon, it.color, it.removes) { it.run() } }
+    val right = make(setup.right)
+    val left = make(setup.left)
     RowSwipes(right, left, listOfNotNull(right, left).distinctBy { it.label }.map { a -> CustomAccessibilityAction(a.label) { a.onTrigger(); true } })
 }
 
 /** The row follows the finger. Without any action the sideways drag belongs to the tabs. */
 @Composable
-internal fun Swipeable(swipes: RowSwipes, setup: SwipeSetup, enabled: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun Swipeable(swipes: RowSwipes, setup: SwipeSetup, enabled: Boolean, modifier: Modifier = Modifier,
+    departure: SwipeDeparture? = null, onDeparture: (SwipeDeparture) -> Unit = {}, demo: SwipeDemo? = null, content: @Composable () -> Unit) {
     if (setup.none) return androidx.compose.foundation.layout.Box(modifier) { content() }
     // TalkBack stands on the row inside, which has the same actions. Here they would never be reached.
-    SwipeRow(swipes.right, swipes.left, modifier.semantics { customActions = emptyList() }, enabled, share = setup.share, content = content)
+    SwipeRow(swipes.right, swipes.left, modifier.semantics { customActions = emptyList() }, enabled, share = setup.share, departure = departure, onDeparture = onDeparture, demo = demo, content = content)
 }

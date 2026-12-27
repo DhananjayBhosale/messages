@@ -131,14 +131,14 @@ internal class FakeBackup(private val graph: FakeAppGraph) : BackupRepository {
 
     override suspend fun prepareRestore(uri: String?, secret: String?): RestorePreview {
         val messages = graph.db.value.messages
-        open.value = ImportResult(added = 0, alreadyThere = 0, failed = 0)
         return RestorePreview(
             createdAt = FakeData.dec(24, 23, 0), device = "Pixel 9", messages = messages.size + 12, new = 12,
             firstDate = messages.minOfOrNull { it.at }, lastDate = messages.maxOfOrNull { it.at }, pictures = 3, locked = password != null,
         )
     }
 
-    override suspend fun startRestore(withSettings: Boolean) {
+    override suspend fun startRestore(withSettings: Boolean?) {
+        open.value = ImportResult(added = 0, alreadyThere = 0, failed = 0)
         run(true, BackupTarget.LOCAL_FILE)
         open.value = null
         last.value = ImportResult(added = 12, alreadyThere = graph.db.value.messages.size, failed = 0)
@@ -153,18 +153,18 @@ internal class FakeBackup(private val graph: FakeAppGraph) : BackupRepository {
         password.length < 8 -> PasswordResult.TooShort
         else -> PasswordResult.Saved("7K2M-9QX4-B6TN-W3HC-5RDV-8FJP-2YGZ-4ASE").also { this.password = password; toSettings { it.copy(encrypt = true) } }
     }
-    override suspend fun removePassword() { password = null; toSettings { it.copy(encrypt = false) } }
+    override suspend fun removePassword() { password = null; toSettings { it.copy(encrypt = false, toDrive = false) } }
 
     override suspend fun exportCsv(uri: String) = Unit
     override suspend fun exportSettings(uri: String) = Unit
     override suspend fun importSettings(uri: String) = true
     override suspend fun checkFolder() = Unit
     override val isDriveSetUp: Boolean = true
-    override fun signInToDrive(email: String?) { flow.update { it.copy(driveAccount = email ?: "asha@example.com") }; toSettings { it.copy(toDrive = true) } }
+    override fun signInToDrive(email: String?) { flow.update { it.copy(driveAccount = email ?: "asha@example.com") } }
 
     private val copies = MutableStateFlow(
         listOf(
-            DriveCopy("copy-1", "Pixel 9", FakeData.dec(24, 23, 0), 4_600_000, locked = false, thisPhone = true),
+            DriveCopy("copy-1", "Pixel 9", FakeData.dec(24, 23, 0), 4_600_000, locked = true, thisPhone = true),
             DriveCopy("copy-2", "Pixel 6a", FakeData.dec(2, 9, 30), 3_100_000, locked = true, thisPhone = false),
         ),
     )

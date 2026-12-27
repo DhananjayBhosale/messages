@@ -145,6 +145,7 @@
     <string name="look_rule_words">வார்த்தைகள்</string>
     <string name="look_rule_sender_hint">பெயர் அல்லது அனுப்பியவர் ID</string>
     <string name="look_rule_words_hint">மெசேஜில் உள்ள வார்த்தைகள்</string>
+    <string name="look_whole_words">முழு வார்த்தைகள் மட்டும்</string>
     <string name="look_add_rule">விதி சேர்</string>
     <string name="look_rule_on">இந்த விதியைப் பயன்படுத்து</string>
     <string name="look_remove_rule">விதியை அகற்று</string>

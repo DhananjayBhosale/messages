@@ -66,6 +66,9 @@ internal fun StartFlow(
         saver = Saver<StartState, ArrayList<String>>(save = { ArrayList(it.save()) }, restore = { StartState(graph, env, scope, { doneNow() }, it) }),
     ) { StartState(graph, env, scope, { doneNow() }, saved) }
 
+    // A rotation can restore the final step while the host is still saving the setting.
+    LaunchedEffect(state) { if (state.leaving) state.complete() }
+
     // Each little show plays once, not again after a rotation.
     var introPlayed by rememberSaveable { mutableStateOf(firstPage != 0) }
     var seamPlayed by rememberSaveable { mutableStateOf(false) }
@@ -104,10 +107,9 @@ internal fun StartFlow(
             .pointerInput(state, intro, seam) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (state.leaving) state.complete()
-                    scope.launch {
-                        if (!intro.over) intro.skip()
-                        seam.finish(motionNow)
+                    if (state.step == null) when (pager.settledPage) {
+                        0 -> if (!intro.over) scope.launch { intro.skip() }
+                        1 -> seam.hold()
                     }
                 }
             },
@@ -137,7 +139,6 @@ internal fun StartFlow(
                 }
             }
         }
-        if (state.leaving) GrowToInbox(graph, mini, state::complete)
         StartSheets(graph, sheet, settings.language.app, state, onClose = { sheet = null })
         ToastHost(toast, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 132.dp))
     }

@@ -125,6 +125,20 @@ class SameRowsTest : DataTest() {
         assertEquals(CategoryId.PERSONAL, inbox().single().category)
     }
 
+    @Test fun aBlockedPersonIsBlockedInTheirGroupsAtOnce() = test {
+        val group = phone.thread(people[0], people[1])
+        phone.sms(people[1], "are you there?", NOW - 3 * MIN, thread = group)
+        phone.sms(people[0], "see you", NOW - 2 * MIN, thread = group)
+        phone.sms(people[0], "see you", NOW - MIN)
+        data.syncer.sync()
+        val before = places()
+        data.conversations.apply(setOf(inbox().first { !it.id.value.startsWith("g:") }.id), ConversationAction.BLOCK)
+        check(listOf("block"))
+        data.undo.undo(data.undo.pending.value!!.id)
+        check(listOf("undo"))
+        assertEquals(before, places())
+    }
+
     // ---- A new engine
 
     private fun many(count: Int) = repeat(count) { i ->

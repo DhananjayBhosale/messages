@@ -78,6 +78,9 @@ internal fun Context.openFirst(intents: List<Intent>): Boolean = intents.any { i
 
 private fun Context.appPage() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
 
+/** This app's page in Android's settings, with its permissions. */
+internal fun Context.openPermissions() = openFirst(listOf(appPage()))
+
 /** The phone's own page where the user can free space. */
 internal fun Context.openStorage() = openFirst(listOf(Intent(StorageManager.ACTION_MANAGE_STORAGE), Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)))
 

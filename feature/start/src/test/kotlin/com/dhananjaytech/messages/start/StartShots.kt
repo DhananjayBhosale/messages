@@ -3,6 +3,7 @@ package com.dhananjaytech.messages.start
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import com.dhananjaytech.messages.design.component.Page
+import com.dhananjaytech.messages.model.SimLook
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.AppPermission
 import com.dhananjaytech.messages.model.IndexPhase
@@ -63,6 +64,7 @@ class StartShots : ScreenshotTest() {
     @Test fun lookBlack() = page("start_3_look_black", 2, ThemeMode.BLACK)
     @Test fun lookLargeText() = page("start_3_look_large", 2, fontScale = 2f)
     @Test fun lookOneSim() = page("start_3_look_one_sim", 2, graph = StagedGraph(firstStartGraph(), sims = 1))
+    @Test fun lookSameNames() = page("start_3_look_same_names", 2, graph = graph { it.copy(sims = it.sims.copy(looks = mapOf(1 to SimLook("Airtel"), 2 to SimLook("Airtel")))) })
     @Test fun lookNoSim() = page("start_3_look_no_sim", 2, graph = StagedGraph(firstStartGraph(), sims = 0))
     @Test fun lookLargerText() = page("start_3_look_130", 2, fontScale = 1.3f)
     // "Aa" at its largest and its smallest step.
@@ -101,7 +103,7 @@ class StartShots : ScreenshotTest() {
     @Test fun stepImportLargeText() = page("start_step_import_large", 2, fontScale = 2f, graph = reading(), saved = onStep(Step.IMPORT))
 
     // "Restore a backup": where the backups are, then what the chosen file holds.
-    private fun restore(name: String, file: String?, mode: ThemeMode = ThemeMode.LIGHT, fontScale: Float = 1f) {
+    private fun restore(name: String, file: String?, mode: ThemeMode = ThemeMode.LIGHT, fontScale: Float = 1f, drive: Boolean = false) {
         val graph = graph(mode, AllSet)
         shot(name, night = mode != ThemeMode.LIGHT, fontScale = fontScale) {
             Themed(graph) {
@@ -110,6 +112,7 @@ class StartShots : ScreenshotTest() {
                     StartState(graph, PlainEnvironment(), scope, { }, onStep(Step.IMPORT)).also {
                         it.secondary()
                         if (file != null) it.backupPicked(file)
+                        if (drive) it.pickFromDrive()
                     }
                 }
                 Page { RestoreSheet(graph, state) { } }
@@ -122,6 +125,10 @@ class StartShots : ScreenshotTest() {
     @Test fun restoreFile() = restore("start_restore_sheet", "content://backups/phone.backup")
     @Test fun restoreFileDark() = restore("start_restore_sheet_dark", "content://backups/phone.backup", ThemeMode.DARK)
     @Test fun restoreFileLargerText() = restore("start_restore_sheet_130", "content://backups/phone.backup", fontScale = 1.3f)
+
+    @Test fun restoreDrive() = restore("start_restore_drive", null, drive = true)
+    @Test fun restoreDriveDark() = restore("start_restore_drive_dark", null, ThemeMode.DARK, drive = true)
+    @Test fun restoreDriveLargeText() = restore("start_restore_drive_large", null, fontScale = 2f, drive = true)
 
     // Other phones
     @Test

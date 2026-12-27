@@ -324,6 +324,7 @@ Netmeds | health | NETMED, NTMEDS | netmeds.com |
 MedPlus | health | MEDPLS, MDPLUS | medplusmart.com |
 Dr Lal PathLabs | health | LALPTH, LPLLAB, DRLALP | lalpathlabs.com | lal pathlabs
 Metropolis | health | METROP, METLAB | metropolisindia.com |
+Wellness Forever | health | WELFOR | wellnessforever.com |
 Thyrocare | health | THYROC, THYCRE | thyrocare.com |
 Healthians | health | HLTHNS, HLTIAN | healthians.com |
 SRL Diagnostics | health | SRLDIA, AGILUS | agilusdiagnostics.com | agilus

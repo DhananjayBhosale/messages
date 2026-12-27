@@ -27,6 +27,7 @@ class Channels(private val context: Context) {
             is ChannelKey.OfCategory -> CATEGORY + key.id.value + mode(key.mode) + shake
             is ChannelKey.OfChat -> CHAT + key.id.value.hash() + mode(key.mode) + (key.sound?.let { ":" + it.hash() } ?: "") + shake
             ChannelKey.New -> "new$shake"
+            ChannelKey.Sticky -> STICKY
             ChannelKey.Scam -> "scam"
             ChannelKey.Reminders -> "reminders"
             ChannelKey.Failed -> "failed"
@@ -39,7 +40,15 @@ class Channels(private val context: Context) {
      */
     fun ensure(key: ChannelKey, name: String?, vibrate: Boolean, words: Context = context, shortcut: () -> String? = { null }): String {
         val id = id(key, vibrate)
-        if (manager.getNotificationChannel(id) != null) return id
+        // Android keeps the user's changes on the old id. An app setting must never bypass a block or a mute.
+        val current = manager.getNotificationChannel(id)
+        if (current?.importance == NotificationManager.IMPORTANCE_NONE) return id
+        val other = id(key, !vibrate)
+        if (other != id) {
+            val prior = manager.getNotificationChannel(other)
+            if (prior?.importance == NotificationManager.IMPORTANCE_NONE || prior?.restricted() == true && current?.restricted() != true) return other
+        }
+        if (current != null) return id
         val quiet = when (key) {
             is ChannelKey.OfCategory -> key.mode != NotifyMode.SOUND
             is ChannelKey.OfChat -> key.mode != NotifyMode.SOUND
@@ -47,7 +56,7 @@ class Channels(private val context: Context) {
             else -> false
         }
         val channel = NotificationChannel(id, name ?: label(key, words), if (quiet) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_HIGH)
-        channel.enableVibration(vibrate && !quiet)
+        channel.enableVibration(vibrate && !quiet && key != ChannelKey.Sticky)
         channel.setShowBadge(!(key is ChannelKey.OfCategory && (key.id == CategoryId.OFFERS || key.id == CategoryId.SPAM)) && key != ChannelKey.Scam)
         if (key is ChannelKey.OfChat) {
             group(CHATS, words.getString(R.string.tel_channel_group_chats))
@@ -57,7 +66,14 @@ class Channels(private val context: Context) {
         } else {
             group(MESSAGES, words.getString(R.string.tel_channel_group_messages))
             channel.group = MESSAGES
-            if (!quiet) channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), SOUND)
+            if (key == ChannelKey.Sticky) channel.setSound(null, null)
+            else if (!quiet) channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), SOUND)
+            // Their payments came through this channel before, and the user may have changed it in Android's settings.
+            if (key is ChannelKey.OfCategory && (key.id == CategoryId.HEALTH || key.id == CategoryId.FOOD)) manager.getNotificationChannel(id(key.copy(id = CategoryId.MONEY), vibrate))?.let {
+                channel.importance = it.importance
+                channel.setSound(it.sound, it.audioAttributes)
+                channel.enableVibration(it.shouldVibrate())
+            }
         }
         manager.createNotificationChannel(channel)
         return id
@@ -66,16 +82,18 @@ class Channels(private val context: Context) {
     /**
      * After a change of the settings, the categories or the language: makes what is missing, names everything in the
      * language of [words] and removes what is no longer used. Android takes the notifications of a removed channel off the
-     * screen. So a channel that still has one stays until a later call; nothing new goes to it.
+     * screen. So a channel that still has one stays until a later call; nothing new goes to it. [coming] = the channels of those
+     * that Android is still taking over.
      */
-    fun sync(settings: AppSettings, categories: List<Category>, words: Context, nameOf: (Category, Context) -> String?) {
+    fun sync(settings: AppSettings, categories: List<Category>, words: Context, coming: Set<String> = emptySet(), nameOf: (Category, Context) -> String?) {
         val vibrate = settings.notifications.vibrate
         val wanted = HashSet<String>()
         group(MESSAGES, words.getString(R.string.tel_channel_group_messages))
         if (manager.notificationChannelGroups.any { it.id == CHATS }) group(CHATS, words.getString(R.string.tel_channel_group_chats))
         for (key in listOf(ChannelKey.New, ChannelKey.Scam, ChannelKey.Reminders, ChannelKey.Failed)) wanted += ensure(key, null, vibrate, words).also { rename(it, label(key, words)) }
+        if (settings.otp.sticky) wanted += ensure(ChannelKey.Sticky, null, vibrate, words).also { rename(it, label(ChannelKey.Sticky, words)) }
         for (category in categories.filter { it.id != CategoryId.ALL }) {
-            val mode = settings.notifications.categories[category.id] ?: NotifyMode.SOUND
+            val mode = settings.notifications.modeOf(category.id)
             if (mode == NotifyMode.NONE) continue
             val name = category.name ?: builtIn(category.id)?.let(words::getString) ?: runCatching { nameOf(category, words) }.getOrNull() ?: category.iconKey
             wanted += ensure(ChannelKey.OfCategory(category.id, mode), name, vibrate, words).also { rename(it, name) }
@@ -86,12 +104,21 @@ class Channels(private val context: Context) {
             wanted += id(ChannelKey.OfChat(chat, NotifyMode.SILENT, own.sound), vibrate)
         }
         // No answer: nobody knows what is on the screen, so everything stays.
-        val inUse = runCatching { manager.activeNotifications.map { it.notification.channelId }.toSet() }.getOrNull() ?: return
+        val inUse = runCatching { manager.activeNotifications.map { it.notification.channelId }.toSet() + coming }.getOrNull() ?: return
         for (channel in manager.notificationChannels) {
-            val ours = channel.id.startsWith(CATEGORY) || channel.id.startsWith(CHAT) || channel.id.startsWith("new")
-            if (ours && channel.id !in wanted && channel.id !in inUse) manager.deleteNotificationChannel(channel.id)
+            val ours = channel.id.startsWith(CATEGORY) || channel.id.startsWith(CHAT) || channel.id.startsWith("new") || channel.id == STICKY
+            if (ours && channel.id !in wanted && channel.id !in inUse && !channel.restricted()) manager.deleteNotificationChannel(channel.id)
         }
     }
+
+    private fun NotificationChannel.restricted() = importance == NotificationManager.IMPORTANCE_NONE ||
+        (":sound" in id || id.startsWith("new")) && (importance < NotificationManager.IMPORTANCE_HIGH || sound == null) ||
+        Build.VERSION.SDK_INT >= 30 && hasUserSetSound() || Build.VERSION.SDK_INT >= 29 && hasUserSetImportance()
+
+    /** Only for an unclassified message. Its final channel may be one the user silenced. */
+    fun hasQuietOverride() = manager.notificationChannels.any {
+        (it.id.startsWith(CATEGORY) || it.id.startsWith(CHAT)) && it.restricted()
+    } || Build.VERSION.SDK_INT >= 28 && manager.notificationChannelGroups.any { (it.id == MESSAGES || it.id == CHATS) && it.isBlocked }
 
     /** True when the user switched this channel, or the whole group it is in, off in Android's settings. */
     fun isOff(id: String): Boolean {
@@ -113,6 +140,7 @@ class Channels(private val context: Context) {
         is ChannelKey.OfCategory -> words.getString(builtIn(key.id) ?: R.string.tel_category_other)
         is ChannelKey.OfChat -> words.getString(R.string.tel_channel_group_chats)
         ChannelKey.New -> words.getString(R.string.tel_channel_new)
+        ChannelKey.Sticky -> words.getString(R.string.tel_channel_sticky)
         ChannelKey.Scam -> words.getString(R.string.tel_channel_scam)
         ChannelKey.Reminders -> words.getString(R.string.tel_channel_reminders)
         ChannelKey.Failed -> words.getString(R.string.tel_channel_failed)
@@ -139,6 +167,7 @@ class Channels(private val context: Context) {
         const val CHAT = "chat:"
         const val MESSAGES = "messages"
         const val CHATS = "chats"
+        const val STICKY = "sticky"
         val SOUND: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     }
 }

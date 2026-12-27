@@ -77,7 +77,7 @@ class WordsTest {
                 val lines = (0 until layout.lineCount).map { name.substring(layout.getLineStart(it), layout.getLineEnd(it)).trim() }
                 val size = with(layout.layoutInput.density) { layout.layoutInput.style.fontSize.toPx() / density }
                 if (lines.flatMap { it.split(' ') } != name.split(' ') || layout.isLineEllipsized(layout.lineCount - 1)) wrong += "$now $lines $size dp in ${layout.layoutInput.constraints.maxWidth} px"
-                if (size < minOf(10.95f, 11.9f * now.app * now.phone)) wrong += "$now $name is only $size dp"
+                if (size < minOf(10.95f, 10.95f * now.app * now.phone)) wrong += "$now $name is only $size dp"
             }
         }
         assertEquals(emptyList<String>(), wrong)

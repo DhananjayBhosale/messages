@@ -64,6 +64,8 @@ enum class BackupError {
     NEWER_FILE,
     /** A restore writes messages, and only the default SMS app may do that. */
     NOT_DEFAULT_APP,
+    /** It is the default SMS app, but the SMS permission is off. */
+    SMS_ACCESS_OFF,
     /** Android stopped the backup; the next run goes on. */
     STOPPED,
     OTHER,
@@ -86,7 +88,10 @@ data class RestorePreview(
     val picturesLeftOut: Boolean = false,
     /** Messages on this phone that lack a picture and get it from this file. */
     val picturesToAdd: Int = 0,
-)
+) {
+    /** False = a restore would change nothing here. */
+    fun brings(withSettings: Boolean) = new > 0 || picturesToAdd > 0 || withSettings
+}
 
 /** One backup in the hidden Drive folder, of any phone. */
 data class DriveCopy(
@@ -150,7 +155,7 @@ data class BackupCheck(val target: BackupTarget, val checkedAt: Long, val madeAt
 /** [filled] = messages that were there and got their picture from the file. [total] = all messages of the file; 0 = not known. */
 data class ImportResult(val added: Int, val alreadyThere: Int, val failed: Int, val filled: Int = 0, val total: Int = 0)
 
-enum class UndoKind { ARCHIVE, DELETE, SPAM, BLOCK, MOVE, MARK_READ, PIN, MUTE, SEND, REMINDER_DELETE, REMINDER_DONE, CATEGORY_DELETE, RULE_DELETE, CLEAN_UP, OTHER }
+enum class UndoKind { ARCHIVE, DELETE, SPAM, BLOCK, MOVE, MARK_READ, PIN, MUTE, SEND, REMINDER_DELETE, REMINDER_DONE, IGNORE, CATEGORY_DELETE, RULE_DELETE, CLEAN_UP, OTHER }
 
 /** The action that can be undone now. One at a time: a new action replaces the old one. */
 data class PendingUndo(

@@ -3,12 +3,14 @@ package com.dhananjaytech.messages.telephony.receive
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.ModelReading
 import com.dhananjaytech.messages.telephony.Arrival
 import com.dhananjaytech.messages.telephony.Store
 import com.dhananjaytech.messages.telephony.StoredRef
 import com.dhananjaytech.messages.telephony.store.SmsStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Shows received messages. Every call replaces what the same message showed before. */
 interface ArrivalNotifier {
+    /** Neither Android nor the journal could keep the message. */
+    fun lost() = Unit
+
     /** Not sorted (yet): sender and text only. False = the user wants nothing from this sender, or no notifications, so nothing is shown. */
     suspend fun plain(entry: Entry): Boolean
     /**
@@ -38,9 +43,11 @@ interface ArrivalNotifier {
     suspend fun find(entry: Entry): Boolean? = null
     /** A picture message that is downloaded only when the user asks. */
     suspend fun waiting(entry: Entry)
+    /** Only the downloaded content proved this was a repeat. Remove its waiting notice. */
+    suspend fun repeated(entry: Entry) = Unit
     /**
      * The AI model answered after [sorted] had shown [before]. Changes what is on the screen only when the category, the
-     * layout or the scam warning is another one, and without a sound. [again] = what the index says about another message.
+     * layout, the scam warning or "Hide codes" on the lock screen is another one, and without a sound. [again] = what the index says about another message.
      */
     suspend fun corrected(entry: Entry, before: Arrival, after: Arrival, again: suspend (StoredRef) -> Arrival?) = Unit
 }
@@ -63,21 +70,26 @@ class Recovery(
 
     /** [failuresBefore] = what the alarm says about earlier processes. */
     fun settle(failuresBefore: Int = 0): Unit = synchronized(LOCK) {
-        failures = maxOf(failures, failuresBefore)
-        val open = runCatching { journal.open() }.getOrNull() ?: return refused()
-        val pauses = open.mapNotNull { entry ->
-            when {
-                entry.kind == IncomingKind.SMS -> FIRST shl entry.attempts.coerceIn(0, 8)
-                entry.step == Step.ON_DEMAND -> null
-                else -> 60_000L * entry.attempts.coerceIn(1, 10)
-            }
+        val before = deliveries.get()
+        try { schedule(failuresBefore) } finally {
+            // An append racing this scan must keep its wake, even if we just disarmed it.
+            if (before != deliveries.get()) alarm.arm(FIRST)
         }
-        // On a full disk the attempts cannot be counted, so their pause would never grow.
-        if (pauses.isNotEmpty() && !journal.isWritable(open.first().id)) return refused()
-        if (isWaiting()) return refused(atMost = pauses.minOrNull())
-        failures = 0
-        if (pauses.isEmpty()) alarm.disarm() else alarm.arm(pauses.min())
     }
+
+    private fun schedule(failuresBefore: Int) {
+        failures = maxOf(failures, failuresBefore)
+        val open = runCatching { journal.recovery() }.getOrNull() ?: return refused()
+        val pause = open.minOfOrNull { it.second }
+        // On a full disk the attempts cannot be counted, so their pause would never grow.
+        if (pause != null && !journal.isWritable(open.first().first)) return refused()
+        if (isWaiting()) return refused(atMost = pause)
+        failures = 0
+        if (pause == null) alarm.disarm() else alarm.arm(pause)
+    }
+
+    /** [note] for a message that the disk refused before. */
+    fun keep(add: () -> Journal.Added): Journal.Added? = note(alarm, add)
 
     private fun refused(atMost: Long? = null) = alarm.arm(minOf(REFUSED[failures.coerceAtMost(REFUSED.lastIndex)], atMost ?: Long.MAX_VALUE), ++failures)
 
@@ -87,12 +99,15 @@ class Recovery(
         private val REFUSED = longArrayOf(FIRST, 60_000, 600_000, 3_600_000)
         /** One for the process, because the receivers work before the rest of the app exists. */
         private val LOCK = Any()
+        private val deliveries = java.util.concurrent.atomic.AtomicLong()
 
         /**
-         * A new message and its alarm, in one: [settle] cannot look between them and switch the alarm off. From here on
-         * a kill is noticed. Null = our disk refused.
+         * Append immediately, even during a recovery scan. An alarm refusal cannot undo the write.
          */
-        fun note(alarm: RecoveryAlarm, add: () -> Journal.Added): Journal.Added? = synchronized(LOCK) { runCatching(add).getOrNull()?.also { alarm.arm(FIRST) } }
+        fun note(alarm: RecoveryAlarm, add: () -> Journal.Added): Journal.Added? = runCatching(add).getOrNull()?.also {
+            deliveries.incrementAndGet()
+            runCatching { alarm.arm(FIRST) }
+        }
     }
 }
 
@@ -127,6 +142,9 @@ private class Question(val answer: Deferred<ModelReading?>) {
     /** In milliseconds. */
     val age: Long get() = (System.nanoTime() - begin) / 1_000_000
 
+    /** False = it has nothing to say. */
+    suspend fun mayStillSay(): Boolean = !answer.isCompleted || answer.await() != null
+
     /** Null = the model has nothing to say, or not yet. */
     suspend fun ready(): ModelReading? = if (answer.isCompleted) answer.await() else null
     suspend fun inTime(): ModelReading? = ready() ?: withTimeoutOrNull(Inbound.MODEL_WAIT - age) { answer.await() }
@@ -155,16 +173,26 @@ class Inbound(
     /** How long sorting may take before the message is shown without it. */
     private val plainAfter: () -> Long = { PLAIN_AFTER },
 ) {
-    private val running = ConcurrentHashMap<Long, Job>()
+    /** [out] ends when the sorted notification is out, or with the job. */
+    private class Work(val job: Job, val out: CompletableJob)
+
+    private val running = ConcurrentHashMap<Long, Work>()
     /** Unfinished messages that this process has shown, for the case that our disk does not take the note. */
     private val onScreen = ConcurrentHashMap.newKeySet<Long>()
     /** Not the threads of all other work: a model that hangs may only stop itself. */
     private val readers = Dispatchers.IO.limitedParallelism(4)
 
-    /** Returns when the message is finished or the receiver's time is nearly over. The work itself goes on. */
+    /**
+     * Returns when the message is finished or the receiver's time is nearly over. The work itself goes on. Until this returns,
+     * Android holds back the next SMS, and this one from the apps that fill in codes. So a slow index gets only a moment
+     * after the sorted notification; if the app is killed then, the alarm comes back to it.
+     */
     suspend fun receive(added: Journal.Added, trace: Trace = Trace()) {
-        val job = start(added.entry, trace)
-        withTimeoutOrNull(RECEIVER_TIME) { job.join() }
+        val work = start(added.entry, trace)
+        withTimeoutOrNull(RECEIVER_TIME) {
+            work.out.join()
+            withTimeoutOrNull(INDEX_TIME) { work.job.join() }
+        }
         recovery.settle()
     }
 
@@ -173,6 +201,7 @@ class Inbound(
      * nobody would know that it was the model that ended the app.
      */
     suspend fun receiveWithoutJournal(sms: IncomingSms, now: Long, trace: Trace = Trace()) {
+        val began = SystemClock.elapsedRealtime()
         val entry = Entry(NO_ID, IncomingKind.SMS, Step.RECEIVED, sms, ReceivedTime.alone(now, sms.sentAt), null, null, false, false, 0, 0, now)
         // Nothing else holds the message yet: no other work before the store has it.
         val stored = attempt { store.insertIncoming(sms, entry.receivedAt) }
@@ -180,23 +209,33 @@ class Inbound(
         val ready = stored?.let(entry::storedAs) ?: entry
         var early = false
         val arrival = stored?.let { id ->
-            withTimeoutOrNull(plainAfter()) { attempt { preview(ready) }?.also { early = true }?.invoke(StoredRef(Store.SMS, id)) ?: attempt { index(StoredRef(Store.SMS, id)) } }
+            val ref = StoredRef(Store.SMS, id)
+            withTimeoutOrNull(plainAfter()) { attempt { preview(ready) }?.invoke(ref)?.takeUnless { it.needsBillCheck() }?.also { early = true } ?: attempt { index(ref) } }
         }
         val shown = arrival?.let { attempt { notifier.sorted(ready, it, improves = false) } } ?: attempt { notifier.plain(ready) }
         trace.shown(shown)
         var found = arrival.takeIf { !early }
         if (stored != null && early) found = attempt { index(StoredRef(Store.SMS, stored)) }
         // Android's store refused too. Nothing else holds the message, so the rest of the receiver's time goes into more tries.
-        if (stored == null) for (round in 1..LAST_TRIES) {
-            delay(LAST_PAUSE)
-            val row = attempt { store.findIncoming(sms, entry.receivedAt) ?: store.insertIncoming(sms, entry.receivedAt) } ?: continue
+        var saved = stored != null
+        if (!saved) for (round in 1..LAST_TRIES) {
+            // Time spent waiting for the first alert also counts against the receiver's deadline.
+            delay(minOf(LAST_PAUSE, began + round * LAST_PAUSE - SystemClock.elapsedRealtime()))
+            val row = attempt { store.findIncoming(sms, entry.receivedAt) ?: store.insertIncoming(sms, entry.receivedAt) }
+            if (row == null) {
+                // Our disk may take it again before Android's store does. With the journal the tries do not end with this process.
+                val added = recovery.keep { journal.add(sms, at = entry.receivedAt, shown = shown == true) } ?: continue
+                return receive(added, trace)
+            }
+            saved = true
             trace.step("stored")
             found = attempt { index(StoredRef(Store.SMS, row)) }
             // From here on it goes when the message is read.
             found?.let { attempt { notifier.sorted(entry.storedAs(row), it, improves = shown == true) } }
             break
         }
-        if (arrival == null && found == null) attempt { notifier.overdue(ready) }
+        if (!saved) notifier.lost()
+        else if (arrival == null && found == null) attempt { notifier.overdue(ready) }
         trace.step(if (found != null) "indexed" else "index failed")
         trace.end()
     }
@@ -204,20 +243,20 @@ class Inbound(
     /** At the start of the app, after a crash, or from the recovery alarm: finishes everything that is open. */
     suspend fun resume(failuresBefore: Int = 0) {
         val open = attempt { journal.open() }.orEmpty()
-        val jobs = open.map { entry -> if (entry.kind == IncomingKind.SMS) start(entry) else scope.launch { attempt { mms(entry) } } }
+        val jobs = open.map { entry -> if (entry.kind == IncomingKind.SMS) start(entry).job else scope.launch { attempt { mms(entry) } } }
         withTimeoutOrNull(RECEIVER_TIME) { jobs.forEach { it.join() } }
         attempt { journal.purge() }
         recovery.settle(failuresBefore)
     }
 
-    private fun start(entry: Entry, trace: Trace? = null): Job = synchronized(running) {
-        running[entry.id]?.takeIf { it.isActive } ?: scope.launch { run(entry, trace ?: Trace()) }.also { job ->
-            running[entry.id] = job
-            job.invokeOnCompletion { running.remove(entry.id, job) }
+    private fun start(entry: Entry, trace: Trace? = null): Work = synchronized(running) {
+        running[entry.id]?.takeIf { it.job.isActive } ?: Job().let { out -> Work(scope.launch { run(entry, trace ?: Trace(), out) }, out) }.also { work ->
+            running[entry.id] = work
+            work.job.invokeOnCompletion { running.remove(entry.id, work); work.out.complete() }
         }
     }
 
-    private suspend fun run(given: Entry, trace: Trace): Unit = coroutineScope {
+    private suspend fun run(given: Entry, trace: Trace, out: CompletableJob): Unit = coroutineScope {
         val id = given.id
         // Also when the start of the app finds the message before its receiver comes to it.
         val fresh = journal.isUntouched(id)
@@ -282,6 +321,10 @@ class Inbound(
                 if (answer != null) soon = attempt { model!!.preview(entry, answer) }?.invoke(StoredRef(Store.SMS, storeId!!)) ?: soon
                 reading = answer
             }
+            if (soon.needsBillCheck()) soon = null
+        }
+        if (soon != null) {
+            if (reading == null && question?.mayStillSay() == true) soon = soon.unanswered()
             impatient.cancelAndJoin()
             val isOn = attempt { notifier.sorted(entry, soon, improves = shown) }
             trace.shown(isOn)
@@ -290,12 +333,17 @@ class Inbound(
                 sorted = true
                 onScreen += id
                 attempt { journal.sorted(id) }
+                out.complete()
             }
         }
         val sort = storeId != null && entry.attempts < SORT_ATTEMPTS
+        val before = soon.takeIf { sorted && question != null && reading == null }
         // The notification is out, so the index may wait for the rest of the model's time: it then writes once.
         if (reading == null) reading = if (soon != null) question?.inTime() else question?.ready()
-        val arrival = if (sort) withTimeoutOrNull(SORT_LIMIT) { index(StoredRef(Store.SMS, storeId), reading) } else null
+        val arrival = (if (sort) withTimeoutOrNull(SORT_LIMIT) { index(StoredRef(Store.SMS, storeId), reading) } else null)?.let { if (reading == null && question?.mayStillSay() == true) it.unanswered() else it }
+
+        // The answer came while the notification of the rules went out.
+        if (before != null && reading != null && arrival != null) correct(question!!, entry, before, arrival)
 
         impatient.cancelAndJoin()
         seen = seen || isSeen()
@@ -316,15 +364,27 @@ class Inbound(
 
     private fun ask(model: Model, entry: Entry, trace: Trace) = Question(scope.async(readers) { runCatching { model.read(entry.sms) }.getOrNull().also { trace.step("model") } })
 
+    /** Only the index can tell if this bill belongs to an ignored reminder. */
+    private fun Arrival.needsBillCheck() = (message.insight?.detail as? Detail.Bill)?.paid == false
+
     /** A reading that cannot be used never keeps a message out of the index. */
     private suspend fun index(ref: StoredRef, reading: ModelReading?): Arrival? =
         (if (reading != null && model != null) attempt { model.index(ref, reading) } else null) ?: attempt { index(ref) }
 
     private suspend fun late(question: Question, entry: Entry, before: Arrival?, trace: Trace) {
-        val reading = question.answer.await() ?: return
+        val reading = question.answer.await()
+        if (reading == null) {
+            // It has nothing to say, so it is no code either.
+            if (before?.mayBeCode == true) correct(question, entry, before, before.copy(mayBeCode = false))
+            return
+        }
         val after = withTimeoutOrNull(SORT_LIMIT) { attempt { model!!.index(StoredRef(Store.SMS, entry.storeId!!), reading) } }
-        if (before != null && after != null && !before.isSureCode && question.age < MODEL_LATE) attempt { notifier.corrected(entry, before, after) { ref -> attempt { index(ref) } } }
+        if (before != null && after != null) correct(question, entry, before, after)
         trace.late()
+    }
+
+    private suspend fun correct(question: Question, entry: Entry, before: Arrival, after: Arrival) {
+        if (!before.isSureCode && question.age < MODEL_LATE) attempt { notifier.corrected(entry, before, after) { ref -> attempt { index(ref) } } }
     }
 
     private fun save(entry: Entry, fresh: Boolean): Long {
@@ -353,6 +413,7 @@ class Inbound(
         const val PLAIN_AFTER_START = 3_000L
         /** Android gives a receiver 10 seconds. */
         const val RECEIVER_TIME = 7_000L
+        private const val INDEX_TIME = 1_000L
         const val SORT_LIMIT = 60_000L
         /** So long a notification may be quiet because nobody knows the sender. Within [RECEIVER_TIME], also after a cold start. */
         const val OVERDUE = 3_000L

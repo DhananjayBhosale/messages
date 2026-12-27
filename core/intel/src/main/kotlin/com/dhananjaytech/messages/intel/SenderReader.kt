@@ -19,10 +19,9 @@ internal class SenderReader(private val data: IntelData) {
         val upper = Folded.of(trimmed).text.uppercase()
         val match = indian.find(upper)
         val short = if (match == null) noPrefix.find(upper) else null
-        var header = (match?.groupValues?.get(2) ?: short?.groupValues?.get(1) ?: upper).replace(" ", "")
-        // Some phones drop the dash: VMHDFCBK.
-        if (match == null && short == null && header.length == 8 && data.brandOf(header) == null && data.brandOf(header.drop(2)) != null) header = header.drop(2)
-        val ending = match?.groupValues?.get(3) ?: short?.groupValues?.get(2)
+        val bare = if (match == null && short == null) noDashes(trimmed, upper, region) else null
+        val header = (match?.groupValues?.get(2) ?: short?.groupValues?.get(1) ?: bare?.first ?: upper).replace(" ", "")
+        val ending = match?.groupValues?.get(3) ?: short?.groupValues?.get(2) ?: bare?.second
         val suffix = when (ending) {
             "P" -> SenderSuffix.PROMOTIONAL
             "S" -> SenderSuffix.SERVICE
@@ -33,6 +32,23 @@ internal class SenderReader(private val data: IntelData) {
         val brand = data.brandOf(header)
         val key = brand?.key ?: ("hdr:" + header.ifEmpty { "UNKNOWN" })
         return Sender(SenderInfo(raw, key, brand?.name, suffix, isPhoneNumber = false, sector = brand?.sector, name = brand?.name ?: tidy(trimmed, header)), brand, header, isShortCode = false)
+    }
+
+    /**
+     * Phones and copies of messages can lose the dashes: VMHDFCBK, JXHDFCBKS. The header and the ending of such a sender, or null when it is a name of its own.
+     * Without this one company is many chats, and as a stranger with a link it looks like spam.
+     */
+    private fun noDashes(raw: String, upper: String, region: String): Pair<String, String?>? {
+        if (upper.length !in 6..14 || upper.any { it !in 'A'..'Z' && it !in '0'..'9' } || data.brandOf(upper) != null) return null
+        val rest = upper.drop(2)
+        val ending = rest.takeLast(1).takeIf { it in "PSTG" }
+        if (data.brandOf(rest) != null) return rest to null
+        val inside = ending?.let { rest.dropLast(1) }
+        if (upper.take(2) !in OPERATORS || raw.any { it.isLowerCase() } || data.isName(upper)) return null
+        if (inside != null && data.brandOf(inside) != null) return inside to ending
+        // A header that nobody knows has six places.
+        if (region != "IN") return null
+        return if (inside?.length == 6) inside to ending else if (rest.length == 6) rest to null else null
     }
 
     /** "SCHOOL" is "School". Short names and names without a vowel are initials: "NHS", "EDF". A name in small letters ("easyJet") stays as it is. */
@@ -73,4 +89,9 @@ internal class SenderReader(private val data: IntelData) {
 
     /** "919876500001": some phones drop the plus. Ten digits or fewer are too short to tell a country from an area. */
     private fun hasCountry(digits: String) = digits.length > 10 && data.phonePlans.values.any { digits.startsWith(it.code) && digits.length - it.code.length in it.digits }
+
+    companion object {
+        /** The operator and circle letters that stand before a header in India. */
+        val OPERATORS = "AD AG AM AT AX BG BH BP BR BT BV BW BX BZ CP DM HP ID IM IX JA JD JE JG JK JM JX JZ LM MD QP TA TD TM TX TY VA VD VE VG VK VM VN VZ".split(' ').toSet()
+    }
 }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import kotlin.math.abs
 
 /** One full set of colours. Built from a [DesignSpec] by [colorsFor]. */
 @Immutable
@@ -34,6 +35,10 @@ data class ColorSet(
     val lineSoft: Color,
     val moneyOut: Color,
     val moneyIn: Color,
+    /** [moneyOut] on a white label, such as the amount on the code ticket. The same in light and dark. */
+    val moneyOutOnWhite: Color,
+    /** Whom a code pays, beside [moneyOut]. */
+    val payee: Color,
     val warn: Color,
     val warnSoft: Color,
     val error: Color,
@@ -80,6 +85,8 @@ class AppColors internal constructor(initial: ColorSet, initialDark: Boolean, in
     val lineSoft get() = set.lineSoft
     val moneyOut get() = set.moneyOut
     val moneyIn get() = set.moneyIn
+    val moneyOutOnWhite get() = set.moneyOutOnWhite
+    val payee get() = set.payee
     val warn get() = set.warn
     val warnSoft get() = set.warnSoft
     val error get() = set.error
@@ -180,8 +187,10 @@ internal fun colorsFor(spec: DesignSpec, mode: ThemeMode, pair: AccentPair): Col
     }
     when (spec.moneyColours) {
         MoneyColours.RedGreen -> Unit
-        MoneyColours.OrangeBlue -> out = if (dark) out.copy(moneyOut = Color(0xFFFFB067), moneyIn = Color(0xFF8DBBFF)) else out.copy(moneyOut = Color(0xFFA84A00), moneyIn = Color(0xFF1B5CC4))
-        MoneyColours.None -> out = out.copy(moneyOut = out.ink, moneyIn = out.ink)
+        MoneyColours.OrangeBlue -> out = Color(0xFFA84A00).let { orange ->
+            if (dark) out.copy(moneyOut = Color(0xFFFFB067), moneyIn = Color(0xFF8DBBFF), moneyOutOnWhite = orange) else out.copy(moneyOut = orange, moneyIn = Color(0xFF1B5CC4), moneyOutOnWhite = orange)
+        }
+        MoneyColours.None -> out = out.copy(moneyOut = out.ink, moneyIn = out.ink, moneyOutOnWhite = NearBlack)
     }
     if (spec.background != null) out = out.copy(background = calmed(spec.background, out.ink, out.inkSoft, dark))
     val card = out.card
@@ -196,12 +205,14 @@ internal fun colorsFor(spec: DesignSpec, mode: ThemeMode, pair: AccentPair): Col
     val bottom = if (violet) Color(0xFFEC5FB8) else tone
     val showGlow = spec.glow && !black
     val inkA = readableOn(a)
+    val accentInk = if (dark) a.mixInto(Color.White, 0.58f) else inkFor(a, a.mixInto(card, 0.12f))
     return out.copy(
         accent = a,
         accentTone = tone,
         onAccent = if (dark && spec.darkAccent == null) Color(0xFF0B0A1A) else inkA,
         accentSoft = a.mixInto(card, if (dark) 0.20f else 0.12f),
-        onAccentSoft = if (dark) a.mixInto(Color.White, 0.58f) else inkFor(a, a.mixInto(card, 0.12f)),
+        onAccentSoft = accentInk,
+        payee = if (apart(accentInk, out.moneyOut)) accentInk else if (dark) Color(0xFFBDB3FF) else Color(0xFF4A35D9),
         ticketStart = if (dark) l.mixInto(Color.Black, 0.86f) else l,
         ticketEnd = l.mixInto(Color(0xFF12082E), if (dark) 0.50f else 0.62f),
         glowTop = if (showGlow) top.copy(alpha = glowA.coerceIn(0f, 0.9f)) else top.copy(alpha = 0f),
@@ -209,6 +220,13 @@ internal fun colorsFor(spec: DesignSpec, mode: ThemeMode, pair: AccentPair): Col
         glowBottom = if (showGlow) bottom.copy(alpha = glowB.coerceIn(0f, 0.9f)) else bottom.copy(alpha = 0f),
         toastAction = if (dark) l.mixInto(Color.Black, 0.74f) else pair.dark.mixInto(Color.White, 0.8f),
     )
+}
+
+/** True when two inks look like two colours: with a red accent the merchant would have the colour of the amount. */
+private fun apart(a: Color, b: Color): Boolean {
+    if (minOf(a.saturation(), b.saturation()) < 0.25f) return maxOf(a.saturation(), b.saturation()) >= 0.25f
+    val turn = abs(a.hue() - b.hue())
+    return minOf(turn, 360f - turn) >= 45f
 }
 
 /** [color], dark enough for white text. */
@@ -273,7 +291,7 @@ private val lightBase = ColorSet(
     cardEdge = Color(0xFFEDEDF1), cardRim = Color(0x00FFFFFF),
     ink = Color(0xFF14162B), inkSoft = Color(0xFF5A5F71),
     track = Color(0xFFF2F2F5), trackStrong = Color(0xFFE6E6EC), line = Color(0xFFE4E4EA), lineSoft = Color(0xFFEDEDF1),
-    moneyOut = Color(0xFFC0271B), moneyIn = Color(0xFF147538),
+    moneyOut = Color(0xFFC0271B), moneyIn = Color(0xFF147538), moneyOutOnWhite = Color(0xFFC0271B), payee = Color.Unspecified,
     warn = Color(0xFF8A4F06), warnSoft = Color(0xFFFDF0DC), error = Color(0xFFC53434),
     ticketStart = Color.Unspecified, ticketEnd = Color.Unspecified,
     glowTop = Color.Transparent, glowSide = Color.Transparent, glowBottom = Color.Transparent,
@@ -305,7 +323,7 @@ internal fun lerp(a: ColorSet, b: ColorSet, t: Float): ColorSet {
     return ColorSet(
         c { it.accent }, c { it.accentTone }, c { it.onAccent }, c { it.accentSoft }, c { it.onAccentSoft }, c { it.background }, c { it.surface },
         c { it.card }, c { it.cardFill }, c { it.cardEdge }, c { it.cardRim }, c { it.ink }, c { it.inkSoft }, c { it.track },
-        c { it.trackStrong }, c { it.line }, c { it.lineSoft }, c { it.moneyOut }, c { it.moneyIn }, c { it.warn }, c { it.warnSoft },
+        c { it.trackStrong }, c { it.line }, c { it.lineSoft }, c { it.moneyOut }, c { it.moneyIn }, c { it.moneyOutOnWhite }, c { it.payee }, c { it.warn }, c { it.warnSoft },
         c { it.error }, c { it.ticketStart }, c { it.ticketEnd }, c { it.glowTop }, c { it.glowSide }, c { it.glowBottom },
         c { it.shadow }, c { it.toast }, c { it.onToast }, c { it.toastAction },
     )

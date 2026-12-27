@@ -132,7 +132,7 @@ class LargeBackupTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val engine = BackupEngine(
             store = EndlessPhone(filled = true), content = phone.content, settings = phone.settings, documents = DiskDocuments(), sealer = TestSealer, jobs = none, scope = scope,
-            files = temp.newFolder("private"), scratch = temp.newFolder("scratch"), google = null, accessFor = null,
+            files = temp.newFolder("private"), scratch = temp.newFolder("scratch"), google = null,
             network = { Network.FREE }, freeBytes = { Long.MAX_VALUE }, device = "Test phone", appVersion = "1",
         )
         engine.setPassword("long password", "long password")

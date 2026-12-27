@@ -38,7 +38,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -50,6 +49,7 @@ import com.dhananjaytech.messages.chat.talk.Parts
 import com.dhananjaytech.messages.chat.talk.ScamText
 import com.dhananjaytech.messages.chat.talk.Underline
 import com.dhananjaytech.messages.chat.talk.openPart
+import com.dhananjaytech.messages.chat.talk.otp
 import com.dhananjaytech.messages.chat.talk.places
 import com.dhananjaytech.messages.chat.talk.visible
 import com.dhananjaytech.messages.chat.text.LinkKind
@@ -107,7 +107,7 @@ internal fun OriginalCard(ui: DetailUi, scam: Boolean, alone: Boolean = false) {
     }
     AppCard(Modifier.bringIntoViewRequester(view)) {
         if (alone) Spacer(Modifier.height(14.dp))
-        else AppText(stringResource(R.string.chat_original), Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp).semantics { heading() }, AppTheme.type.label)
+        else OriginalHead(ui, scam)
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp).drawBehind { drawRoundRect(colors.track, cornerRadius = CornerRadius(16.dp.toPx())) }
                 .then(if (ui.hides && body != message.body) Modifier.clip(RoundedCornerShape(16.dp)).tap(label = stringResource(R.string.chat_show_amount), onClick = ui.reveal) else Modifier)
@@ -124,13 +124,13 @@ internal fun OriginalCard(ui: DetailUi, scam: Boolean, alone: Boolean = false) {
                 Parts(parts, colors.ink, { if (!context.openPart(it)) ui.model.problem = R.string.chat_no_app })
             }
             if (scam) {
-                ScamText(message, colors.ink, marked = true) { ui.open(it, stranger = true) }
+                ScamText(message, body, colors.ink, marked = true) { ui.open(it, stranger = true) }
             } else if (body.isNotEmpty()) {
                 val marks = if (why) reasons.flatMap { reason -> listOfNotNull(reason.words?.let { body.indexOf(it) to it.length }?.takeIf { it.first >= 0 }) } else emptyList()
                 val known = ui.state.chat?.participants?.any { it.isSavedContact } == true
                 BubbleText(
                     body, colors.ink, 1f, style = if (alone) AppTheme.type.body else AppTheme.type.bubble, marks = marks.map { (at, length) -> at until at + length }, mark = tones.mark,
-                    underline = if (spot != null) Underline(spot.words, found) { tones.ink } else source?.let { (_, place) -> Underline(place, tie) { tones.ink } },
+                    underline = if (spot != null) Underline(spot.words, found) { tones.ink } else source?.let { (_, place) -> Underline(place, tie) { tones.ink } }, code = message.otp, ground = colors.track,
                 ) { link -> ui.open(link, stranger = !known && ui.state.chat?.kind != ConversationKind.COMPANY && link.kind == LinkKind.WEB) }
             }
         }

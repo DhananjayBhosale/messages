@@ -22,6 +22,8 @@ class TestIntel(var version: Int = 1) : SmsIntel {
     var names: (Detail.Transaction) -> Detail.Transaction = { it }
     /** Any facts for a message, by its text; null = as below. */
     var facts: (String) -> Pair<MessageKind, Detail?>? = { null }
+    /** What a message without a payment is about. The real engine writes "Health". */
+    var topics: (String) -> String? = { null }
     private val brands = mapOf("HDFCBK" to "HDFC Bank", "AIRTEL" to "Airtel", "IRCTCI" to "IRCTC", "DLVRY" to "Delivery", "MYNTRA" to "Myntra", "PAYTMB" to "Paytm")
     private val sectors = mapOf("HDFCBK" to "bank", "AIRTEL" to "telecom", "IRCTCI" to "rail", "DLVRY" to "courier", "MYNTRA" to "shop", "PAYTMB" to "wallet")
     private val amount = Regex("""Rs\.?\s?([\d,]+)(?:\.(\d\d))?""")
@@ -68,6 +70,6 @@ class TestIntel(var version: Int = 1) : SmsIntel {
             "sale" in b -> MessageKind.OFFER to null
             else -> MessageKind.PERSONAL to null
         }
-        return SmsInsight(kind, if ("maybe" in b) 0.5f else 0.95f, sender(input.sender), detail, emptyList(), emptyList(), if ("http" in b) listOf("x.example") else emptyList(), null, emptyList(), listOf(Why(WhyCode.UNSURE, kind.name)), version)
+        return SmsInsight(kind, if ("maybe" in b) 0.5f else 0.95f, sender(input.sender), detail, emptyList(), emptyList(), if ("http" in b) listOf("x.example") else emptyList(), null, emptyList(), listOf(Why(WhyCode.UNSURE, kind.name)), version, topic = topics(b))
     }
 }

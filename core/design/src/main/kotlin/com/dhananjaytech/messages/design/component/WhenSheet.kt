@@ -95,35 +95,41 @@ fun WhenSheet(
             AppCard { MarkedTimeSteps(time, { byHand = true; minute = it.hour * 60 + it.minute }, stepSpace, use24Hour) { line(day = false) } }
         }
         val future = at > start
+        // Once it is pressed its words stay: the page behind may already have sent the message.
+        var pressed by remember { mutableStateOf<String?>(null) }
+        val label = pressed ?: if (future) inSentence(words.nearClock(at, start), words.nearClock(at, start, inside = true), confirm) else stringResource(R.string.design_later_time)
         AppButton(
-            if (future) inSentence(words.nearClock(at, start), words.nearClock(at, start, inside = true), confirm) else stringResource(R.string.design_later_time),
+            label,
             {
                 // The sheet may have been open for a while.
                 start = now()
-                if (at > start) closer.close { onPick(at) }
+                if (at > start) {
+                    pressed = label
+                    closer.act { onPick(at) }
+                }
             },
             Modifier.padding(top = 14.dp).fillMaxWidth(), enabled = future,
         )
     }
 }
 
-/** Picks a day. [first] and [last] limit it; without them every day can be chosen. [onPick] runs when the sheet has closed. */
+/** Picks a day. [first] and [last] limit it; without them every day can be chosen. [onPick] runs at the tap. */
 @Composable
 fun DateSheet(title: String, date: LocalDate, today: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit, first: LocalDate? = null, last: LocalDate? = null) {
     var day by rememberSaveable { mutableLongStateOf(date.toEpochDay()) }
     AppSheet(onDismiss, title = title, scrolls = false) { closer ->
         ScrollPart { AppCard { MonthCalendar(LocalDate.ofEpochDay(day), { day = it.toEpochDay() }, calendarSpace, today, first, last) } }
-        AppButton(stringResource(R.string.common_done), { closer.close { onPick(LocalDate.ofEpochDay(day)) } }, Modifier.padding(top = 14.dp).fillMaxWidth())
+        AppButton(stringResource(R.string.common_done), { closer.act { onPick(LocalDate.ofEpochDay(day)) } }, Modifier.padding(top = 14.dp).fillMaxWidth())
     }
 }
 
-/** Picks a time of the day, to the minute. [onPick] runs when the sheet has closed. */
+/** Picks a time of the day, to the minute. [onPick] runs at the tap. */
 @Composable
 fun TimeSheet(title: String, time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit, use24Hour: Boolean? = null) {
     var minute by rememberSaveable { mutableIntStateOf(time.hour * 60 + time.minute) }
     AppSheet(onDismiss, title = title, scrolls = false) { closer ->
         ScrollPart { AppCard { TimeSteps(LocalTime.of(minute / 60, minute % 60), { minute = it.hour * 60 + it.minute }, stepSpace, use24Hour) } }
-        AppButton(stringResource(R.string.common_done), { closer.close { onPick(LocalTime.of(minute / 60, minute % 60)) } }, Modifier.padding(top = 14.dp).fillMaxWidth())
+        AppButton(stringResource(R.string.common_done), { closer.act { onPick(LocalTime.of(minute / 60, minute % 60)) } }, Modifier.padding(top = 14.dp).fillMaxWidth())
     }
 }
 

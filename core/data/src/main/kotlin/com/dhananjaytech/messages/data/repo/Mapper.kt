@@ -15,6 +15,7 @@ import com.dhananjaytech.messages.data.partsOf
 import com.dhananjaytech.messages.data.stringsOf
 import com.dhananjaytech.messages.data.waitingOf
 import com.dhananjaytech.messages.data.whyOf
+import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.SmsInsight
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.Conversation
@@ -45,8 +46,15 @@ class Mapper(private val contacts: ContactBook, private val indexer: Indexer, pr
             senderName = if (!row.outgoing && Senders.isGroup(row.chat)) contacts.participant(row.address).name else null,
             state = enumOr(row.state, DeliveryState.NONE), sendAt = row.sendAt, error = row.error?.let { enumOr(it, SendError.OTHER) },
             simId = row.sim.takeIf { it != SimKey.UNKNOWN }?.let(::SimId), read = row.read, starred = row.starred, parts = partsOf(row.parts), subject = row.subject,
-            insight = (insight ?: insight(row))?.copy(engineVersion = maxOf(row.engine, indexer.readBy)), binnedAt = row.binnedAt, waiting = waiting(row),
+            insight = (insight ?: insight(row))?.spentOn(row.spend)?.copy(engineVersion = maxOf(row.engine, indexer.readBy)), binnedAt = row.binnedAt, waiting = waiting(row),
         )
+    }
+
+    /** With the spending category as the user corrected it, so a row, Search and the message show the same as Money. */
+    private fun SmsInsight.spentOn(spend: String?): SmsInsight = if (spend == null) this else when (val d = detail) {
+        is Detail.Transaction -> if (d.spendCategory == spend) this else copy(detail = d.copy(spendCategory = spend))
+        is Detail.Bill -> if (d.spendCategory == spend) this else copy(detail = d.copy(spendCategory = spend))
+        else -> if (topic == spend) this else copy(topic = spend)
     }
 
     private fun insight(row: MessageRow): SmsInsight? = row.insight?.let { text -> decoded.get(text) ?: insightOf(text)?.also { decoded.put(text, it) } }
@@ -57,7 +65,7 @@ class Mapper(private val contacts: ContactBook, private val indexer: Indexer, pr
     /** Telephony knows how far a download is; Android's store only that there is something to fetch. */
     private fun waiting(row: MessageRow): MmsWaiting? = waitingOf(row.waiting)?.let {
         val now = downloads.now[row.providerId] ?: return MmsWaiting(it.size, it.expires, failed = row.refused)
-        now.copy(sizeBytes = now.sizeBytes ?: it.size, expiresAt = now.expiresAt ?: it.expires)
+        now.copy(sizeBytes = now.sizeBytes ?: it.size, expiresAt = if (now.local) null else now.expiresAt ?: it.expires)
     }
 
     /** [blocked] = null: asks the rules, and waits for a change of the index that is going on. */
@@ -90,7 +98,11 @@ class Mapper(private val contacts: ContactBook, private val indexer: Indexer, pr
     }
 
     /** The name of a chat, without its messages. */
-    suspend fun title(row: ConversationRow): String { contacts.all(); return title(row.chat, row.brand, stringsOf(row.participants).map(contacts::participant)) }
+    suspend fun title(row: ConversationRow): String = title(row.chat, row.brand, row.participants)
+    suspend fun title(chat: String, brand: String?, participants: String): String {
+        contacts.all()
+        return title(chat, brand, stringsOf(participants).map(contacts::participant))
+    }
 
     /** [company] = the brand or the clean sender ID; it never comes from the text of a message. */
     private fun title(chat: String, company: String?, people: List<Participant>) = if (Senders.isOneChat(chat)) people.joinToString(", ") { it.name ?: it.address } else company ?: people.firstOrNull()?.let { it.name ?: it.address }.orEmpty()

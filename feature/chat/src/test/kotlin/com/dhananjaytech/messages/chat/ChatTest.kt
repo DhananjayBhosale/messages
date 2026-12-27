@@ -9,7 +9,6 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performTouchInput
-import com.dhananjaytech.messages.chat.talk.Sent
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.ComposerRepository
 import com.dhananjaytech.messages.model.ConversationId
@@ -263,13 +262,6 @@ class ChatTest : Stage() {
         await("1,900")
         runBlocking { graph.money.correct(MessageId("m3"), Correction(notMoney = true), false) }
         awaitGone("1,900")
-    }
-
-    @Test fun theSameWordsTwiceLiftIntoTheNewBubble() {
-        val old = Message(MessageId("a"), Aai, "+91 90000 00001", "Ok", at(25, 9, 0), true)
-        assertFalse(Sent("Ok", old.id).isIn(old))
-        assertTrue(Sent("Ok", old.id).isIn(old.copy(id = MessageId("b"))))
-        assertFalse(Sent("Ok", old.id).isIn(old.copy(id = MessageId("c"), outgoing = false)))
     }
 
     @Test fun readingAChatOffersNoUndo() {

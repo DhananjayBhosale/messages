@@ -73,10 +73,10 @@ class LogicTest {
     }
 
     @Test fun reportHoldsTheVersionAndThePhoneAndNoMessage() {
-        val mail = report("help@example.com", "Report a problem", "1.0")
+        val mail = report("help@example.com", "Report a problem", "Example 1.0")
         assertEquals("mailto:", mail.dataString)
         val text = mail.getStringExtra(Intent.EXTRA_TEXT)!!.trim().lines()
-        assertEquals(listOf("Messages 1.0", "Android ${Build.VERSION.RELEASE}", "${Build.MANUFACTURER} ${Build.MODEL}"), text)
+        assertEquals(listOf("Example 1.0", "Android ${Build.VERSION.RELEASE}", "${Build.MANUFACTURER} ${Build.MODEL}"), text)
     }
 
     @Test fun placeOfAFolderIsKnown() {

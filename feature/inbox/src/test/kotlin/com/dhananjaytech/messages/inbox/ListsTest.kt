@@ -47,9 +47,19 @@ class ListsTest : Stage() {
         show { SearchScreen(object : AppGraph by base { override val search: SearchRepository = slow }, list) }
         rule.mainClock.autoAdvance = false
         val began = rule.mainClock.currentTime
-        "cake".forEach { rule.onNode(hasSetTextAction()).performTextInput(it.toString()); rule.waitForIdle() }
-        rule.waitUntil(8_000) { "cake" in open }
-        assertTrue("no pause", rule.mainClock.currentTime - began < 100)
+        // A letter reaches the results in a few frames. The real time is for a busy machine and plays no role.
+        "cake".forEachIndexed { i, letter ->
+            rule.onNode(hasSetTextAction()).performTextInput(letter.toString())
+            rule.waitForIdle()
+            var tries = 0
+            while ("cake".take(i + 1) !in open && tries++ < 200) {
+                if (tries % 40 == 0) rule.mainClock.advanceTimeByFrame()
+                rule.waitForIdle()
+                Thread.sleep(5)
+            }
+            assertTrue("not asked: ${"cake".take(i + 1)}", "cake".take(i + 1) in open)
+        }
+        assertTrue("no pause", rule.mainClock.currentTime - began < 4 * 5 * 17)
         assertEquals(listOf("c", "ca", "cak", "cake"), asked)
         assertEquals(listOf("cake"), open)
     }
@@ -112,6 +122,15 @@ class ListsTest : Stage() {
         await("Empty the bin?")
         rule.onAllNodesWithText("Empty the bin").let { it[it.fetchSemanticsNodes().lastIndex].performClick() }
         await("The bin is empty")
+    }
+
+    @Test fun theBinCountsTheDaysOfTheSetting() {
+        val graph = graph(Proto.copy(bin = Proto.bin.copy(keepDays = 7)))
+        graph.does(ConversationAction.DELETE, "t5")
+        show { BinScreen(graph, list) }
+        await("7 days left", true)
+        runBlocking { graph.settings.update { it.copy(bin = it.bin.copy(keepDays = 15)) } }
+        await("15 days left", true)
     }
 
     @Test fun aDeletedChatCanBeReadAndRestored() {

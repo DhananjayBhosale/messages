@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -56,12 +57,12 @@ import java.time.ZoneId
 /**
  * The whole app: the user's theme, then first start, the lock, or the navigation.
  * The lock is decided here, above every screen, so nothing private is in the tree while it is locked.
- * [outside] = what the activity knows about leaving: see [Outside] and [AwayLock].
+ * [outside] = what the activity knows about leaving: see [Outside] and [AwayLock]. [updates]: see [UpdatePrompt].
  */
 // `unlocked.value` is read on purpose, see `locked`.
 @SuppressLint("StateFlowValueCalledInComposition")
 @Composable
-fun MessagesApp(graph: AppGraph, link: DeepLink?, outside: Outside = remember { Outside() }, onLinkOpened: () -> Unit) {
+fun MessagesApp(graph: AppGraph, link: DeepLink?, outside: Outside = remember { Outside() }, updates: () -> Updates? = { null }, onLinkOpened: () -> Unit) {
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
     // Not "with lifecycle": that stops listening while the app is away, and the first frame back would still be the open app.
     val unlocked by graph.lock.unlocked.collectAsState()
@@ -77,6 +78,8 @@ fun MessagesApp(graph: AppGraph, link: DeepLink?, outside: Outside = remember { 
     val secret = settings.lock.locks(LockScope.WHOLE_APP) || lockedPlace
     val paused = lockWhenAway(graph, settings, outside)
     val covered = secret && paused
+    // No word about a newer version while the app is started for the first time.
+    val firstStart = remember { !settings.startDone }
     // Keeps the place (the pages, where each list stands) of a page that is covered for a moment.
     val pages = rememberSaveableStateHolder()
 
@@ -104,7 +107,7 @@ fun MessagesApp(graph: AppGraph, link: DeepLink?, outside: Outside = remember { 
                     // `pages` brings it back as it was. A lock throws the place away, as before: Home comes after the unlock.
                     LaunchedEffect(locked) { if (locked) pages.removeState(PAGES) }
                     if (!locked && !covered) pages.SaveableStateProvider(PAGES) {
-                        AppNavigation(graph, settings, link, onLinkOpened, onLockedPlace = { lockedPlace = it })
+                        AppNavigation(graph, settings, link, onLinkOpened, onLockedPlace = { lockedPlace = it }, updates = updates.takeUnless { firstStart })
                     }
                     AnimatedVisibility(locked || cover, enter = EnterTransition.None, exit = fadeOut(AppTheme.motion.fade())) {
                         UnlockScreen(graph, Modifier.fillMaxSize().background(AppTheme.colors.background))
@@ -125,7 +128,8 @@ private fun Window(settings: AppSettings, lockedPlace: Boolean) {
     val activity = LocalActivity.current as? ComponentActivity ?: return
     val colors = AppTheme.colors
     val dark = colors.isDark
-    val background = colors.background.toArgb()
+    // The colour the look ends in. The one on the screen fades there and would be written down on every frame.
+    val background = MaterialTheme.colorScheme.background.toArgb()
     LaunchedEffect(dark) {
         // Transparent bars with icons that can be read on the page behind them.
         val style = if (dark) SystemBarStyle.dark(AndroidColor.TRANSPARENT) else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)

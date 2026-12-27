@@ -2,13 +2,6 @@ package com.dhananjaytech.messages.inbox
 
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -22,8 +15,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -31,9 +22,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.component.Money as Sum
 import com.dhananjaytech.messages.design.component.OrdersColor
 import com.dhananjaytech.messages.design.component.SimStyle
@@ -42,7 +31,6 @@ import com.dhananjaytech.messages.design.component.ref
 import com.dhananjaytech.messages.design.icon.CategoryIcon
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.inbox.home.SectionMaker
-import com.dhananjaytech.messages.inbox.home.sortIn
 import com.dhananjaytech.messages.inbox.row.Fact
 import com.dhananjaytech.messages.inbox.row.Picture
 import com.dhananjaytech.messages.inbox.row.RowMaker
@@ -56,18 +44,19 @@ import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.model.Category
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.CategoryOrigin
+import com.dhananjaytech.messages.model.DeliveryState
 import com.dhananjaytech.messages.model.ConversationAction
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.Folder
 import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
+import com.dhananjaytech.messages.model.RuleCondition
 import com.dhananjaytech.messages.model.SimLook
 import com.dhananjaytech.messages.model.SimSettings
 import com.dhananjaytech.messages.model.settings.HomeSectionKind
 import com.dhananjaytech.messages.model.settings.SectionSize
 import com.dhananjaytech.messages.model.settings.SwipeAction
-import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
@@ -182,15 +171,29 @@ class HomeTest : Stage() {
 
     @Test fun movingToATabCanBecomeARule() {
         val graph = home()
+        row("Amazon").performTouchInput { longClick() }
+        await("1 selected")
+        text("Move").performClick()
+        await("Move Amazon")
+        await("Always for Amazon · Orders")
+        text("Always for Amazon · Orders").performClick()
+        text("School").performClick()
+        rule.waitUntil(10_000) { graph.chat("t6")!!.category.value == "school" }
+        assertEquals(listOf(RuleCondition.SenderIs("AMAZON"), RuleCondition.InTab(CategoryId.ORDERS)), runBlocking { graph.categories.rules.first() }.last().conditions)
+        graph.undoLast()
+        assertEquals(CategoryId.ORDERS, graph.chat("t6")!!.category)
+    }
+
+    /** There is no "only this time" for the one chat of a person, so nobody is asked. */
+    @Test fun aPersonIsMovedWithoutAQuestion() {
+        val graph = home()
         row("Rohan Kulkarni").performTouchInput { longClick() }
         await("1 selected")
         text("Move").performClick()
         await("Move Rohan Kulkarni")
-        text("Always for Rohan Kulkarni").performClick()
+        rule.onNode(hasText("Always for", substring = true)).assertDoesNotExist()
         text("School").performClick()
         rule.waitUntil(10_000) { graph.chat("t5")!!.category.value == "school" }
-        graph.undoLast()
-        assertEquals(CategoryId.PERSONAL, graph.chat("t5")!!.category)
     }
 
     @Test @Config(qualifiers = WIDE) fun aCardCanBeHiddenMovedAndEdited() {
@@ -267,18 +270,6 @@ class HomeTest : Stage() {
         assertEquals(listOf("t5"), graph.ids(category = CategoryId.SERVICES))
     }
 
-    @Test fun newMessagesCanPushARowDownWhileItSortsIn() {
-        rule.mainClock.autoAdvance = false
-        var place by mutableIntStateOf(7)
-        rule.setContent { AppTheme(Moving) { Box(Modifier.testTag("row").size(100.dp).sortIn(place, plays = true)) } }
-        rule.mainClock.advanceTimeBy(380)
-        place = 21
-        rule.mainClock.advanceTimeBy(48)
-        rule.onNodeWithTag("row").captureRoboImage("build/outputs/roborazzi/sort_in.png")
-        rule.mainClock.advanceTimeBy(2_000)
-        rule.onNodeWithTag("row").assertExists()
-    }
-
     @Test fun wordsOfTheEngineAndOfSpendingTabsAreTranslated() {
         val zone = ZoneId.of("Asia/Kolkata")
         val words = Words(ApplicationProvider.getApplicationContext(), zone, Locale.forLanguageTag("en-IN"), use24Hour = false)
@@ -339,6 +330,19 @@ class HomeTest : Stage() {
         assertTrue(rule.onAllNodes(hasText("9:18 AM", true) or hasContentDescription("9:18 AM", true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
     }
 
+    @Test fun aMessageShowsThePictureOfWhatItIsAbout() {
+        fun icon(topic: String?, detail: Detail?) = graph().chat("t17")!!.let { c ->
+            val last = c.last!!
+            (pictureOf(c.copy(last = last.copy(insight = last.insight!!.copy(kind = MessageKind.SERVICE, detail = detail, topic = topic))), null) as? Picture.Icon)?.icon
+        }
+        val parcel = Detail.Parcel(null, null, null, Detail.Parcel.Stage.SHIPPED, null, null)
+        assertEquals(CategoryIcon.Food.ref, icon("food", parcel))
+        assertEquals(CategoryIcon.Shopping.ref, icon(null, parcel))
+        assertEquals(CategoryIcon.Food.ref, icon("food", Detail.Event("Table for 4", null, null, emptyList(), null, type = Detail.Event.Type.TABLE)))
+        assertEquals(CategoryIcon.Health.ref, icon("health", null))
+        assertEquals("without a topic the company shows its letters", null, icon(null, null))
+    }
+
     @Test fun onlyAFilmHasThePictureOfTheCinema() {
         val meeting = chatWith("t16", MessageKind.SERVICE) { Detail.Event("Parents' meeting", "School hall", null, emptyList(), null) }
         assertEquals(LineIcons.Calendar.ref, (pictureOf(meeting, null) as Picture.Icon).icon)
@@ -348,6 +352,8 @@ class HomeTest : Stage() {
         assertEquals("a technician is no doctor", LineIcons.Calendar.ref, (pictureOf(booking(Detail.Event.Type.SERVICE), null) as Picture.Icon).icon)
         assertEquals(CategoryIcon.Entertainment.ref, (pictureOf(booking(Detail.Event.Type.FILM), null) as Picture.Icon).icon)
         assertEquals(TileTint.Sky, (pictureOf(meeting, null) as Picture.Icon).color)
+        val corrected = chatWith("t16", MessageKind.APPOINTMENT) { Detail.Event("Lotus", null, null, listOf("F1"), null, type = Detail.Event.Type.FILM) }.let { c -> c.copy(last = c.last!!.let { it.copy(insight = it.insight!!.copy(topic = "food")) }) }
+        assertEquals("what the user says counts more", CategoryIcon.Food.ref, (pictureOf(corrected, null) as Picture.Icon).icon)
         fun card(kind: ReminderKind) = Reminder(ReminderId("x"), kind, "Fire drill", null).picture()
         assertEquals(Picture.Icon(LineIcons.Calendar.ref, TileTint.Sky), card(ReminderKind.EVENT))
         assertEquals(CategoryIcon.Entertainment.ref, card(ReminderKind.FILM).icon)
@@ -359,6 +365,21 @@ class HomeTest : Stage() {
         val red = listOf(Category(CategoryId.ORDERS, origin = CategoryOrigin.BUILT_IN, colour = 0xFFAA0000.toInt(), iconKey = "orders"))
         val words = maker().let { RowMaker(it.words, it.today, it.prefs, red) }
         assertEquals(Color(0xFFAA0000), SectionMaker(words).reminder(parcel, HomeSectionKind.PARCELS).picture.color)
+    }
+
+    /** A forwarded code waits in the box of a chat, or has gone out from there. */
+    @Test fun aCodeInADraftIsHiddenLikeInAMessage() {
+        val text = "Your OTP is 482916. Do not share it."
+        val draft = graph().chat("t2")!!.copy(draft = text)
+        val sent = draft.copy(draft = null, last = draft.last!!.copy(body = text, outgoing = true, insight = null))
+        val failed = sent.copy(last = sent.last!!.copy(state = DeliveryState.FAILED))
+        listOf(draft, sent, failed).forEach { chat ->
+            val row = maker(RowPrefs(hideCodes = true)).row(chat)
+            assertTrue(row.snippet.text, "••••••" in row.snippet.text)
+            assertTrue("482916" !in row.toString())
+            maker().row(chat).let { open -> assertTrue("482916" in open.snippet.text); assertTrue("not for a shared screen", open.secret) }
+        }
+        assertTrue("1830" in maker(RowPrefs(hideCodes = true)).row(draft.copy(draft = "The train leaves at 1830")).snippet.text)
     }
 
     @Test fun anUnsurePaymentHasNoSignAndNoColour() {

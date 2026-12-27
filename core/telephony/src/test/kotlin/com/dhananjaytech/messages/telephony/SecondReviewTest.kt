@@ -215,6 +215,27 @@ class SecondReviewTest {
         assertEquals(Notification.VISIBILITY_SECRET, only.visibility)
     }
 
+    @Test fun `a reminder with a code in its title or note hides like the code`() {
+        lockScreen(LockScreenText.HIDE_CODES); lock(true)
+        fun remind(title: String, note: String? = null) {
+            manager.cancelAll()
+            ports.remindersState.value = emptyList()
+            runBlocking { phone.telephony.reminders.tick() }
+            ports.remindersState.value = listOf(Reminder(ReminderId("r"), ReminderKind.OWN, title, phone.time, note = note, snoozedUntil = phone.time + minute))
+            runBlocking { phone.telephony.reminders.tick(); phone.time += minute; phone.telephony.reminders.tick() }
+        }
+        remind("Use 482916 to sign in")
+        nothing("482916")
+        unlock()
+        eventually("after the unlock") { only.title() == "Use 482916 to sign in" }
+        lock(true)
+        remind("Sign in", note = "482 916")
+        nothing("482 916")
+        for (note in listOf("OTP 48-29-16", "OTP ४८२९१६")) { remind("Sign in", note); nothing(note.drop(4)) }
+        remind("Give Ravi ₹1500")
+        assertEquals("Give Ravi ₹1500", only.title(), "an amount is no code")
+    }
+
     @Test fun `T3 - the entry of the group, and every kind of message`() {
         lockScreen(LockScreenText.HIDE_ALL); lock(true)
         val senders = listOf("Dinner at 8?" to ASHA, "Your code is 482916" to "JD-SWIGGY-T", "bill of 699" to "JD-AIRTEL-T", "delivery at noon" to "JD-EKARTL-S", "scam: pay now" to RAVI)

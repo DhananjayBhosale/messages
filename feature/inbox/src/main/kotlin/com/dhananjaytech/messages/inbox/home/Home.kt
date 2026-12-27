@@ -2,14 +2,17 @@ package com.dhananjaytech.messages.inbox.home
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -50,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -60,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -79,6 +85,7 @@ import com.dhananjaytech.messages.design.component.cardSurface
 import com.dhananjaytech.messages.design.component.chatBackdrop
 import com.dhananjaytech.messages.design.component.composeExpandsOn
 import com.dhananjaytech.messages.design.component.rememberRailState
+import com.dhananjaytech.messages.design.component.rememberScrollToStart
 import com.dhananjaytech.messages.design.component.rememberToastState
 import com.dhananjaytech.messages.design.component.sky
 import com.dhananjaytech.messages.design.component.tap
@@ -89,9 +96,11 @@ import com.dhananjaytech.messages.design.glass.GlassActionBar
 import com.dhananjaytech.messages.design.glass.LocalDock
 import com.dhananjaytech.messages.design.glass.glassBarTop
 import com.dhananjaytech.messages.design.icon.LineIcons
+import com.dhananjaytech.messages.design.motion.AppMotion
 import com.dhananjaytech.messages.design.motion.ConfettiBurst
 import com.dhananjaytech.messages.design.motion.FlightLayer
 import com.dhananjaytech.messages.design.motion.PaperBits
+import com.dhananjaytech.messages.design.motion.Springs
 import com.dhananjaytech.messages.design.motion.rememberFlightDeck
 import com.dhananjaytech.messages.design.motion.shared
 import com.dhananjaytech.messages.design.phone.TellWhenFull
@@ -125,6 +134,7 @@ import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.ConversationAction
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.HomeShortcut
+import com.dhananjaytech.messages.model.MoneyEntry
 import com.dhananjaytech.messages.model.SimFilter
 import com.dhananjaytech.messages.model.settings.HomeLayoutSettings
 import com.dhananjaytech.messages.model.settings.HomeSection
@@ -133,6 +143,9 @@ import com.dhananjaytech.messages.model.settings.ListDensity
 import com.dhananjaytech.messages.model.settings.NotifyMode
 import com.dhananjaytech.messages.model.settings.TabSettings
 import com.dhananjaytech.messages.model.settings.TabStyle
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -144,7 +157,8 @@ private val Edge = 12.dp
 /** What lies over Home. One at a time. */
 internal sealed interface Over {
     data class Section(val kind: HomeSectionKind) : Over
-    data class Move(val ids: Set<ConversationId>, val row: RowUi?) : Over
+    /** [payment]: the newest message of the one row, when it is about money that moved. */
+    data class Move(val ids: Set<ConversationId>, val row: RowUi?, val payment: MoneyEntry?) : Over
     data class Remind(val row: RowUi) : Over
     data class Paid(val card: CardUi) : Over
     data object Tabs : Over
@@ -162,13 +176,18 @@ internal fun Home(
     val settings by model.settings.collectAsStateWithLifecycle()
     val (words, today) = rememberWords(graph.clock, settings.language.use24Hour)
     model.speak(words, today)
-    val read by model.tabs.collectAsStateWithLifecycle()
+    val found = model.tabs.collectAsStateWithLifecycle().value
     val since by model.since.collectAsStateWithLifecycle()
-    val found = read.takeIf { since != null }
-    // The first read takes a few milliseconds. Only the page itself is drawn until then, so nothing jumps.
-    if (found == null) Ahead(model)
-    val tabs = found ?: return Box(modifier.fillMaxSize().then(settings.look.homePhoto?.let { Modifier.background(AppTheme.colors.background).chatBackdrop(it) } ?: Modifier.sky())) { PageHeader(stringResource(DesignR.string.common_messages), Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).headerVeil(rememberVeil(settings.look.homePhoto))) }
-    HomeBody(graph, nav, modifier, contentPadding, scrollToTop, onScrolled, model, tabs, words, since ?: Long.MAX_VALUE)
+    if (found == null) {
+        Ahead(model)
+        val photo = settings.look.homePhoto
+        val ground = if (photo == null) Modifier.sky() else Modifier.background(AppTheme.colors.background).chatBackdrop(photo)
+        return Column(modifier.fillMaxSize().then(ground).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+            PageHeader(stringResource(DesignR.string.common_messages), Modifier.headerVeil(rememberVeil(photo)))
+            SkeletonCard(Modifier.padding(horizontal = Edge))
+        }
+    }
+    HomeBody(graph, nav, modifier, contentPadding, scrollToTop, onScrolled, model, found, words, since ?: Long.MAX_VALUE)
 }
 
 /** Asks for the first page while the tabs are still read, not after them. Nothing here is drawn. */
@@ -201,13 +220,19 @@ private fun HomeBody(
     TellWhenFull(model.writes, toast)
 
     val pager = rememberPagerState(remember { settings.tabs.firstPage(tabs) }) { tabs.size }
-    val tabNow = tabs[pager.currentPage.coerceIn(0, tabs.lastIndex)]
+    val change = remember(pager) { Animatable(1f) }
+    LaunchedEffect(pager, motion.off) {
+        if (motion.off && pager.isScrollInProgress) pager.scrollToPage(pager.targetPage)
+        snapshotFlow { pager.isScrollInProgress }.collect { if (it && change.isRunning) change.snapTo(1f) }
+    }
+    val transition = Modifier.graphicsLayer { alpha = if (motion.off || !change.isRunning || pager.isScrollInProgress) 1f else change.value }
+    val tabNow = tabs[pager.settledPage.coerceIn(0, tabs.lastIndex)]
     val lists = remember { mutableStateMapOf<CategoryId, ListPlace>() }
     val rail = rememberRailState()
     val flight = rememberFlightDeck()
     var over by remember { mutableStateOf<Over?>(null) }
 
-    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { page -> tabs.getOrNull(page)?.let { model.remember(it.id) } } }
+    LaunchedEffect(tabNow.id) { model.remember(tabNow.id) }
 
     val askRole = rememberDefaultAppRequest(graph)
     val askSms = rememberSmsPermissionRequest(graph)
@@ -221,7 +246,8 @@ private fun HomeBody(
     val allTabs by rememberUpdatedState(tabs)
     val tabsNow = remember { { allTabs } }
     val pnrCopied = stringResource(R.string.inbox_pnr_copied)
-    val actions = remember(model, context) { HomeActions(model, graph.clock, { to }, context, scope, toast, rail, pnrCopied, { over = it }) { tab -> scope.launch { pager.go(allTabs.indexOfFirst { it.id == tab }, motion) } } }
+    val currentMotion by rememberUpdatedState(motion)
+    val actions = remember(model, context) { HomeActions(model, graph.clock, { to }, context, scope, toast, rail, pnrCopied, { over = it }) { tab -> scope.launch { pager.go(allTabs.indexOfFirst { it.id == tab }, currentMotion, change) } } }
     actions.haptic = { haptics.tick() }
     actions.request = when (access) {
         Access.FINE -> null
@@ -249,9 +275,14 @@ private fun HomeBody(
     // Every list keeps its own place, so the bar and the button follow the one that is open.
     val list = lists[tabNow.id]?.list
     val atRest = if (list == null) null else composeExpandsOn(list)
-    val collapse = remember { Collapse() }
-    fun toTop(tab: CategoryId) { collapse.open(); scope.launch { lists[tab]?.list?.let { if (motion.full) it.animateScrollToItem(0) else it.scrollToItem(0) } } }
-    val top by rememberUpdatedState({ toTop(tabNow.id) })
+    val collapses = remember { mutableMapOf<CategoryId, Collapse>() }
+    val collapse = collapses.getOrPut(tabNow.id) { Collapse() }
+    collapse.motion = motion
+    val threshold = with(LocalDensity.current) { 350.dp.toPx() }
+    val fling = remember(pager, threshold, motion) { CategoryFling(pager, threshold, motion) }
+    val scrollHome = if (list != null) rememberScrollToStart(list) else null
+    fun toTop() { collapse.open(); scope.launch { scrollHome?.invoke(motion) } }
+    val top by rememberUpdatedState({ toTop() })
     LaunchedEffect(scrollToTop) { scrollToTop.collect { top() } }
     val scrolled by rememberUpdatedState(onScrolled)
     LaunchedEffect(atRest) { if (atRest != null) snapshotFlow { atRest.value }.collect { scrolled(!it) } }
@@ -264,7 +295,7 @@ private fun HomeBody(
     val barActions = if (!selection.on) null else {
         val picks by model.page(tabNow.id).picks.collectAsStateWithLifecycle()
         pickActions(
-            model, picks, tabNow.id == CategoryId.SPAM, { ids -> scope.launch { over = Over.Move(ids, ids.singleOrNull()?.let { model.row(it) }) } },
+            model, picks, tabNow.id == CategoryId.SPAM, { ids -> scope.launch { val row = ids.singleOrNull()?.let { model.row(it) }; over = Over.Move(ids, row, row?.let { model.payment(it) }) } },
         ) { ids -> over = Over.More(ids, picks?.pinned.orEmpty().containsAll(ids), picks?.muted.orEmpty().containsAll(ids)) }
     }
     DockContent(
@@ -273,7 +304,7 @@ private fun HomeBody(
         tucked = { atRest?.value == false || lists[tabNow.id]?.let { it.list.canScrollBackward && it.hidesCode(barTop) } == true }, actions = barActions, onReselect = { top() },
     )
 
-    val railBelow = inbox.tabsAtBottom && !selection.on
+    val railBelow = inbox.tabsAtBottom
     val bottom = below + 16.dp + (if (railBelow) RailRoom else 0.dp) + when {
         dock != null -> 0.dp
         selection.on -> glassBarTop()
@@ -282,9 +313,10 @@ private fun HomeBody(
     // A phone held sideways: what stands above the list scrolls away with it.
     val window = LocalConfiguration.current
     val low = window.screenHeightDp < 480
-    LaunchedEffect(low, tabNow.id, selection.on) { collapse.open() }
-    val backup by graph.backup.state.collectAsStateWithLifecycle()
-    val backupCard = nav.openBackup != null && !settings.backup.reminderHidden && backup.lastLocalAt == null && backup.lastDriveAt == null && graph.clock.now() - WEEK >= since
+    val collapsible = low && !selection.on
+    val backupCard = if (nav.openBackup != null && !settings.backup.reminderHidden && graph.clock.now() - WEEK >= since) {
+        model.needsBackup.collectAsStateWithLifecycle().value
+    } else false
     val look = remember(settings.swipes, settings.home, settings.otp.autoDelete, bottom, access, low, window.screenWidthDp, backupCard, inbox.boldUntilSeen) {
         PageLook(
             Edge, bottom, SwipeSetup(settings.swipes.toRight, settings.swipes.toLeft, settings.swipes.distance), settings.look.density, settings.home.sectionsInOneRow, settings.home.columns,
@@ -306,8 +338,8 @@ private fun HomeBody(
     val railTabs = tabs.map { it.onRail(inbox.tabStyle, inbox.unreadCountOnTabs) }
     val tabRail = @Composable { place: Modifier ->
         CategoryRail(
-            railTabs, { pager.currentPage + pager.currentPageOffsetFraction }, { i -> if (i == pager.currentPage) toTop(tabs[i].id) else scope.launch { pager.go(i, motion) } },
-            place, rail, iconsOnly = inbox.tabStyle == TabStyle.ICON, onHold = { i -> haptics.hold(); over = Over.Tab(tabs[i].id) }, holdLabel = stringResource(DesignR.string.common_more),
+            railTabs, { pager.currentPage + pager.currentPageOffsetFraction }, { i -> if (i == pager.currentPage && !pager.isScrollInProgress) toTop() else scope.launch { pager.go(i, motion, change) } },
+            place.then(transition), rail, iconsOnly = inbox.tabStyle == TabStyle.ICON, onHold = { i -> haptics.hold(); over = Over.Tab(tabs[i].id) }, holdLabel = stringResource(DesignR.string.common_more),
         ) { RoundButton(LineIcons.Grid, stringResource(R.string.inbox_all_tabs), { over = Over.Tabs }, Modifier.padding(end = 10.dp), filled = false) }
     }
 
@@ -315,35 +347,33 @@ private fun HomeBody(
     val veil = rememberVeil(photo)
     val ground = if (photo != null) Modifier.background(colors.background).chatBackdrop(photo) else Modifier.sky({ glow(colors.glowTop) }, { glow(colors.glowBottom) })
     Box(modifier.fillMaxSize().then(ground)) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).then(if (low) Modifier.nestedScroll(collapse) else Modifier)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).then(if (collapsible) Modifier.nestedScroll(collapse) else Modifier)) {
             val picks by model.page(tabNow.id).picks.collectAsStateWithLifecycle()
-            AnimatedContent(selection.on, Modifier.headerVeil(veil).then(if (low) Modifier.collapses(collapse) else Modifier), transitionSpec = { (fadeIn(motion.fade()) togetherWith fadeOut(motion.fade())).using(null) }, label = "header") { picking ->
-                Column {
-                    if (picking) {
-                        SelectHeader(selection, picks, { model.stopPicking() })
-                        PickChips(selection, picks, Modifier.padding(bottom = 6.dp))
-                    } else {
-                        HomeHeader(
-                            stringResource(DesignR.string.common_messages),
-                            if (sims.size < 2) null else ({
-                                SimSwitch(
-                                    stringResource(R.string.inbox_all_sims), remember(sims) { sims.styles() }, (sim as? SimFilter.One)?.let { one -> sims.indexOfFirst { it.id == one.simId } + 1 } ?: 0,
-                                    { model.choose(if (it == 0) SimFilter.All else SimFilter.One(sims[it - 1].id)) }, maxText = HOME_SIM_TEXT,
-                                )
-                            }),
-                            if (!inbox.searchInHeader) null else ({
-                                Box(contentAlignment = Alignment.Center) {
-                                    // The search field starts here at the size of the button. The button itself would grow with it, to a giant glass.
-                                    Spacer(Modifier.size(40.dp).shared("search", sameContent = false))
-                                    RoundButton(LineIcons.Search, stringResource(DesignR.string.common_search), { to.openSearch() })
-                                }
-                            }),
-                        )
-                        if (!inbox.tabsAtBottom) tabRail(Modifier.padding(bottom = 4.dp))
-                    }
+            Column(Modifier.headerVeil(veil).then(if (collapsible) Modifier.collapses(collapse) else Modifier).heightIn(min = if (railBelow) 52.dp else 104.dp)) {
+                if (selection.on) {
+                    SelectHeader(selection, picks, { model.stopPicking() })
+                    if (!railBelow) PickChips(selection, picks, Modifier.padding(bottom = 6.dp))
+                } else {
+                    HomeHeader(
+                        stringResource(DesignR.string.common_messages),
+                        if (sims.size < 2) null else ({
+                            SimSwitch(
+                                stringResource(R.string.inbox_all_sims), remember(sims) { sims.styles() }, (sim as? SimFilter.One)?.let { one -> sims.indexOfFirst { it.id == one.simId } + 1 } ?: 0,
+                                { model.choose(if (it == 0) SimFilter.All else SimFilter.One(sims[it - 1].id)) }, maxText = HOME_SIM_TEXT,
+                            )
+                        }),
+                        if (!inbox.searchInHeader) null else ({
+                            Box(contentAlignment = Alignment.Center) {
+                                // The search field starts here at the size of the button. The button itself would grow with it, to a giant glass.
+                                Spacer(Modifier.size(40.dp).shared("search", sameContent = false))
+                                RoundButton(LineIcons.Search, stringResource(DesignR.string.common_search), { to.openSearch() })
+                            }
+                        }),
+                    )
+                    if (!inbox.tabsAtBottom) tabRail(Modifier.padding(bottom = 4.dp))
                 }
             }
-            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), key = { tabs.getOrNull(it)?.id?.value ?: it }, userScrollEnabled = !selection.on, verticalAlignment = Alignment.Top) { at ->
+            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth().then(transition), flingBehavior = fling, key = { tabs.getOrNull(it)?.id?.value ?: it }, userScrollEnabled = !selection.on, verticalAlignment = Alignment.Top) { at ->
                 val tab = tabs.getOrNull(at) ?: return@HorizontalPager
                 val list = rememberLazyListState()
                 val place = remember(list) { ListPlace(list) }
@@ -351,7 +381,7 @@ private fun HomeBody(
                     lists[tab.id] = place
                     onDispose { if (lists[tab.id] === place) lists.remove(tab.id) }
                 }
-                SideEffect { place.active = pager.currentPage == at }
+                SideEffect { place.active = pager.settledPage == at && !pager.isScrollInProgress }
                 val density = settings.densityOf(tab.id)
                 Sized(density) {
                     CompositionLocalProvider(LocalVeil provides veil) { InboxPage(model.page(tab.id), model, tab.copy(unread = 0), tabsNow, remember(look, density) { look.copy(density = density) }, place, actions, words, graph.clock, index, simName) }
@@ -359,10 +389,14 @@ private fun HomeBody(
             }
         }
 
-        if (railBelow) tabRail(
-            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = 12.dp).padding(bottom = below + 6.dp)
-                .cardSurface(AppTheme.shapes.pill).clip(AppTheme.shapes.pill),
-        )
+        if (railBelow) {
+            val railPlace = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = 12.dp).padding(bottom = below + 6.dp)
+                .cardSurface(AppTheme.shapes.pill).clip(AppTheme.shapes.pill)
+            if (selection.on) {
+                val picks by model.page(tabNow.id).picks.collectAsStateWithLifecycle()
+                PickChips(selection, picks, railPlace)
+            } else tabRail(railPlace)
+        }
         if (dock == null) {
             AnimatedVisibility(
                 selection.on, Modifier.align(Alignment.BottomCenter).padding(bottom = below),
@@ -410,7 +444,11 @@ private fun HomeBody(
                 { actions.moving = now.kind }, nav.openHomeLayout, close,
             )
         }
-        is Over.Move -> MoveSheet(listOfNotNull(now.row), now.ids.size, tabs, { tab, always -> move(now.ids, tab, always) }, close)
+        // The lock can close while the sheet is open.
+        is Over.Move -> MoveSheet(
+            listOfNotNull(now.row), now.ids.size, tabs, { tab, always -> move(now.ids, tab, always) },
+            now.payment?.takeIf { !LocalLocks.current.hides(it.conversationId, money = true) }, { payment, key, always -> model.stopPicking(); model.spend(payment, key, always) }, close,
+        )
         is Over.Remind -> {
             val undo = stringResource(DesignR.string.common_undo)
             // The lock can close while the sheet is open.
@@ -424,10 +462,10 @@ private fun HomeBody(
         is Over.Paid -> PaidSheet(now.card, { model.finish(now.card, show = true) }, { model.notPaid(now.card) }, close)
         Over.Tabs -> {
             val places by model.places.collectAsStateWithLifecycle()
-            TabsSheet(tabs, tabNow.id, places, nav, settings.densityOf(tabNow.id) == ListDensity.ONE_LINE, { model.setLine(tabNow.id, it) }, { tab -> scope.launch { pager.go(tabs.indexOf(tab), motion) } }, close)
+            TabsSheet(tabs, tabNow.id, places, nav, settings.densityOf(tabNow.id) == ListDensity.ONE_LINE, { model.setLine(tabNow.id, it) }, { tab -> scope.launch { pager.go(tabs.indexOf(tab), motion, change) } }, close)
         }
         is Over.Tab -> tabs.firstOrNull { it.id == now.id }?.let { tab ->
-            TabSheet(tab, (settings.notifications.categories[tab.id] ?: NotifyMode.SOUND) != NotifyMode.SOUND, { actions.readAll(tab.id) }, { model.mute(tab.id, it) }, close)
+            TabSheet(tab, settings.notifications.modeOf(tab.id) != NotifyMode.SOUND, { actions.readAll(tab.id) }, { model.mute(tab.id, it) }, close)
         }
         is Over.More -> MoreSheet(now.ids.size, now.pinned, now.muted, { action -> model.act(now.ids, action); model.stopPicking() }, close)
         Over.Scheduled -> ScheduledSheet(model, words, nav.openChat, close)
@@ -441,7 +479,18 @@ private class Collapse : NestedScrollConnection {
     var offset by mutableFloatStateOf(0f)
         private set
 
+    lateinit var motion: AppMotion
+
     fun open() { offset = 0f }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        if (offset < 0f && offset > -height) {
+            val target = if (offset < -height / 2f) -height else 0f
+            if (!motion.full) offset = target
+            else animate(offset, target, animationSpec = motion.tween(140)) { y, _ -> offset = y }
+        }
+        return Velocity.Zero
+    }
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         val before = offset
@@ -494,9 +543,45 @@ private fun Sized(density: ListDensity, content: @Composable () -> Unit) {
 }
 
 /** A tap on a tab: the page slides, or changes at once when motion is off. */
-private suspend fun PagerState.go(page: Int, motion: com.dhananjaytech.messages.design.motion.AppMotion) {
+internal suspend fun PagerState.go(page: Int, motion: AppMotion, change: Animatable<Float, AnimationVector1D>) {
     if (page !in 0 until pageCount) return
-    if (motion.full) animateScrollToPage(page, animationSpec = motion.tween(300)) else scrollToPage(page)
+    change.stop()
+    if (motion.full && abs(currentPage - page) <= 1) {
+        animateScrollToPage(page, animationSpec = motion.tween(300))
+    } else {
+        // Both surfaces switch endpoints on this frame. No intermediate category is ever active.
+        scrollToPage(page)
+        if (!motion.off) {
+            change.snapTo(0.85f)
+            change.animateTo(1f, motion.fade(140))
+        }
+    }
+}
+
+internal fun categoryTarget(position: Float, velocity: Float, threshold: Float, last: Int): Int = when {
+    velocity > threshold -> floor(position).toInt() + 1
+    velocity < -threshold -> ceil(position).toInt() - 1
+    else -> position.roundToInt()
+}.coerceIn(0, last)
+
+private class CategoryFling(private val pager: PagerState, private val threshold: Float, private val motion: AppMotion) : TargetedFlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float, onRemainingDistanceUpdated: (Float) -> Unit): Float {
+        val position = pager.currentPage + pager.currentPageOffsetFraction
+        val target = categoryTarget(position, initialVelocity, threshold, pager.pageCount - 1)
+        val distance = (target - position) * pager.layoutInfo.pageSize
+        if (!motion.full || abs(distance) < 0.5f) {
+            scrollBy(distance)
+            return 0f
+        }
+        var last = 0f
+        onRemainingDistanceUpdated(distance)
+        val velocity = initialVelocity.coerceIn(-abs(distance) * 10, abs(distance) * 10)
+        animate(0f, distance, velocity, motion.spring(Springs.Flick, 0.5f)) { value, _ ->
+            last += scrollBy(value.coerceIn(minOf(0f, distance), maxOf(0f, distance)) - last)
+            onRemainingDistanceUpdated(distance - last)
+        }
+        return 0f
+    }
 }
 
 @Composable
@@ -535,7 +620,6 @@ private class HomeActions(
     override fun now() = clock.now()
     override fun landed(tab: CategoryId) = rail.land(tab.value)
     override fun hideBackup() { model.hideBackupCard() }
-    override fun left(row: RowUi, side: Int) = model.swipedAway(row.id, side)
 
     /** Reads that the user made here. Only these may end in confetti. */
     var reads = 0
@@ -599,5 +683,6 @@ private class HomeActions(
     override fun star(row: RowUi) = model.star(row)
     override fun call(row: RowUi) { row.phone?.let(context::dial) }
     override fun remind(row: RowUi) = show(Over.Remind(row))
-    override fun move(row: RowUi) = show(Over.Move(setOf(row.id), row))
+    // The sheet opens with everything it says, so nothing jumps in it.
+    override fun move(row: RowUi) { scope.launch { show(Over.Move(setOf(row.id), row, model.payment(row))) } }
 }

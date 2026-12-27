@@ -71,6 +71,8 @@ internal class LensMotion {
     private var to = 0f
     private var key = 0
     private var rest = 0.5f
+    private var last = 0f
+    private var forward = true
     private val box = MutableRect(0f, 0f, 0f, 0f)
 
     /** Until the first trip, and after a change of the number or side of the tabs, the lens stands at its tab. */
@@ -105,6 +107,7 @@ internal class LensMotion {
             right.snapTo(r)
             from = target
             to = target
+            last = target
             ready = true
             return
         }
@@ -121,15 +124,19 @@ internal class LensMotion {
         }
         val lead = if (following) Springs.LensFollowLead else Springs.LensLandLead
         val trail = if (following) Springs.LensFollowTrail else Springs.LensLandTrail
-        val forward = target > at
+        // Under a finger the side that leads changes when the finger turns, also while the lens is still behind it.
+        val before = if (following) last else at
+        if (target != before) forward = target > before
+        last = target
         scope.launch { left.animateTo(l, motion.spring(if (forward) trail else lead, 0.001f)) }
         scope.launch { right.animateTo(r, motion.spring(if (forward) lead else trail, 0.001f)) }
     }
 
     /** The lens in the bar's own pixels, grown by [lift]. The same rectangle is used again on the next call. */
     fun bounds(slots: Slots, barHeight: Float, inset: Float, lift: Float): MutableRect {
-        val l = slots.px(l())
-        val r = slots.px(r())
+        // A spring may pass its place; the lens then gets a little narrower at the end of the bar instead of leaving it.
+        val l = slots.px(l().coerceIn(0f, slots.count - 0.1f))
+        val r = slots.px(r().coerceIn(0.1f, slots.count.toFloat()))
         val half = ((r - l) / 2).coerceAtLeast(1f) * (1f + GrowX * lift)
         val h = (barHeight - 2 * inset) * (1f + GrowY * lift) / 2
         val x = (l + r) / 2

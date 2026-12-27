@@ -20,6 +20,18 @@ fun contrast(a: Color, b: Color): Float {
     return (max(x, y) + 0.05f) / (min(x, y) + 0.05f)
 }
 
+/** This colour, moved toward white or black until it can be read on [ground]. */
+internal fun Color.readOn(ground: Color): Color {
+    val end = if (contrast(ground, Color.White) > contrast(ground, Color.Black)) Color.White else Color.Black
+    var share = 1f
+    var out = this
+    while (contrast(out, ground) < 4.5f && share > 0f) {
+        share -= 0.1f
+        out = mixInto(end, share.coerceAtLeast(0f))
+    }
+    return out
+}
+
 fun Color.hue(): Float {
     val high = max(red, max(green, blue))
     val low = min(red, min(green, blue))

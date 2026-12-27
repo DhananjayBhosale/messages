@@ -69,6 +69,7 @@ internal fun NotificationsPage(graph: AppGraph, back: () -> Unit, modifier: Modi
                 now.buttons.map { it.label() }.joinToString().ifEmpty { stringResource(R.string.settings_none) }, TileTint.Violet, first = true,
             )
             SwitchRow(TileIcon.NewSmsAlerts.ref, stringResource(R.string.settings_preview), now.preview, { on -> change { it.copy(preview = on) } })
+            SwitchRow(LineIcons.Pin.ref, stringResource(R.string.settings_sticky), settings.otp.sticky, { on -> page.change { it.copy(otp = it.otp.copy(sticky = on)) } }, TileTint.Gold)
             SwitchRow(LineIcons.Swipe.ref, stringResource(R.string.settings_vibrate), now.vibrate, { on -> change { it.copy(vibrate = on) } }, TileTint.Teal)
             LinkRow(TileIcon.SystemNotificationSettings.ref, stringResource(R.string.settings_sounds), { context.openFirst(context.pagesFor(com.dhananjaytech.messages.model.HealthFix.NOTIFICATION_SETTINGS)) })
         }
@@ -88,9 +89,6 @@ internal fun NotificationsPage(graph: AppGraph, back: () -> Unit, modifier: Modi
     }
     if (buttons) ButtonsSheet(now.buttons, { next -> change { it.copy(buttons = next) } }) { buttons = false }
 }
-
-/** The model's rule: a category that is not in the map makes a sound. */
-internal fun NotificationSettings.modeOf(id: CategoryId): NotifyMode = categories[id] ?: NotifyMode.SOUND
 
 internal fun LockScreenText.title() = when (this) {
     LockScreenText.ALL -> R.string.settings_lock_text_all
@@ -161,7 +159,7 @@ private fun Sample(now: NotificationSettings) {
         Row(Modifier.fillMaxWidth().padding(14.dp), Arrangement.spacedBy(12.dp)) {
             RowTile(LineIcons.Message.ref)
             Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-                AppText(stringResource(R.string.settings_title_app), style = type.meta, color = colors.inkSoft)
+                AppText(stringResource(DesignR.string.app_name), style = type.meta, color = colors.inkSoft)
                 val shown = now.preview && now.lockScreen != LockScreenText.HIDE_ALL
                 AppText(stringResource(if (shown) R.string.settings_sample_sender else DesignR.string.common_new_message), style = type.bodyStrong)
                 if (shown) {

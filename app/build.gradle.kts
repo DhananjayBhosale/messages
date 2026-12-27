@@ -18,6 +18,9 @@ android {
     // RealGraph.kt: src/real wires the real repositories; src/uiOnly is a stand-in that needs no real module.
     sourceSets["main"].kotlin.directories.add(if (uiOnly) "src/uiOnly/kotlin" else "src/real/kotlin")
     if (!uiOnly) sourceSets["main"].kotlin.directories.add(if (withModel) "src/model/kotlin" else "src/noModel/kotlin")
+    // PlayUpdates.kt: a newer version on Google Play, with Google's library. src/noPlay is a stand-in without it.
+    sourceSets["main"].kotlin.directories.add(if (withGoogle()) "src/play/kotlin" else "src/noPlay/kotlin")
+    if (withGoogle()) sourceSets["test"].kotlin.directories.add("src/testPlay/kotlin")
     // Tests of what is in src/real.
     if (!uiOnly) sourceSets["test"].kotlin.directories.add("src/testReal/kotlin")
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -26,8 +29,8 @@ android {
         applicationId = "com.dhananjaytech.messages"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.3.2"
     }
     androidResources {
         localeFilters += listOf("en", "hi", "mr", "gu", "ta", "te", "bn", "kn", "ml", "pa")
@@ -54,11 +57,20 @@ android {
             applicationIdSuffix = ".speed"
             matchingFallbacks += "release"
         }
+        // The preview build with an application id of its own, to try it beside the app of Google Play.
+        // An update needs the same debug key.
+        // Never for the Play Store.
+        create("daily") {
+            initWith(getByName("preview"))
+            applicationIdSuffix = ".daily"
+            matchingFallbacks += "release"
+        }
     }
     sourceSets["preview"].kotlin.directories.add("src/release/kotlin")
+    sourceSets["daily"].kotlin.directories.add("src/release/kotlin")
     sourceSets["phone"].kotlin.directories.add("src/release/kotlin")
     // StandIn.kt of src/real: only the build type "phone" has one.
-    if (!uiOnly) listOf("debug", "release", "preview").forEach { sourceSets[it].kotlin.directories.add("src/noStandIn/kotlin") }
+    if (!uiOnly) listOf("debug", "release", "preview", "daily").forEach { sourceSets[it].kotlin.directories.add("src/noStandIn/kotlin") }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -163,6 +175,7 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.animation)
     implementation(libs.androidx.compose.material3)
+    if (withGoogle()) implementation(libs.play.update)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

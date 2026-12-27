@@ -145,6 +145,7 @@
     <string name="look_rule_words">మాటలు</string>
     <string name="look_rule_sender_hint">పేరు లేదా సెండర్ ID</string>
     <string name="look_rule_words_hint">మెసేజ్‌లోని మాటలు</string>
+    <string name="look_whole_words">పూర్తి మాటలు మాత్రమే</string>
     <string name="look_add_rule">రూల్ జోడించండి</string>
     <string name="look_rule_on">ఈ రూల్ వాడండి</string>
     <string name="look_remove_rule">రూల్ తీసివేయండి</string>

@@ -43,6 +43,15 @@ internal class AppContent(
     suspend fun marks(refs: List<MessageRef>) = data.marks(refs)
     suspend fun mergeMarks(marks: Map<MessageRef, MessageMarks>) = data.mergeMarks(marks)
 
+    /** The parts of a settings file. They need no message. */
+    suspend fun readSettings(): Map<String, String> = linkedMapOf(
+        SETTINGS to SettingsCodec.encode(settings.settings.value),
+        SIMS to encode(SimData.serializer(), sims()),
+        CATEGORIES to encode(Category.serializer(), categories.categories.first()),
+        RULES to encode(SortRule.serializer(), categories.rules.first()),
+        BLOCKS to encode(BlockRule.serializer(), spam.blockRules.first()),
+    )
+
     suspend fun read(store: MessageStore): Map<String, String> {
         val now = settings.settings.value
         fun key(ref: MessageRef?): Long? = when (ref?.kind) {
@@ -50,12 +59,7 @@ internal class AppContent(
             MessageRef.Kind.SMS -> store.sms(ref.id)?.let(MessageKey::of)
             MessageRef.Kind.MMS -> store.mms(ref.id)?.let(MessageKey::of)
         }
-        return linkedMapOf(
-            SETTINGS to SettingsCodec.encode(now),
-            SIMS to encode(SimData.serializer(), sims()),
-            CATEGORIES to encode(Category.serializer(), categories.categories.first()),
-            RULES to encode(SortRule.serializer(), categories.rules.first()),
-            BLOCKS to encode(BlockRule.serializer(), spam.blockRules.first()),
+        return readSettings() + linkedMapOf(
             CHATS to encode(ChatState.serializer(), data.chats(now.chats.keys + now.lock.chats)),
             CORRECTIONS to encode(SavedCorrectionData.serializer(), data.corrections().map { it.toData() }),
             ACCOUNTS to encode(AccountChoice.serializer(), data.accounts()),
@@ -98,12 +102,14 @@ internal class AppContent(
         if (tabs.isNotEmpty()) {
             val here = categories.categories.first()
             tabs.filterNot { it in here }.forEach { categories.save(it) }
-            val fileOrder: List<CategoryId> = tabs.map { it.id }
             val now = categories.categories.first().map { it.id }
-            val wanted = fileOrder + now.filterNot { it in fileOrder }
+            val wanted = tabs.mapTo(mutableListOf()) { it.id }
+            // A tab that the file does not know, such as one of a newer version, stays in front of the tab that follows it here.
+            for (i in now.indices.reversed()) if (now[i] !in wanted) wanted.add(now.getOrNull(i + 1)?.let(wanted::indexOf) ?: wanted.size, now[i])
             if (now != wanted) categories.reorder(wanted)
         }
-        decode(SortRule.serializer(), parts[RULES]).forEach { categories.saveRule(it.forOtherPhone()) }
+        // The newest rule stands first and wins. It is saved last, so it is the newest one here too.
+        decode(SortRule.serializer(), parts[RULES]).asReversed().forEach { categories.saveRule(it.forOtherPhone()) }
         decode(BlockRule.serializer(), parts[BLOCKS]).forEach { spam.save(it) }
     }
 

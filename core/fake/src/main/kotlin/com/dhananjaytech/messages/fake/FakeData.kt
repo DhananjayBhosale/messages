@@ -71,6 +71,8 @@ object FakeData {
         Category(CategoryId.BILLS, origin = CategoryOrigin.BUILT_IN, colour = argb(0xFFC2571A), iconKey = "bills"),
         Category(CategoryId.TRAVEL, origin = CategoryOrigin.BUILT_IN, colour = argb(0xFF0E8F8E), iconKey = "travel"),
         Category(CategoryId.ORDERS, origin = CategoryOrigin.BUILT_IN, colour = argb(0xFF8A5A2B), iconKey = "orders"),
+        Category(CategoryId.HEALTH, origin = CategoryOrigin.BUILT_IN, colour = argb(0xFFDC2626), iconKey = "health", spendCategory = "health"),
+        Category(CategoryId.FOOD, origin = CategoryOrigin.BUILT_IN, colour = argb(0xFFF43F5E), iconKey = "food", spendCategory = "food"),
         Category(CategoryId.SERVICES, origin = CategoryOrigin.BUILT_IN, colour = argb(0xFF4F46E5), iconKey = "services"),
         Category(CategoryId.OFFERS, origin = CategoryOrigin.BUILT_IN, colour = argb(0xFFB0467F), iconKey = "offers"),
         Category(SCHOOL, name = "School", origin = CategoryOrigin.OWN, colour = argb(0xFF6E62D9), iconKey = "education"),
@@ -105,7 +107,7 @@ object FakeData {
         kind: MessageKind, whyCode: WhyCode, why: String?, detail: Detail? = null, brand: String? = null,
         conversationKind: ConversationKind = ConversationKind.COMPANY, pinned: Boolean = false, starred: Boolean = false,
         scam: List<ScamReason> = emptyList(), scamWords: List<String> = emptyList(), links: List<String> = emptyList(),
-        hint: ReminderHint? = null, replies: List<String> = emptyList(), people: List<Participant>? = null, writer: String? = null,
+        hint: ReminderHint? = null, replies: List<String> = emptyList(), people: List<Participant>? = null, writer: String? = null, topic: String? = null,
     ) {
         val id = ConversationId("t$n")
         val reason = listOf(Why(whyCode, why))
@@ -123,7 +125,7 @@ object FakeData {
             insight = SmsInsight(
                 kind = kind, confidence = 0.96f, sender = info, detail = detail, scamReasons = scam,
                 scamSpans = scamWords.mapNotNull { w -> text.indexOf(w).takeIf { it >= 0 }?.let { it until it + w.length } },
-                links = links, reminderHint = hint, quickReplies = replies, why = reason, engineVersion = 1,
+                links = links, reminderHint = hint, quickReplies = replies, why = reason, engineVersion = 1, topic = topic,
             ),
         )
     }
@@ -204,13 +206,20 @@ object FakeData {
             "Booking confirmed: The Last Monsoon, 27 Dec 6:30 PM, Screen 3, seats F11 F12.",
             MessageKind.TRAVEL, WhyCode.TICKET, "Booking confirmed", brand = "BookMyShow",
             detail = Detail.Event("The Last Monsoon", "City Mall, Screen 3", dec(27, 18, 30), listOf("F11", "F12"), null))
-        thread(17, "Apollo Clinic", "AD-APOLLO-S", CategoryId.PERSONAL, AIRTEL, dec(22, 17, 45), false,
+        thread(17, "Apollo Clinic", "AD-APOLLO-S", CategoryId.HEALTH, AIRTEL, dec(22, 17, 45), false,
             "Appointment confirmed with Dr Mehta on 29 Dec at 11:00 AM.",
-            MessageKind.APPOINTMENT, WhyCode.APPOINTMENT, "Appointment confirmed", brand = "Apollo Clinic",
+            MessageKind.APPOINTMENT, WhyCode.APPOINTMENT, "Appointment confirmed", brand = "Apollo Clinic", topic = "health",
             detail = Detail.Event("Dr Mehta", "Apollo Clinic", dec(29, 11, 0), emptyList(), null))
         thread(18, "Loan offer", "TX-LOANQK-P", CategoryId.SPAM, JIO, dec(22, 12, 10), true,
             "Pre-approved loan of Rs 5,00,000! No documents. Reply YES now.",
             MessageKind.SPAM, WhyCode.SPAM_TOPIC, "Pre-approved loan")
+        thread(20, "Swiggy", "VK-SWIGGY-S", CategoryId.FOOD, AIRTEL, dec(21, 20, 40), false,
+            "Delivered: your order from Example Kitchen. Enjoy your meal!",
+            MessageKind.ORDER, WhyCode.PARCEL, "Delivered", brand = "Swiggy", topic = "food",
+            detail = Detail.Parcel("Example Kitchen", "Swiggy", null, Detail.Parcel.Stage.DELIVERED, null, null))
+        thread(21, "City Diagnostics", "AD-CITYDG-S", CategoryId.HEALTH, AIRTEL, dec(21, 10, 15), false,
+            "The report of your blood test is ready. Collect it at the lab until 6 PM.",
+            MessageKind.SERVICE, WhyCode.SERVICE_SENDER, "AD-CITYDG-S", topic = "health")
     }
 
     private fun message(n: Int) = messages.first { it.id == MessageId("m$n") }
@@ -261,7 +270,7 @@ object FakeData {
             alerts = listOf(ReminderAlert(1, nine))),
         Reminder(ReminderId("r8"), ReminderKind.BILL, "Airtel", dec(23), amount = rupees(799.0), repeat = Repeat.MONTHLY, done = true,
             doneAt = dec(23, 10, 20), sourceMessageId = MessageId("m15"), paidByMessageId = MessageId("m15"), detail = message(15).insight?.detail),
-    )
+    ).map { it.copy(byApp = it.sourceMessageId != null) }
 
     internal fun db() = FakeDb(conversations.toList(), messages.toList(), categories, rules, reminders, accounts, entries, notRecognised)
 }

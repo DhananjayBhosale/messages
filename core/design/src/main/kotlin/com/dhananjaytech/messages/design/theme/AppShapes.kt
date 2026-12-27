@@ -74,7 +74,7 @@ class AppSizes internal constructor(val density: ListDensity, previewLines: Int?
 
     /** Between the name and the message under it. */
     val lineGap: Dp = when (density) {
-        ListDensity.OneLine, ListDensity.Compact -> 1.dp
+        ListDensity.OneLine, ListDensity.Compact -> 2.dp
         ListDensity.Cosy -> 4.dp
         ListDensity.Roomy -> 5.dp
     }

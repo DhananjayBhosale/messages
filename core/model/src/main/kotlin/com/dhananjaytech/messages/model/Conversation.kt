@@ -35,6 +35,8 @@ data class Conversation(
     val why: List<Why> = emptyList(),
     /** Only in [Folder.BIN]: when the newest message was put in the bin. */
     val binnedAt: Long? = null,
+    /** Opaque high-water mark for reading this chat, supplied with an unread conversation by conversation(id). */
+    val readThrough: Long? = null,
 )
 
 enum class ConversationKind { PERSON, GROUP, COMPANY }

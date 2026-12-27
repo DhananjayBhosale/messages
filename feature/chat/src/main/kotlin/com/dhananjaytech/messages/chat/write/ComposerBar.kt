@@ -24,10 +24,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.Stable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -63,9 +63,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -73,6 +74,7 @@ import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.common.Picture
 import com.dhananjaytech.messages.chat.common.rememberCue
 import com.dhananjaytech.messages.chat.common.rememberPicture
+import com.dhananjaytech.messages.chat.talk.hiddenWhenShared
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppIcon
 import com.dhananjaytech.messages.design.component.AppText
@@ -89,6 +91,7 @@ import com.dhananjaytech.messages.model.Attachment
 import com.dhananjaytech.messages.model.SendCost
 import com.dhananjaytech.messages.model.Sim
 import com.dhananjaytech.messages.model.SimId
+import com.dhananjaytech.messages.model.mayHoldCode
 
 /**
  * The writing row: plus, text, the SIM and send. [onSendLater] is offered on a long press of send. [textPlace] tells
@@ -104,39 +107,55 @@ internal fun ComposerBar(
     /** For several people: one group MMS or one SMS to each, and the tap that changes it. */
     group: GroupSend? = null,
     focus: FocusRequester = remember { FocusRequester() }, textPlace: (Rect) -> Unit = {},
+    /** The message is on its way out: nothing in it changes any more. */
+    frozen: Boolean = false,
 ) {
     val colors = AppTheme.colors
     val motion = AppTheme.motion
     val window = LocalWindowInfo.current.containerDpSize
-    val narrow = window.width < 350.dp || AppTheme.bigText
+    val narrow = window.width <= 360.dp || AppTheme.bigText
     val shape = RoundedCornerShape(26.dp)
     val send by rememberUpdatedState(onSend)
     val writes by remember { derivedStateOf { composer.hasContent } }
+    val secret by remember(composer) { derivedStateOf { composer.box.text.mayHoldCode() } }
     val empty by remember(composer) { derivedStateOf { composer.box.text.isEmpty() } }
-    val tall = remember(window.width) { Tall() }
+    // From the second line of text on the SIM moves up and the text gets its place too; back when the words fit beside it
+    // again. It is known before the page is laid out, so no letter is drawn in one line first and then in another.
+    var beside by remember(window.width) { mutableIntStateOf(0) }
+    val measurer = rememberTextMeasurer(1)
+    val writing = AppTheme.type.bubble
+    val tall by remember(composer, measurer, writing, window.width) {
+        derivedStateOf {
+            val text = composer.box.text
+            beside > 0 && (text.length > SurelyTall || measurer.measure(text.toString(), writing, constraints = Constraints(maxWidth = beside)).lineCount > 1)
+        }
+    }
     val otherLine = rememberCue(writes && sim != null && cameOn != null && cameOn != sim.id && sims.any { it.id == cameOn }, 220, editing = true, key = sim?.id?.value)
-    val chip: (@Composable (Modifier, Boolean) -> Unit)? = if (sims.size < 2) null else { place, short -> SimChip(sim, sims, onSim, place, short, otherLine, swaps = sims.size == 2 && sim != null) }
+    val chip: (@Composable (Modifier, Boolean) -> Unit)? = if (sims.isEmpty() || sims.size == 1 && sim != null) null else { place, short -> SimChip(sim, sims, onSim, place, short, otherLine, swaps = sims.size == 2 && sim != null) }
     Column(modifier.fillMaxWidth().padding(horizontal = 8.dp), Arrangement.spacedBy(6.dp)) {
-        if (chosenTime != null) TimeChip(chosenTime, onSendLater ?: {}, { composer.sendAt = null })
+        if (chosenTime != null) TimeChip(chosenTime, onSendLater ?: {}, { if (!frozen) composer.sendAt = null })
         Column(
             Modifier.fillMaxWidth()
                 .dropShadow(shape, Shadow(18.dp, colors.shadow.copy(alpha = if (colors.isDark) 0.40f else 0.10f), offset = DpOffset(0.dp, 6.dp)))
-                .cardSurface(shape, colors.card).clip(shape).animateContentSize(motion.tween(140)),
+                .cardSurface(shape, colors.card).clip(shape)
+                // The writing row stays where it is; the card grows and shrinks at its top.
+                .animateContentSize(motion.tween(140), Alignment.BottomStart),
         ) {
             val full by remember(composer) { derivedStateOf { composer.phoneFull } }
             if (full) AppText(
                 stringResource(R.string.chat_not_sent_full), Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp).semantics { liveRegion = LiveRegionMode.Assertive },
                 AppTheme.type.label, colors.error,
             )
-            if (composer.files.isNotEmpty()) FilesRow(composer.files, composer.files::remove)
-            CostLine(composer, cost, group, chip?.takeIf { tall.now }?.let { { it(Modifier, false) } })
+            if (composer.files.isNotEmpty()) FilesRow(composer.files) { if (!frozen) composer.files.remove(it) }
+            if (sims.isEmpty()) AppText(stringResource(R.string.chat_no_sim), Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp), AppTheme.type.section, colors.error)
+            CostLine(composer, cost, group, chip?.takeIf { tall }?.let { { it(Modifier, false) } })
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.Bottom) {
                 if (onAttach != null) RowButton(LineIcons.Plus, stringResource(R.string.chat_attach), onAttach)
                 else if (onSendLater != null) RowButton(LineIcons.Clock, stringResource(R.string.chat_send_later), onSendLater)
                 val hint = stringResource(DesignR.string.common_message)
                 BasicTextField(
                     composer.box,
-                    Modifier.weight(1f).align(Alignment.CenterVertically).padding(start = 4.dp, end = 6.dp, top = 2.dp, bottom = 2.dp).focusRequester(focus)
+                    Modifier.weight(1f).hiddenWhenShared(secret).align(Alignment.CenterVertically).padding(start = 4.dp, end = 6.dp, top = 2.dp, bottom = 2.dp).focusRequester(focus)
                         .semantics { contentDescription = hint }
                         .onPreviewKeyEvent { event ->
                             // A keyboard with keys: Enter sends when the user chose that; Shift and Enter is always a new line.
@@ -144,11 +163,11 @@ internal fun ComposerBar(
                             if (sends && event.type == KeyEventType.KeyDown) send()
                             sends
                         },
-                    textStyle = AppTheme.type.bubble.copy(color = colors.ink),
+                    readOnly = frozen, textStyle = AppTheme.type.bubble.copy(color = colors.ink),
                     keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = if (enterSends) ImeAction.Send else ImeAction.Default),
                     onKeyboardAction = { default -> if (enterSends) send() else default() },
                     lineLimits = TextFieldLineLimits.MultiLine(1, if (window.height < 480.dp) 2 else 6),
-                    onTextLayout = { result -> result()?.let(tall::see) },
+                    onTextLayout = { result -> if (!tall) result()?.let { beside = it.layoutInput.constraints.maxWidth } },
                     cursorBrush = SolidColor(colors.accent),
                     decorator = { field ->
                         // A tap anywhere in the row starts writing.
@@ -160,10 +179,7 @@ internal fun ComposerBar(
                         }
                     },
                 )
-                when {
-                    sims.isEmpty() -> AppText(stringResource(R.string.chat_no_sim), Modifier.align(Alignment.CenterVertically).padding(end = 8.dp), AppTheme.type.section, colors.error, maxLines = 1)
-                    chip != null && !tall.now -> chip(Modifier.padding(end = 10.dp, bottom = 10.dp), narrow && sim != null)
-                }
+                if (chip != null && !tall) chip(Modifier.padding(end = 10.dp, bottom = 10.dp), narrow && sim != null)
                 SendButton({ composer.hasContent }, composer.sends, chosenTime != null, onSend, onSendLater)
             }
         }
@@ -203,25 +219,12 @@ private fun SendButton(ready: () -> Boolean, sent: Int, later: Boolean, onSend: 
     }
 }
 
-/** One group MMS for all, or one SMS to each person. [setting] = the user chose group MMS; [onSwap] changes that. */
+/** One group MMS for all, or one SMS to each person. [setting] = the rule in Settings; [onSwap] changes it for this page only. */
 @Immutable
 internal class GroupSend(val setting: Boolean, val onSwap: () -> Unit)
 
-/**
- * True from the second line of text on. Then the SIM moves up and the text gets its place too, so it goes back to one line
- * only when the words fit beside the SIM again.
- */
-@Stable
-private class Tall {
-    var now by mutableStateOf(false)
-        private set
-    private var beside = 0
-
-    fun see(text: TextLayoutResult) {
-        if (!now) beside = text.layoutInput.constraints.maxWidth
-        now = text.lineCount > 1 || now && text.getLineRight(0) - text.getLineLeft(0) > beside
-    }
-}
+/** So many letters need a second line beside the SIM on every screen. They are not measured. */
+private const val SurelyTall = 400
 
 private const val NearEnd = 20
 
@@ -240,6 +243,7 @@ private fun CostLine(composer: Composer, cost: (String) -> SendCost, group: Grou
     val split = rememberCue(parts > 1, 180, editing = true)
     val several = group?.takeIf { now != null && composer.files.isEmpty() }
     val it = now
+    SideEffect { composer.saysMms = it?.asMms.takeIf { several != null } }
     val text = when {
         it == null || it.asMms && several != null -> null
         it.asMms -> stringResource(R.string.chat_as_mms)
@@ -281,7 +285,7 @@ private fun CostLine(composer: Composer, cost: (String) -> SendCost, group: Grou
 private fun GroupWay(text: String, onSwap: (() -> Unit)?) {
     val color = if (onSwap != null) AppTheme.colors.accentTone else AppTheme.colors.inkSoft
     val press = if (onSwap != null) Modifier.smallTap(stringResource(R.string.chat_change), onClick = onSwap) else Modifier
-    Row(press.heightIn(min = 32.dp).padding(horizontal = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+    Row(press.heightIn(min = if (onSwap != null) 48.dp else 32.dp).padding(horizontal = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         AppText(text, style = AppTheme.type.label, color = color, maxLines = 1)
         if (onSwap != null) AppIcon(LineIcons.Swap, size = 14.dp, tint = color)
     }
@@ -294,9 +298,9 @@ private fun TimeChip(text: String, onChange: () -> Unit, onClear: () -> Unit) {
         Modifier.padding(vertical = 6.dp).drawBehind { drawRoundRect(colors.accentSoft, cornerRadius = CornerRadius(size.height / 2)) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.smallTap(stringResource(R.string.chat_change_time), onClick = onChange).heightIn(min = 36.dp).padding(start = 14.dp, end = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Row(Modifier.weight(1f, fill = false).smallTap(stringResource(R.string.chat_change_time), onClick = onChange).heightIn(min = 36.dp).padding(start = 14.dp, end = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             AppIcon(LineIcons.Clock, size = 17.dp, tint = colors.onAccentSoft)
-            AppText(text, style = AppTheme.type.label, color = colors.onAccentSoft, maxLines = 1)
+            AppText(text, style = AppTheme.type.label, color = colors.onAccentSoft)
         }
         val clear = stringResource(R.string.chat_send_now_instead)
         Box(Modifier.smallTap(onClick = onClear).size(36.dp).semantics { contentDescription = clear }, Alignment.Center) { AppIcon(LineIcons.Close, size = 16.dp, tint = colors.onAccentSoft) }

@@ -133,12 +133,14 @@ class Sims(
 
         /**
          * The SIM for an answer in a notification. There nobody can be asked, so "Ask" means the SIM that received the
-         * message. Null = that SIM, or the fixed one of this chat, is gone: the answer is written in the app.
+         * message. Null = that SIM, or the fixed one, is gone: the answer is written in the app.
          */
         fun answer(sims: List<Sim>, fixed: SimId?, rule: SimChoice, received: SimId?): SimId? {
-            if (sims.isEmpty()) return fixed ?: received // Android does not say what is in the phone; sending will.
-            val choice = if (fixed != null) SimChoice(SimRule.FIXED, fixed) else if (rule.rule == SimRule.ASK) SimChoice(SimRule.SAME_SIM) else rule
-            return pick(sims, choice, received)?.id
+            // With one SIM the settings do not show the rule, so there a rule for a SIM that is gone does not count.
+            val ruled = rule.simId.takeIf { rule.rule == SimRule.FIXED && (sims.size != 1 || sims[0].id == it) }
+            val wanted = fixed ?: ruled ?: received ?: return sims.singleOrNull()?.id
+            // Without a list Android does not say what is in the phone; sending will.
+            return wanted.takeIf { sims.isEmpty() || sims.any { sim -> sim.id == it } }
         }
 
         /** One SIM: that one. More: only a SIM that a rule names and that is in the phone. Never a guess: null asks the user. */

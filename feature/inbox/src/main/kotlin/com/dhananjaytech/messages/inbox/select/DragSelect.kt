@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -16,13 +17,12 @@ import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.ConversationId
 import kotlin.math.abs
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** "row-t3" and "pin-t3" are both the chat t3. */
+/** Both pinned and ordinary rows use the same conversation key. */
 internal fun chatOf(key: Any?): ConversationId? = (key as? String)?.let { k ->
-    if (k.startsWith("row-") || k.startsWith("pin-")) ConversationId(k.substring(4)) else null
+    if (k.startsWith("row-")) ConversationId(k.substring(4)) else null
 }
 
 /**
@@ -80,21 +80,23 @@ internal fun Modifier.dragSelect(enabled: Boolean, list: LazyListState, selectio
                     }
                     change.consume()
                     reach()
-                    val speed = when {
-                        y < edge -> (y - edge) / 6
-                        y > size.height - edge * 2 -> (y - size.height + edge * 2) / 6
+                    fun edgeSpeed() = when {
+                        y < edge -> (y - edge) * 10f
+                        y > size.height - edge * 2 -> (y - size.height + edge * 2) * 10f
                         else -> 0f
                     }
-                    if (speed == 0f) {
+                    if (edgeSpeed() == 0f) {
                         scroll?.cancel()
                         scroll = null
                     } else if (scroll?.isActive != true) {
                         scroll = scope.launch {
+                            var last = withFrameNanos { it }
                             while (isActive) {
-                                val pace = if (y < edge) (y - edge) / 6 else (y - size.height + edge * 2) / 6
-                                list.scrollBy(pace)
+                                val now = withFrameNanos { it }
+                                val delta = edgeSpeed() * ((now - last) / 1_000_000_000f)
+                                last = now
+                                if (list.scrollBy(delta) == 0f) break
                                 reach()
-                                delay(16)
                             }
                         }
                     }

@@ -145,6 +145,7 @@
     <string name="look_rule_words">શબ્દો</string>
     <string name="look_rule_sender_hint">નામ અથવા મોકલનાર ID</string>
     <string name="look_rule_words_hint">મેસેજમાંના શબ્દો</string>
+    <string name="look_whole_words">ફક્ત આખા શબ્દો</string>
     <string name="look_add_rule">નિયમ ઉમેરો</string>
     <string name="look_rule_on">આ નિયમ વાપરો</string>
     <string name="look_remove_rule">નિયમ કાઢો</string>

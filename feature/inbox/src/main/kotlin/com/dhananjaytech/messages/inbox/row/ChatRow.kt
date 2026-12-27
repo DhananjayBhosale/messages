@@ -3,6 +3,7 @@ package com.dhananjaytech.messages.inbox.row
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.sensitiveContent
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.Amount
@@ -41,12 +43,17 @@ import com.dhananjaytech.messages.design.component.IconTile
 import com.dhananjaytech.messages.design.component.MessageRow
 import com.dhananjaytech.messages.design.component.Money
 import com.dhananjaytech.messages.design.component.Tag
+import com.dhananjaytech.messages.design.component.pressScale
+import com.dhananjaytech.messages.design.component.reach
 import com.dhananjaytech.messages.design.component.smallTap
+import com.dhananjaytech.messages.design.component.tap
 import com.dhananjaytech.messages.design.motion.Springs
 import com.dhananjaytech.messages.design.motion.catches
 import com.dhananjaytech.messages.design.motion.shared
 import com.dhananjaytech.messages.design.text.asTextSize
+import com.dhananjaytech.messages.design.text.payColours
 import com.dhananjaytech.messages.design.theme.AppTheme
+import com.dhananjaytech.messages.design.theme.LocalCodesHiddenWhenShared
 import com.dhananjaytech.messages.design.theme.IconStyle
 import com.dhananjaytech.messages.inbox.R
 import com.dhananjaytech.messages.inbox.common.rememberPhoto
@@ -62,7 +69,7 @@ internal interface RowActions {
     fun copy(row: RowUi, code: Fact.Code)
     fun reveal(row: RowUi)
 
-    /** "Not sure": where does this belong? */
+    /** "Not sure", or a tap on the picture of a company: where does this belong? */
     fun sort(row: RowUi)
 
     /** The clock that codes run by. */
@@ -116,6 +123,8 @@ internal fun ChatRow(
     more: List<CustomAccessibilityAction> = emptyList(),
     /** Picture and name travel to the chat. False where one chat can stand in two rows of a page. */
     travels: Boolean = true,
+    /** A tap on the picture of a company asks for its category. A person's picture is part of the row. */
+    sorts: Boolean = false,
 ) {
     val locks = LocalLocks.current
     @Suppress("NAME_SHADOWING") val row = remember(row, locks) { locks.row(row) }
@@ -123,12 +132,14 @@ internal fun ChatRow(
     val copy = stringResource(DesignR.string.common_copy_code)
     val show = stringResource(DesignR.string.common_show)
     val sort = stringResource(R.string.inbox_not_sure_action)
+    val change = stringResource(R.string.inbox_change_category)
+    val picks = sorts && row.split && !row.locked && !selecting
     val fact = row.fact
     // The row was written while its code still worked.
     var over by remember(fact) { mutableStateOf(row.spokenOld != null && actions.now() >= ((fact as? Fact.Code)?.until ?: Long.MAX_VALUE)) }
     val lineAmount = sizes.oneLine && fact is Fact.Amount && (!fact.hidden || revealed)
-    val snippet = if (lineAmount) amountFirst(fact, row.snippet) else row.snippet
-    val spoken = remember(row, more, copy, show, sort) {
+    val snippet = if (lineAmount) amountFirst(fact, row.snippet) else row.snippet.payColours()
+    val spoken = remember(row, more, copy, show, sort, change, picks) {
         buildList {
             when (fact) {
                 is Fact.Code -> add(CustomAccessibilityAction(copy) { actions.copy(row, fact); true })
@@ -136,27 +147,44 @@ internal fun ChatRow(
                 else -> Unit
             }
             if ((fact as? Fact.Code)?.hidden == true || (fact as? Fact.Amount)?.hidden == true) add(CustomAccessibilityAction(show) { actions.reveal(row); true })
+            if (picks && fact != Fact.NotSure) add(CustomAccessibilityAction(change) { actions.sort(row); true })
             addAll(more)
         }
     }
     val dot = rememberDot(row, landed, dotDelay)
     // Large text needs the whole first line for the name. The time stands at the end of the second one.
     val below = AppTheme.bigText && !sizes.oneLine && row.time.isNotEmpty()
-    MessageRow(
-        row.title, snippet, if (below) "" else row.time,
-        leading = { PictureTile(row.picture, sizes.avatar, (if (travels) Modifier.shared("avatar-" + row.id.value) else Modifier).catches(landed)) },
-        onClick = { actions.open(row) }, onLongClick = { actions.hold(row) },
-        modifier = if (spoken.isEmpty() || selecting) modifier else modifier.semantics { customActions = spoken },
-        unread = dot.count, bold = bold, badgeModifier = dot.modifier, pinned = row.pinned, starred = row.starred, muted = row.muted, sim = row.sim, simName = row.simName, selecting = selecting, selected = selected, divider = divider,
-        spoken = row.spokenOld?.takeIf { over } ?: row.spoken, titleModifier = if (travels) Modifier.shared("name-" + row.id.value) else Modifier,
-        trailing = if (!below && (fact == null || lineAmount)) null else ({
-            // A code hangs out of its line, so the time keeps away from it.
-            if (below) Column(verticalArrangement = Arrangement.spacedBy(if (fact is Fact.Code) 6.dp else 0.dp), horizontalAlignment = Alignment.End) {
-                if (fact != null) FactView(row, fact, revealed, copied, actions) { over = true }
-                AppText(row.time, style = AppTheme.type.meta, color = AppTheme.colors.inkSoft, maxLines = 1)
-            } else if (fact != null && !lineAmount) FactView(row, fact, revealed, copied, actions) { over = true }
-        }),
-    )
+    // Replace just the row face on entry and exit. All visible rings start together.
+    androidx.compose.runtime.key(selecting) {
+        MessageRow(
+            row.title, snippet, if (below) "" else row.time,
+            leading = {
+                val picture = @Composable { PictureTile(row.picture, sizes.avatar, (if (travels) Modifier.shared("avatar-" + row.id.value) else Modifier).catches(landed)) }
+                if (picks) PicksCategory({ actions.sort(row) }, { actions.hold(row) }, picture) else picture()
+            },
+            onClick = { actions.open(row) }, onLongClick = { actions.hold(row) },
+            modifier = (if (row.secret && LocalCodesHiddenWhenShared.current) modifier.sensitiveContent(true) else modifier)
+                .then(if (spoken.isEmpty() || selecting) Modifier else Modifier.semantics { customActions = spoken }),
+            unread = dot.count, bold = bold, badgeModifier = dot.modifier, pinned = row.pinned, starred = row.starred, muted = row.muted, sim = row.sim, simName = row.simName, selecting = selecting, selected = selected, divider = divider,
+            spoken = row.spokenOld?.takeIf { over } ?: row.spoken, titleModifier = if (travels) Modifier.shared("name-" + row.id.value) else Modifier,
+            trailing = if (!below && (fact == null || lineAmount)) null else ({
+                // A code hangs out of its line, so the time keeps away from it.
+                if (below) Column(verticalArrangement = Arrangement.spacedBy(if (fact is Fact.Code) 6.dp else 0.dp), horizontalAlignment = Alignment.End) {
+                    if (fact != null) FactView(row, fact, revealed, copied, actions) { over = true }
+                    AppText(row.time, style = AppTheme.type.meta, color = AppTheme.colors.inkSoft, maxLines = 1)
+                } else if (fact != null && !lineAmount) FactView(row, fact, revealed, copied, actions) { over = true }
+            }),
+        )
+    }
+}
+
+/** Only the picture itself reacts, and only when the finger stays on it: a scroll or a swipe that begins here goes on. For TalkBack the row has a named action. */
+@Composable
+private fun PicksCategory(onPick: () -> Unit, onHold: () -> Unit, picture: @Composable () -> Unit) {
+    val touch = remember { MutableInteractionSource() }
+    Box(Modifier.clearAndSetSemantics { }) {
+        Box(Modifier.reach(Modifier.tap(role = null, ink = false, source = touch, onLongClick = onHold, onClick = onPick)).pressScale(touch, 0.92f)) { picture() }
+    }
 }
 
 /** The unread dot of a row. It stays for a moment after the count is gone, so it can shrink away. */
@@ -198,7 +226,7 @@ private fun amountFirst(fact: Fact.Amount, rest: AnnotatedString): AnnotatedStri
     }
     return remember(fact, rest, ink) {
         buildAnnotatedString {
-            withStyle(SpanStyle(ink, fontWeight = FontWeight(650))) { append(fact.text) }
+            withStyle(SpanStyle(ink, fontWeight = FontWeight(650), fontFeatureSettings = "tnum")) { append(fact.text) }
             append(" ")
             append(rest)
         }

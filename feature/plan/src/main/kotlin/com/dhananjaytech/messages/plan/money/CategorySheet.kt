@@ -46,8 +46,8 @@ import com.dhananjaytech.messages.plan.common.spendPicture
 /** All spending categories with SpendSense's pictures. A tap chooses and closes. */
 @Composable
 internal fun CategorySheet(entry: MoneyEntry, onDismiss: () -> Unit, onCorrect: () -> Unit, onPick: (CategoryIcon, Boolean) -> Unit) {
-    var always by rememberSaveable { mutableStateOf(true) }
-    val name = entry.counterparty?.takeIf { it.isNotBlank() }
+    var always by rememberSaveable { mutableStateOf(false) }
+    val name = entry.counterparty?.takeIf { it.isNotBlank() && entry.teaches }
     val now = spendPicture(entry.spendCategory)
     val haptics = AppTheme.haptics
     AppSheet(onDismiss, title = stringResource(DesignR.string.common_category), scrolls = false) { closer ->

@@ -12,6 +12,7 @@ import com.dhananjaytech.messages.model.CategoryOrigin
 import com.dhananjaytech.messages.model.CategoryRepository
 import com.dhananjaytech.messages.model.CleanUpRepository
 import com.dhananjaytech.messages.model.Conversation
+import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.ConversationFilter
 import com.dhananjaytech.messages.model.Correction
 import com.dhananjaytech.messages.model.Folder
@@ -43,6 +44,7 @@ import com.dhananjaytech.messages.model.defaultCategory
 import com.dhananjaytech.messages.model.isMoney
 import com.dhananjaytech.messages.model.settings.CleanUpRule
 import com.dhananjaytech.messages.model.settings.HomeSectionKind
+import com.dhananjaytech.messages.model.settings.LockScope
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
@@ -85,7 +87,7 @@ internal class FakeCategories(private val graph: FakeAppGraph) : CategoryReposit
             categories = d.categories.filter { it.id != id },
             rules = d.rules.filter { it.target != id },
             conversations = d.conversations.map { c ->
-                if (c.category == id) c.copy(category = d.view(c).last?.insight?.kind?.defaultCategory() ?: CategoryId.PERSONAL) else c
+                if (c.category == id) c.copy(category = d.view(c).last?.insight?.defaultCategory() ?: CategoryId.PERSONAL) else c
             },
         )
     }
@@ -111,7 +113,8 @@ internal class FakeCategories(private val graph: FakeAppGraph) : CategoryReposit
 internal class FakeHome(private val graph: FakeAppGraph) : HomeRepository {
     override fun content(sim: SimFilter): Flow<List<HomeContent>> = combine(graph.db, graph.settings.settings) { d, s ->
         val now = graph.clock.now()
-        val upcoming = d.reminders.filter { !it.done }.sortedBy { it.at ?: Long.MAX_VALUE }
+        // As the real one: only what surely came on another SIM is left out.
+        val upcoming = d.reminders.filter { r -> !r.done && (sim == SimFilter.All || d.messages.firstOrNull { it.id == r.sourceMessageId }.let { it?.simId == null || sim.matches(it) }) }.sortedBy { it.at ?: Long.MAX_VALUE }
         fun of(vararg kinds: ReminderKind) = upcoming.filter { it.kind in kinds }
         s.home.sections.filter { it.on }.mapNotNull { section ->
             val n = section.count.coerceAtLeast(1)
@@ -126,7 +129,7 @@ internal class FakeHome(private val graph: FakeAppGraph) : HomeRepository {
                 HomeSectionKind.PARCELS -> of(ReminderKind.PARCEL).take(n).ifEmpty { null }?.let { HomeContent.Parcels(section, it) }
                 HomeSectionKind.REMINDERS -> of(ReminderKind.FILM, ReminderKind.EVENT, ReminderKind.DOCTOR, ReminderKind.CALL_BACK, ReminderKind.OWN)
                     .take(n).ifEmpty { null }?.let { HomeContent.Reminders(section, it) }
-                HomeSectionKind.BALANCES -> d.accounts.filter { !it.hidden && s.money.balances }.take(n).ifEmpty { null }?.let { HomeContent.Balances(section, it) }
+                HomeSectionKind.BALANCES -> d.accounts.filter { a -> !a.hidden && s.money.balances && (sim == SimFilter.All || a.simId == (sim as? SimFilter.One)?.simId) }.take(n).ifEmpty { null }?.let { HomeContent.Balances(section, it) }
                 HomeSectionKind.PINNED -> d.list(ConversationFilter(sim = sim, pinned = true)).take(n).ifEmpty { null }?.let { HomeContent.Pinned(section, it) }
                 HomeSectionKind.UNREAD -> d.list(ConversationFilter(sim = sim, unreadOnly = true)).ifEmpty { null }?.let { HomeContent.Unread(section, it.take(n), it.size) }
                 HomeSectionKind.SHORTCUTS -> HomeContent.Shortcuts(section, HomeShortcut.entries.take(n))
@@ -234,11 +237,15 @@ internal class FakeMoney(private val graph: FakeAppGraph) : MoneyRepository {
             directionSure = old.directionSure || correction.incoming != null,
         )
         val message = d.messages.firstOrNull { it.id == messageId } ?: unread?.message
-        val saved = if (!remember || message == null) emptyList() else listOf(
+        val learns = remember && old.teaches
+        // As the real one: the category of a shop reaches its other payments, but not one that the user has fixed itself.
+        val shop = correction.spendCategory?.takeIf { learns && old.counterparty != null }
+        fun MoneyEntry.learned() = if (shop == null || corrected || incoming != fixed.incoming || !counterparty.equals(old.counterparty, ignoreCase = true)) this else copy(spendCategory = shop)
+        val saved = if (!learns || message == null) emptyList() else listOf(
             SavedCorrection("fix-${messageId.value}", message.insight?.sender?.groupKey ?: message.address, old.counterparty, correction, graph.clock.now()),
         )
         d.copy(
-            entries = d.entries.filter { it.messageId != messageId } + listOfNotNull(fixed.takeIf { !correction.notMoney }),
+            entries = d.entries.filter { it.messageId != messageId }.map { it.learned() } + listOfNotNull(fixed.takeIf { !correction.notMoney }),
             notRecognised = d.notRecognised.filter { it.message.id != messageId },
             corrections = d.corrections.filter { old2 -> saved.none { it.id == old2.id } } + saved,
         )
@@ -263,10 +270,13 @@ internal class FakeSearch(private val graph: FakeAppGraph) : SearchRepository {
         if (q.isEmpty) return emptyList()
         val chats = conversations.associateBy { it.id }
         val text = q.text.trim()
+        // As the real one: a hit would tell what is in a locked chat.
+        val lock = graph.settings.settings.value.lock
+        val closed = if (lock.locks(LockScope.CHOSEN_CHATS) && !graph.lock.unlocked(LockScope.CHOSEN_CHATS).value) lock.chats else emptySet()
         return messages.asSequence().filter { m ->
             val chat = chats[m.conversationId] ?: return@filter false
             val amount = m.amount()?.minor
-            m.binnedAt == null &&
+            m.binnedAt == null && m.conversationId !in closed &&
                 (text.isEmpty() || m.body.contains(text, true) || chat.title.contains(text, true) || m.address.contains(text, true)) &&
                 (q.category == null || q.category == CategoryId.ALL || chat.category == q.category) &&
                 q.sim.matches(m) &&
@@ -285,9 +295,13 @@ internal class FakeSearch(private val graph: FakeAppGraph) : SearchRepository {
         }.toList()
     }
 
-    override fun search(query: SearchQuery): Flow<PagingData<SearchHit>> = db.map { it.hits(query) }.distinctUntilChanged().map { onePage(it) }
+    private fun found(q: SearchQuery) = combine(db, graph.settings.settings, graph.lock.unlocked(LockScope.CHOSEN_CHATS)) { d, _, _ -> d.hits(q) }
 
-    override fun count(query: SearchQuery): Flow<Int> = db.map { it.hits(query).size }.distinctUntilChanged()
+    override fun search(query: SearchQuery): Flow<PagingData<SearchHit>> = found(query).distinctUntilChanged().map { onePage(it) }
+
+    override fun count(query: SearchQuery): Flow<Int> = found(query).map { it.size }.distinctUntilChanged()
+
+    override suspend fun all(query: SearchQuery): Map<MessageId, ConversationId> = db.value.hits(query).associate { it.message.id to it.message.conversationId }
 
     override suspend fun hit(query: SearchQuery, place: Int): SearchHit? = db.value.hits(query).getOrNull(place)
 

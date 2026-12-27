@@ -12,12 +12,17 @@ import java.util.Locale
 
 private const val NUMBER = """\p{Nd}+(?:[,٬]\p{Nd}+)*(?:[.٫]\p{Nd}{1,2})?"""
 
-/** A currency and a number. "hours 5" has no "rs", but "ofRs.500" has. */
-private val signed = Regex("""(?:(?<![\p{L}\p{M}])(?i:rs\.?|inr)|(?<=[a-z])(?:Rs\.?|INR)|₹)\s*$NUMBER""")
+/** The other currencies that `currencies.txt` of the engine knows. The rare ones only in capitals: "php 8" and "try 5" are no amounts. */
+private const val NAMES = """(?i:usd|eur|gbp|aed|sgd|cad|aud|jpy)|SAR|QAR|KWD|OMR|BHD|MYR|NZD|HKD|CNY|KRW|IDR|THB|PHP|VND|BDT|NPR|LKR|PKR|NGN|KES|GHS|ZAR|BRL|MXN|TRY|RUB|CHF|SEK|PLN|EGP"""
+const val FOREIGN_CURRENCY: String = """(?:(?<![\p{L}\p{M}])(?:$NAMES|(?:US|NZ|HK|[SACR])\$)|[$€£¥₩฿₱₫৳₦₺₽])"""
+
+/** A currency and a number, or a number and a currency: "1250 JPY", "1250 Rs". "hours 5" has no "rs", but "ofRs.500" has.
+ * "4521 rupees 500" does not say which one it is, so both go, each for itself: one of them can be part of a phone number that stays. */
+private val signed = Regex("""(?:(?<![\p{L}\p{M}])(?i:rs\.?|inr|rupees?)|(?<=[a-z])(?:Rs\.?|INR)|₹)\s*$NUMBER|(?<=(?i:rupees?)\s{1,2})$NUMBER|$FOREIGN_CURRENCY\s{0,2}(?:\p{Nd}+(?:[,٬]\p{Nd}+)*[.٫]\p{Nd}{3}(?!\p{Nd})|$NUMBER)|(?<![\p{L}\p{Nd}*#.,])\p{Nd}+(?:[,٬]\p{Nd}+)*(?:[.٫]\p{Nd}{1,3})?\s{0,2}(?:(?i:rupees?)(?![\p{L}\p{M}])|(?:$NAMES|(?i:rs|inr)|[$€£¥₩฿₱₫৳₦₺₽₹])(?![\p{L}\p{M}\p{Nd}]|\.?\s{0,2}\p{Nd}))""")
 private val number = Regex(NUMBER)
 
 /** Another currency just before the number belongs to the amount. */
-private val currency = Regex("""(?:(?<![\p{L}\p{M}])(?i:usd|eur|gbp|aed|sgd|cad|aud)|[$€£])\s{0,2}$""")
+private val currency = Regex("""$FOREIGN_CURRENCY\s{0,2}$""")
 private val unit = Regex("""(?i)(?:rs|inr|rupees?|usd|only)(?!\p{L})""")
 
 /** "98765 43210", "1800 123 4567", "+91 22 5550 0142": groups that belong to one phone number. */

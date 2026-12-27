@@ -107,6 +107,16 @@ class ImportTest : DataTest() {
         assertEquals("important", inbox().single().last!!.body)
     }
 
+    /** "Delete" on a notification that was there before the first import came to its message. */
+    @Test fun deletedBeforeTheImportStaysInTheBin() = test {
+        val id = phone.sms("+919000000001", "dinner?", NOW - MIN)
+        val arrived = data.arrival(Ref(Source.SMS, id))!!
+        data.messages.apply(setOf(arrived.message.id), MessageAction.DELETE)
+        data.syncer.sync()
+        assertEquals(emptyList(), inbox())
+        assertEquals(NOW, data.messages.message(arrived.message.id).first()?.binnedAt)
+    }
+
     @Test fun marksFollowAMessageToItsNewId() = test {
         phone.sms("+919876500001", "keep me", NOW - 5 * MIN)
         phone.sms("+919876500001", "other", NOW - 4 * MIN)
@@ -236,6 +246,20 @@ class ImportTest : DataTest() {
         data.syncer.sync()
         assertEquals(DeliveryState.DELIVERED, data.messages.message(id).first()!!.state)
         assertEquals(2, total())
+    }
+
+    @Test fun aMessageThatGoesOutAtOnceCountsAsSending() = test {
+        phone.sms("+919000000011", "stuck for ever", NOW - DAY, type = 4)
+        data.syncer.sync()
+        assertFalse(data.messages.isSending().first())
+        val stored = phone.sms("+919000000011", "goes out now", NOW, type = 4)
+        data.changed(Ref(Source.SMS, stored))
+        phone.sms("+919000000011", "a newer one", NOW + 1_000)
+        data.syncer.sync()
+        assertTrue(data.messages.isSending().first())
+        phone.db.execSQL("UPDATE sms SET type = 2 WHERE _id = $stored")
+        data.changed(Ref(Source.SMS, stored))
+        assertFalse(data.messages.isSending().first())
     }
 
     @Test fun aCancelledOutboxMessageDisappears() = test {

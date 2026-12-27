@@ -33,7 +33,12 @@ import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.common.Cue
 import com.dhananjaytech.messages.chat.text.TextLink
 import com.dhananjaytech.messages.chat.text.findLinks
+import com.dhananjaytech.messages.design.text.payColours
+import com.dhananjaytech.messages.design.text.withPay
 import com.dhananjaytech.messages.design.theme.AppTheme
+import com.dhananjaytech.messages.intel.Detail
+import com.dhananjaytech.messages.model.payee
+import com.dhananjaytech.messages.model.placeOf
 import kotlin.math.abs
 
 /** The text that the find bar looks for, so every bubble can mark it. */
@@ -69,17 +74,28 @@ internal inline fun TextLayoutResult.pieces(words: IntRange, each: (line: Int, f
     }
 }
 
-/** A message's words with links that can be tapped and found words marked. With [maxLines] it is cut, but never while it holds a found word. */
+/**
+ * A message's words with links that can be tapped and found words marked. With [maxLines] it is cut, but never while it
+ * holds a found word. The [code] of a payment gives the amount and the merchant their colours, as they can be read
+ * on the [ground]; covered amounts have none.
+ */
 @Composable
 internal fun BubbleText(
     text: String, ink: Color, scale: Float, modifier: Modifier = Modifier, style: TextStyle = AppTheme.type.bubble,
-    marks: List<IntRange> = emptyList(), mark: Color = Color.Unspecified, underline: Underline? = null, maxLines: Int = Int.MAX_VALUE, onLink: ((TextLink) -> Unit)?,
+    marks: List<IntRange> = emptyList(), mark: Color = Color.Unspecified, underline: Underline? = null, maxLines: Int = Int.MAX_VALUE, code: Detail.Otp? = null, ground: Color = AppTheme.colors.card, onLink: ((TextLink) -> Unit)?,
 ) {
     val find = LocalFind.current()
     val links = remember(text) { findLinks(text) }
-    val shown: AnnotatedString = remember(text, find, ink, links, marks, onLink) {
+    val scaled = remember(style, scale) { if (scale == 1f) style else style.copy(fontSize = style.fontSize * scale) }
+    val matches = remember(text, find) { text.places(find) }
+    if (links.isEmpty() && marks.isEmpty() && matches.isEmpty() && code?.amount == null && underline == null) {
+        BasicText(text, modifier, scaled, overflow = TextOverflow.Ellipsis, maxLines = maxLines, color = ColorProducer { ink })
+        return
+    }
+    val paid = remember(text, code) { text.withPay(code?.amount?.let(text::placeOf), code?.payee) }.payColours(ground)
+    val shown: AnnotatedString = remember(paid, matches, ink, links, marks, mark, onLink) {
         buildAnnotatedString {
-            append(text)
+            append(paid)
             val plain = TextLinkStyles(
                 SpanStyle(textDecoration = TextDecoration.Underline, fontWeight = FontWeight.Medium),
                 pressedStyle = SpanStyle(background = ink.copy(alpha = 0.16f)),
@@ -88,11 +104,11 @@ internal fun BubbleText(
                 addLink(LinkAnnotation.Clickable(link.target, plain) { onLink(link) }, link.range.first, link.range.last + 1)
             }
             marks.forEach { addStyle(SpanStyle(background = mark), it.first, it.last + 1) }
-            text.places(find).forEach { addStyle(FoundWords, it.first, it.last + 1) }
+            matches.forEach { addStyle(FoundWords, it.first, it.last + 1) }
         }
     }
     // Compose gives every link its own place without words. TalkBack gets each link as an action with its text instead.
-    val open = stringResource(R.string.chat_open_this)
+    val open = if (links.isEmpty() || onLink == null) "" else stringResource(R.string.chat_open_this)
     val spoken = if (onLink == null || links.isEmpty()) Modifier else Modifier.clearAndSetSemantics {
         this.text = shown
         customActions = links.map { link -> CustomAccessibilityAction(open.format(text.substring(link.range))) { onLink(link); true } }
@@ -111,8 +127,8 @@ internal fun BubbleText(
         }
     }
     BasicText(
-        shown, modifier.then(spoken).then(drawn), if (scale == 1f) style else style.copy(fontSize = style.fontSize * scale),
+        shown, modifier.then(spoken).then(drawn), scaled,
         if (underline == null) null else { layout -> lines = layout }, TextOverflow.Ellipsis,
-        maxLines = if (text.places(find).isEmpty()) maxLines else Int.MAX_VALUE, color = ColorProducer { ink },
+        maxLines = if (matches.isEmpty()) maxLines else Int.MAX_VALUE, color = ColorProducer { ink },
     )
 }

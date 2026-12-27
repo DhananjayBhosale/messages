@@ -74,7 +74,7 @@ internal class ListModel(private val graph: AppGraph, val kind: ListKind, privat
     fun act(ids: Set<ConversationId>, action: ConversationAction) { if (ids.isNotEmpty()) writes.write { graph.conversations.apply(ids, action) } }
     fun act(id: MessageId, action: MessageAction) = writes.write { graph.messages.apply(setOf(id), action) }
     fun empty() = writes.write { graph.messages.emptyBin() }
-    fun all(then: (Set<ConversationId>) -> Unit) { viewModelScope.launch { then(graph.conversations.top(filter, Int.MAX_VALUE).first().mapTo(LinkedHashSet()) { it.id }) } }
+    fun all(then: (Set<ConversationId>) -> Unit) { viewModelScope.launch { then(graph.conversations.ids(filter).first()) } }
 
     /** What lies in the bin from one chat. */
     fun binned(id: ConversationId): Flow<PagingData<Message>> = graph.messages.paged(id, binned = true)

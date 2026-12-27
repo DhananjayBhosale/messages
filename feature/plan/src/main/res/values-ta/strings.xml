@@ -39,7 +39,6 @@
     <string name="plan_not_paid_named">%1$s இன்னும் கட்டவில்லை</string>
     <string name="plan_mark_done">முடிந்ததாகக் குறி</string>
     <string name="plan_mark_done_named">%1$s முடிந்ததாகக் குறி</string>
-    <string name="plan_mark_received_named">%1$s வந்துவிட்டது</string>
     <string name="plan_snooze_hour">1 மணிநேரம் கழித்து நினைவூட்டு</string>
     <string name="plan_snooze_tomorrow">நாளை நினைவூட்டு</string>
     <string name="plan_snoozed_until">பிறகு நினைவூட்டும்: %1$s</string>
@@ -51,6 +50,9 @@
     <string name="plan_returned_on">ரிட்டர்ன் ஆனது %1$s</string>
     <string name="plan_expected_on">எதிர்பார்த்த தேதி %1$s</string>
     <string name="plan_done_on">முடிந்தது %1$s</string>
+    <string name="plan_show_all">முழுவதும் காட்டு</string>
+    <string name="plan_older_message">முந்தைய மெசேஜ்</string>
+    <string name="plan_newer_message">அடுத்த மெசேஜ்</string>
     <string name="plan_open_message">மெசேஜைத் திற</string>
     <string name="plan_card_bill">கார்டு பில்</string>
     <string name="plan_call_back">திரும்ப அழைக்கவும்</string>

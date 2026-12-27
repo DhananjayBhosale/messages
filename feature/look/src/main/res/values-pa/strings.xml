@@ -145,6 +145,7 @@
     <string name="look_rule_words">ਸ਼ਬਦ</string>
     <string name="look_rule_sender_hint">ਨਾਂ ਜਾਂ ਭੇਜਣ ਵਾਲੇ ਦੀ ID</string>
     <string name="look_rule_words_hint">ਮੈਸੇਜ ਵਿਚਲੇ ਸ਼ਬਦ</string>
+    <string name="look_whole_words">ਸਿਰਫ਼ ਪੂਰੇ ਸ਼ਬਦ</string>
     <string name="look_add_rule">ਨਿਯਮ ਸ਼ਾਮਲ ਕਰੋ</string>
     <string name="look_rule_on">ਇਹ ਨਿਯਮ ਵਰਤੋ</string>
     <string name="look_remove_rule">ਨਿਯਮ ਹਟਾਓ</string>

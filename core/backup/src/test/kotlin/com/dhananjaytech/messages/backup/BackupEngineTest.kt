@@ -3,8 +3,12 @@ package com.dhananjaytech.messages.backup
 import com.dhananjaytech.messages.backup.appdata.ChatState
 import com.dhananjaytech.messages.backup.appdata.LinkedReminder
 import com.dhananjaytech.messages.backup.appdata.MessageMarks
+import com.dhananjaytech.messages.backup.crypto.LockedFile
+import com.dhananjaytech.messages.backup.crypto.Unlock
 import com.dhananjaytech.messages.backup.drive.DriveAccess
 import com.dhananjaytech.messages.backup.drive.DriveClient
+import com.dhananjaytech.messages.backup.drive.GoogleSignIn
+import com.dhananjaytech.messages.backup.drive.SignInAnswer
 import com.dhananjaytech.messages.backup.exchange.XmlExport
 import com.dhananjaytech.messages.backup.store.MessageRef
 import com.dhananjaytech.messages.intel.Money
@@ -41,6 +45,7 @@ import com.dhananjaytech.messages.model.settings.ChatOverrides
 import com.dhananjaytech.messages.model.settings.FontChoice
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockSettings
+import com.dhananjaytech.messages.model.settings.SettingsCodec
 import com.dhananjaytech.messages.model.settings.LookSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,8 +68,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlinx.serialization.json.Json
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+
+private const val PASSWORD = "long password"
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackupEngineTest {
@@ -84,10 +92,13 @@ class BackupEngineTest {
         val parts = FakePhone(AppSettings(backup = choice))
         val documents = DiskDocuments()
         val files = File(temp.root, "private-$name")
-        val usesDrive = drive
+        /** False = a build without Google. It counts from the next [open]. */
+        var usesDrive = drive
         /** The user removed the Google account from the phone. */
         var accountGone = false
         val scheduled = java.util.concurrent.CopyOnWriteArrayList<BackupSettings>()
+        /** Whether somebody was signed in at each of [scheduled]. */
+        val signedIn = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
         var onToken: () -> Unit = {}
         var onSeal: () -> Unit = {}
         var onUnseal: () -> Unit = {}
@@ -108,23 +119,34 @@ class BackupEngineTest {
                     job.join()
                     (job.getCompletionExceptionOrNull() as? Died)?.let { throw it }
                 }
-                override suspend fun schedule(settings: BackupSettings, signedIn: Boolean, after: BackupTarget?, soon: Boolean) { scheduled += settings }
+                override suspend fun schedule(settings: BackupSettings, signedIn: Boolean, after: BackupTarget?, soon: Boolean) { this@Phone.signedIn += signedIn; scheduled += settings }
                 override fun cancelRunning() { running?.cancel() }
             }
             val access = object : DriveAccess {
                 override suspend fun token() = onToken().let { if (accountGone) throw BackupException(BackupProblem.SIGN_IN_NEEDED) else google.goodToken }
                 override suspend fun forget(token: String) = Unit
             }
+            val door = object : GoogleSignIn {
+                override suspend fun authorize(email: String?) = SignInAnswer(google.goodToken, null)
+                override fun openWindow(email: String?) = Unit
+                override fun forAccount(email: String) = access
+            }
             it = BackupEngine(
                 store = parts.store, content = parts.content, settings = parts.settings, documents = documents, sealer = sealer, jobs = jobs, scope = scope,
-                files = files, scratch = File(temp.root, "scratch"), google = null,
-                accessFor = if (usesDrive) { _ -> access } else null, driveFor = { DriveClient(it, google.url, pause = {}) },
+                files = files, scratch = File(temp.root, "scratch"), google = if (usesDrive) door else null, driveFor = { DriveClient(it, google.url, pause = {}) },
                 network = { net }, freeBytes = { free }, device = "Test phone", appVersion = "1", now = { time }, zone = { zone },
             )
             return it
         }
         suspend fun changeAccount(email: String) { google.email = email; accountGone = false; engine.finishSignIn("token-1"); engine.state.first { it.driveAccount == email } }
-        suspend fun signIn() { engine.finishSignIn("token-1"); engine.state.first { it.driveAccount != null }; settings.settings.first { it.backup.toDrive } }
+        /** Only the account, as for a restore on a new phone. */
+        suspend fun signInOnly() { engine.finishSignIn("token-1"); engine.state.first { it.driveAccount != null } }
+        /** Drive as the Backup page turns it on: the password, the account, the switch. */
+        suspend fun signIn() {
+            if (!engine.hasPassword) assertIs<PasswordResult.Saved>(engine.setPassword(PASSWORD, PASSWORD))
+            signInOnly()
+            settings.update { it.copy(backup = it.backup.copy(toDrive = true)) }
+        }
         val settings get() = parts.settings
         val store get() = parts.store
     }
@@ -177,7 +199,8 @@ class BackupEngineTest {
         assertEquals(old.parts.data.chats, new.parts.data.chats)
         assertEquals(listOf(tab), new.parts.categories.categories.value)
         // SIM numbers mean nothing on this phone.
-        assertEquals(listOf(rule, simRule.copy(enabled = false)), new.parts.categories.rules.value)
+        // The newest rule wins, so the order counts.
+        assertEquals(listOf(simRule.copy(enabled = false), rule), new.parts.categories.rules.value)
         assertEquals("lottery", new.parts.spam.blockRules.value.single().value)
         val settings = new.settings.settings.value
         assertEquals(FontChoice.MONO, settings.look.font)
@@ -198,6 +221,22 @@ class BackupEngineTest {
         assertEquals(2, own.size)
         assertTrue(own.all { it.endsWith(".zip") } && own.last().contains("181620"), own.toString())
         assertTrue(names().containsAll(listOf("holiday.zip", "sms-backup-20200101-000000-abcdef.zip")))
+    }
+
+    @Test fun `messages that are taken away on the way never cost the good copy`() = runBlocking {
+        val phone = Phone("a", BackupSettings(localFolder = folder.path, includePictures = true, keepFiles = 1))
+        phone.store.add(mms(1), picture(1_000))
+        phone.engine.backUp(BackupTarget.LOCAL_FILE)
+        val good = names()
+        val bytes = File(folder, good.single()).readBytes()
+        val madeAt = assertNotNull(phone.engine.state.value.lastLocalAt)
+        time += 60_000
+        phone.store.onReadMms = { phone.store.readable = false }
+        phone.engine.backUp(BackupTarget.LOCAL_FILE)
+        assertEquals(BackupError.NOT_DEFAULT_APP, phone.engine.state.value.errors[BackupTarget.LOCAL_FILE])
+        assertEquals(good, names())
+        assertTrue(bytes.contentEquals(File(folder, good.single()).readBytes()))
+        assertEquals(madeAt, phone.engine.state.value.lastLocalAt)
     }
 
     @Test fun `says when the folder is gone and when the card is full, and keeps the old copy`() = runBlocking {
@@ -375,6 +414,42 @@ class BackupEngineTest {
         assertFalse(new.engine.importSettings(file))
     }
 
+    /** Look > Developer options wrote such files up to 0.3.2, as they are inside the app. */
+    @Test fun `a settings file of the older kind opens, without the SIMs of the other phone`() = runBlocking {
+        val sale = SortRule("a", CategoryId.OFFERS, listOf(RuleCondition.BodyContains("sale")))
+        val onSim = SortRule("b", CategoryId.PERSONAL, listOf(RuleCondition.OnSim(SimId(3))))
+        val there = AppSettings(
+            look = LookSettings(font = FontChoice.SERIF), sims = SimSettings(newMessagesWith = SimChoice(SimRule.FIXED, SimId(3))),
+            chats = mapOf(ConversationId("tel:+919000000001") to ChatOverrides(simId = SimId(3))), backup = BackupSettings(localFolder = "content://there", schedule = BackupSchedule.DAILY), phoneId = "there",
+        )
+        val file = File(temp.root, "settings.json")
+        file.writeText(SettingsCodec.encode(there).dropLast(1) + ""","organiser":{"rules":[${Json.encodeToString(SortRule.serializer(), sale)},${Json.encodeToString(SortRule.serializer(), onSim)}]}}""")
+        val new = Phone("new", BackupSettings())
+        new.settings.update { it.copy(phoneId = "here", lock = LockSettings(LockScope.WHOLE_APP)) }
+        val before = new.settings.settings.value
+        assertTrue(new.engine.importSettings(file.path))
+        assertEquals(before.copy(look = there.look), new.settings.settings.value)
+        assertEquals(setOf(sale, onSim.copy(enabled = false)), new.parts.categories.rules.value.toSet())
+        // An export of an app with nothing changed holds only a version. Other JSON is no settings file.
+        file.writeText("""{"version":1}""")
+        assertTrue(new.engine.importSettings(file.path))
+        for (text in listOf("{}", "[1]", """{"version":1,"look":{}}""")) { file.writeText(text); assertFalse(new.engine.importSettings(file.path), text) }
+    }
+
+    @Test fun `the settings file needs no message, also when a reminder came from one`() = runBlocking {
+        val old = Phone("old")
+        val bill = MessageRef(MessageRef.Kind.SMS, old.store.add(sms(1, "Bill Rs.500")))
+        old.parts.data.reminders = listOf(LinkedReminder(Reminder(ReminderId("r"), ReminderKind.BILL, "Bill", at = 5), source = bill))
+        old.settings.update { it.copy(look = LookSettings(font = FontChoice.SERIF)) }
+        old.store.readable = false
+        val file = File(temp.root, "settings.json").path
+        old.engine.exportSettings(file)
+        assertNull(old.engine.problem.value)
+        val new = Phone("new")
+        assertTrue(new.engine.importSettings(file))
+        assertEquals(FontChoice.SERIF, new.settings.settings.value.look.font)
+    }
+
     /** A page may go on with a setting that is only in memory. The backup may not: it says that nothing was stored. */
     @Test fun `settings that find no room are never said to be stored`() = runBlocking {
         val old = Phone("old")
@@ -386,13 +461,11 @@ class BackupEngineTest {
         assertFalse(phone.engine.importSettings(file))
         assertEquals(BackupError.NO_SPACE, phone.engine.state.value.jobError)
         assertEquals(LookSettings(), phone.settings.settings.value.look)
-        // Its own phone: here the error can come only from the sign-in.
+        // The sign-in stores no setting, so it works here too. The switch that signing out turns off is one.
         val other = Phone("b")
         other.settings.full = true
+        other.signInOnly()
         assertNull(other.engine.state.value.error)
-        other.engine.finishSignIn("token-1")
-        until { other.engine.state.value.error == BackupError.NO_SPACE }
-        assertFalse(other.settings.settings.value.backup.toDrive)
         kotlin.test.assertFailsWith<java.io.IOException> { other.engine.setDriveAccount(null) }
         assertNull(other.engine.state.value.driveAccount) // signed out all the same
     }
@@ -405,13 +478,16 @@ class BackupEngineTest {
         repeat(3) { old.engine.backUp(BackupTarget.GOOGLE_DRIVE); time += 60_000 }
         assertNull(old.engine.problem.value)
         assertEquals(1, google.files.size)
-        assertEquals(setOf("state.json"), old.files.list()!!.toSet()) // no copy of the messages stays behind
+        assertEquals(setOf("state.json", "keys.bin"), old.files.list()!!.toSet()) // no copy of the messages stays behind
 
         val new = Phone("new", BackupSettings())
         new.engine.restore(null)
         assertEquals(BackupError.SIGN_IN_NEEDED, new.engine.state.value.error)
-        new.signIn()
+        new.signInOnly()
+        assertFalse(new.settings.settings.value.backup.toDrive) // a restore switches no backup on
         new.engine.restore(null)
+        assertEquals(BackupError.PASSWORD_NEEDED, new.engine.state.value.error)
+        new.engine.restore(null, PASSWORD)
         assertEquals(1, new.store.sms.size)
         new.engine.setDriveAccount(null)
         assertNull(new.engine.state.value.driveAccount)
@@ -446,6 +522,38 @@ class BackupEngineTest {
         assertFalse(without.engine.isDriveSetUp)
         without.engine.signInToDrive()
         assertEquals(BackupProblem.DRIVE_NOT_SET_UP, without.engine.problem.value)
+    }
+
+    /** The account and the switch of an earlier build with Google are there, and this build has no Google. */
+    @Test fun `a build without Google shows and does nothing for Drive`() = runBlocking {
+        val phone = Phone("a")
+        phone.store.add(sms(1))
+        phone.signIn()
+        assertEquals(Outcome.DONE, phone.engine.runBackup(BackupTarget.GOOGLE_DRIVE))
+        phone.accountGone = true
+        phone.engine.runBackup(BackupTarget.GOOGLE_DRIVE) // leaves an error
+        assertNotNull(phone.engine.state.value.error)
+
+        phone.usesDrive = false
+        phone.signedIn.clear()
+        phone.engine = phone.open().apply { start() }
+        until { phone.signedIn.isNotEmpty() }
+        assertEquals(Outcome.CANCELLED, phone.engine.runBackup(BackupTarget.GOOGLE_DRIVE)) // a job that was planned before
+        phone.engine.planNext(BackupTarget.GOOGLE_DRIVE, done = false)
+        assertEquals(setOf(false), phone.signedIn.toSet()) // so its schedule ends
+        phone.engine.state.value.run {
+            assertNull(driveAccount); assertNull(lastDriveAt); assertNull(error)
+            assertFalse(BackupTarget.GOOGLE_DRIVE in keptFiles)
+        }
+        assertNull(phone.engine.problem.value)
+        assertEquals(Outcome.DONE, phone.engine.runBackup(BackupTarget.LOCAL_FILE))
+        assertTrue(phone.settings.settings.value.backup.toDrive) // the choice stays
+
+        phone.usesDrive = true
+        phone.accountGone = false
+        phone.engine = phone.open()
+        assertNotNull(phone.engine.state.value.driveAccount)
+        assertEquals(Outcome.DONE, phone.engine.runBackup(BackupTarget.GOOGLE_DRIVE))
     }
 
     /** A phone with an upload to the first account that stopped after the first of three pieces. */
@@ -503,15 +611,15 @@ class BackupEngineTest {
         assertNull(phone.engine.problem.value)
     }
 
-    @Test fun `an open copy is not sent any more after a password was set`() = runBlocking {
+    @Test fun `a copy with the old password is not sent any more after a new one`() = runBlocking {
         val phone = Phone("a", BackupSettings(includePictures = true))
         phone.store.add(mms(1), kotlin.random.Random(1).nextBytes(9_000_000))
         phone.signIn()
-        google.onPiece = { if (it == 1) runBlocking { phone.engine.setPassword("long password", "long password") } }
+        google.onPiece = { if (it == 1) runBlocking { phone.engine.setPassword("other password", "other password") } }
         phone.engine.runBackup(BackupTarget.GOOGLE_DRIVE)
         assertEquals(emptyList(), google.files.keys.toList())
         assertEquals(Outcome.DONE, phone.engine.runBackup(BackupTarget.GOOGLE_DRIVE))
-        assertTrue(google.names.getValue(google.files.keys.single()).endsWith(".smsbackup"))
+        assertEquals(1, messagesIn(google.files.values.single(), "other password"))
     }
 
     @Test fun `a removed account leaves no copy behind and says so`() = runBlocking {
@@ -644,18 +752,17 @@ class BackupEngineTest {
         val after = Phone("after")
         repeat(2) { after.store.add(sms(it + 5)) }
         after.signIn()
-        after.engine.setPassword("long password", "long password")
         after.engine.backUp(BackupTarget.GOOGLE_DRIVE)
 
         net = Network.PAID // a list is small
         val copies = assertNotNull(after.engine.driveCopies())
         assertEquals(listOf(time, made), copies.map { it.madeAt })
         assertEquals(listOf(true, false), copies.map { it.thisPhone })
-        assertEquals(listOf(true, false), copies.map { it.locked })
+        assertEquals(listOf(true, true), copies.map { it.locked })
         assertEquals(listOf("Test phone", "Test phone"), copies.map { it.device })
         assertEquals(copies.map { it.sizeBytes }, copies.map { google.files.getValue(it.id).size.toLong() })
         net = Network.FREE
-        assertEquals(1, after.engine.prepareRestore(copies[1].uri)?.messages)
+        assertEquals(1, after.engine.prepareRestore(copies[1].uri, PASSWORD)?.messages)
         after.engine.startRestore()
         assertEquals(3, after.store.sms.size)
 
@@ -686,7 +793,8 @@ class BackupEngineTest {
     }
 
     private fun Phone.countPacking(): () -> Int { var count = 0; store.onReadMms = { count++ }; return { count } }
-    private suspend fun messagesIn(bytes: ByteArray) = readAll(bytes).first.let { it.sms.size + it.mms.size }
+    private suspend fun messagesIn(bytes: ByteArray, password: String = PASSWORD) =
+        readAll(LockedFile.open(bytes.inputStream(), Unlock.Password(password)).input.readBytes()).first.let { it.sms.size + it.mms.size }
 
     @Test fun `an upload that Android stops in every run ends all the same`() = runBlocking {
         val phone = Phone("a")
@@ -741,7 +849,6 @@ class BackupEngineTest {
         val phone = Phone("a")
         phone.store.add(mms(1), picture(5_000))
         phone.signIn()
-        phone.engine.setPassword("long password", "long password")
         val packed = phone.countPacking()
         phone.stoppedRun(BackupTarget.GOOGLE_DRIVE) { stop -> phone.onSeal = stop } // the file is written, its key is put away
         phone.onSeal = {}
@@ -816,17 +923,17 @@ class BackupEngineTest {
     @Test fun `a password that is set between two runs is on every copy`() = runBlocking {
         val phone = Phone("a")
         phone.store.add(mms(1), kotlin.random.Random(1).nextBytes(9_000_000))
-        phone.signIn()
         phone.stoppedRun(BackupTarget.LOCAL_FILE) { stop -> phone.picked.onOpenIn = { stop() } }
         phone.picked.onOpenIn = {}
+        phone.signIn()
+        assertEquals(emptyList(), names()) // the open file does not wait for the next night
         phone.stoppedRun(BackupTarget.GOOGLE_DRIVE) { stop -> google.onPiece = { stop() } }
         google.onPiece = {}
-        phone.engine.setPassword("long password", "long password")
-        assertEquals(emptyList(), names()) // the open file does not wait for the next night
+        phone.engine.setPassword("other password", "other password")
         assertEquals(emptyList(), waitingCopy(phone))
         BackupTarget.entries.forEach { assertEquals(Outcome.DONE, phone.engine.runBackup(it)) }
-        assertTrue(names().single().endsWith(".smsbackup"))
-        assertTrue(google.names.getValue(google.files.keys.single()).endsWith(".smsbackup"))
+        assertEquals(1, messagesIn(File(folder, names().single()).readBytes(), "other password"))
+        assertEquals(1, messagesIn(google.files.values.single(), "other password"))
     }
 
     @Test fun `another folder between two runs gets a whole new backup`() = runBlocking {
@@ -906,7 +1013,6 @@ class BackupEngineTest {
         val phone = Phone("a", BackupSettings(localFolder = folder.path, schedule = BackupSchedule.DAILY))
         phone.store.add(sms(1))
         phone.signIn()
-        phone.engine.setPassword("long password", "long password")
         for (target in BackupTarget.entries) {
             phone.settings.notReadYet()
             phone.engine = phone.open()
@@ -1047,9 +1153,8 @@ class BackupEngineTest {
         val old = Phone("old")
         old.store.add(mms(1), kotlin.random.Random(1).nextBytes(3_000_000))
         old.signIn()
-        old.engine.setPassword("long password", "long password")
         old.engine.backUp(BackupTarget.GOOGLE_DRIVE)
-        return Phone("new", BackupSettings()).also { it.signIn() }
+        return Phone("new", BackupSettings()).also { it.signInOnly() }
     }
 
     @Test fun `a wrong password does not load the file again`() = runBlocking {
@@ -1094,6 +1199,9 @@ class BackupEngineTest {
         google.onDownload = {}
         new.free = Long.MAX_VALUE
         assertNotNull(new.engine.prepareRestore(null, "long password"))
+        new.store.isDefault = false // so it is stopped before its first message
+        new.engine.startRestore()
+        new.store.isDefault = true
         new.engine = new.open().apply { start() }
         until { new.scheduled.isNotEmpty() }
         kotlinx.coroutines.delay(100)
@@ -1334,12 +1442,89 @@ class BackupEngineTest {
         assertEquals(2, messagesIn(first.listFiles()!!.single().readBytes()))
     }
 
-    @Test fun `signing in to Drive keeps the one schedule`() = runBlocking {
-        for (schedule in listOf(BackupSchedule.OFF, BackupSchedule.MONTHLY)) {
-            val phone = Phone("a$schedule", BackupSettings(schedule = schedule))
-            phone.signIn()
-            assertEquals(listOf(schedule, schedule), phone.settings.settings.value.backup.run { listOf(this.schedule, driveSchedule) })
-        }
+    @Test fun `signing in to Drive changes no setting`() = runBlocking {
+        val phone = Phone("a", BackupSettings(schedule = BackupSchedule.MONTHLY))
+        val before = phone.settings.settings.value
+        phone.signInOnly()
+        kotlinx.coroutines.delay(100)
+        assertEquals(before, phone.settings.settings.value)
+    }
+
+    @Test fun `Drive never gets an open file`() = runBlocking {
+        val phone = Phone("a", BackupSettings(toDrive = true))
+        phone.store.add(sms(1, "Rs.500 debited from a/c XX1234"))
+        phone.signInOnly()
+        phone.engine.backUp(BackupTarget.GOOGLE_DRIVE)
+        assertEquals(mapOf(BackupTarget.GOOGLE_DRIVE to BackupError.PASSWORD_NEEDED), phone.engine.state.value.errors)
+        assertEquals(Outcome.FAILED, phone.engine.runBackup(BackupTarget.GOOGLE_DRIVE)) // in the night
+        assertEquals(emptyList(), waitingCopy(phone))
+        assertTrue(google.requests.none { "upload" in it })
+
+        assertIs<PasswordResult.Saved>(phone.engine.setPassword(PASSWORD, PASSWORD))
+        assertEquals(Outcome.DONE, phone.engine.runBackup(BackupTarget.GOOGLE_DRIVE))
+        assertEquals(emptyMap(), phone.engine.state.value.errors)
+        val sent = google.files.values.single()
+        assertEquals(1, messagesIn(sent))
+        assertEquals(BackupProblem.PASSWORD_NEEDED, problemOf { LockedFile.open(sent.inputStream(), null) })
+        assertFalse("PK" == String(sent.copyOf(2)) || "sms/" in String(sent, Charsets.ISO_8859_1))
+        assertTrue(google.lastMetadata.contains(""".smsbackup","mimeType""""), google.lastMetadata) // not .smsbackup.gz
+
+        phone.engine.removePassword() // then there is no backup to Drive any more, and what is there stays locked
+        assertFalse(phone.settings.settings.value.backup.toDrive)
+        assertEquals(Outcome.FAILED, phone.engine.runBackup(BackupTarget.GOOGLE_DRIVE))
+        assertEquals(1, google.files.size)
+    }
+
+    @Test fun `an open copy that is on Drive already can still be restored`() = runBlocking {
+        val old = Phone("old")
+        old.store.add(sms(1))
+        old.engine.backUp(BackupTarget.LOCAL_FILE)
+        google.files["open"] = File(folder, names().single()).readBytes()
+        google.names["open"] = names().single()
+        val new = Phone("new")
+        new.signInOnly()
+        val copy = new.engine.driveCopies()!!.single()
+        assertFalse(copy.locked)
+        assertEquals(1, new.engine.prepareRestore(copy.uri)?.new)
+    }
+
+    @Test fun `an upload that runs stops when Drive is switched off`() = runBlocking {
+        val phone = Phone("a", BackupSettings(includePictures = true))
+        phone.store.add(mms(1), kotlin.random.Random(1).nextBytes(9_000_000))
+        phone.signIn()
+        phone.engine.start()
+        until { phone.scheduled.isNotEmpty() }
+        google.onPiece = { if (it == 1) runBlocking { phone.settings.update { s -> s.copy(backup = s.backup.copy(toDrive = false)) }; kotlinx.coroutines.delay(500) } }
+        assertEquals(Outcome.CANCELLED, phone.engine.runBackup(BackupTarget.GOOGLE_DRIVE))
+        assertEquals(0, google.files.size)
+        until { waitingCopy(phone).isEmpty() }
+        assertNotNull(phone.engine.state.value.driveAccount) // the copies can still be restored and deleted
+        assertNull(phone.engine.problem.value)
+    }
+
+    @Test fun `access that was taken away and a full Drive are said, and the good copy stays`() = runBlocking {
+        val phone = Phone("a", BackupSettings(keepFiles = 1))
+        phone.store.add(sms(1))
+        phone.signIn()
+        phone.engine.backUp(BackupTarget.GOOGLE_DRIVE)
+        val good = google.files.keys.toList()
+        time += 60_000
+        google.refuse = "storageQuotaExceeded"
+        phone.engine.backUp(BackupTarget.GOOGLE_DRIVE)
+        assertEquals(BackupError.NO_SPACE, phone.engine.state.value.errors[BackupTarget.GOOGLE_DRIVE])
+        google.refuse = null
+        google.accepts = "none" // the user removed the app in the Google account
+        phone.engine.backUp(BackupTarget.GOOGLE_DRIVE)
+        assertEquals(BackupError.SIGN_IN_NEEDED, phone.engine.state.value.errors[BackupTarget.GOOGLE_DRIVE])
+        assertNull(phone.engine.driveCopies())
+        assertEquals(emptyList(), waitingCopy(phone))
+        assertEquals(good, google.files.keys.toList())
+        google.accepts = "token-1"
+        phone.engine.finishSignIn("token-1")
+        until { phone.engine.state.value.errors.isEmpty() }
+        phone.engine.backUp(BackupTarget.GOOGLE_DRIVE)
+        assertEquals(1, google.files.size)
+        assertTrue(google.files.keys.toList() != good)
     }
 
     @Test fun `an export that failed has its own error beside the one of a backup`() = runBlocking {
@@ -1419,7 +1604,6 @@ class BackupEngineTest {
         val phone = Phone("a", BackupSettings())
         phone.store.add(mms(1), kotlin.random.Random(1).nextBytes(2_000_000))
         phone.signIn()
-        phone.engine.setPassword("long password", "long password")
         phone.engine.backUp(BackupTarget.GOOGLE_DRIVE)
         val before = phone.everything()
         assertEquals(BackupCheck(BackupTarget.GOOGLE_DRIVE, time, time, 1, 1), phone.engine.testBackup())
@@ -1590,9 +1774,31 @@ class BackupEngineTest {
         new.engine.prepareRestore(oldBackup())
         assertEquals(Outcome.DONE, new.engine.runRestore())
         assertEquals(0, new.store.sms.size)
-        assertNotNull(new.engine.openRestore.value)
         new.engine.startRestore()
         assertEquals(1, new.store.sms.size)
+    }
+
+    @Test fun `a restore that the user only looked at is no stopped one`() = runBlocking {
+        val new = Phone("new")
+        assertNotNull(new.engine.prepareRestore(oldBackup()))
+        assertNull(new.engine.openRestore.value)
+        new.engine = new.open() // Android ended the app while the question was on the screen
+        assertNull(new.engine.openRestore.value)
+        assertFalse(new.privateFile("restore.json").exists())
+    }
+
+    @Test fun `a restore that goes on keeps the choice also before its first message`() = runBlocking {
+        val new = Phone("new")
+        new.engine.prepareRestore(oldBackup())
+        new.store.isDefault = false
+        new.engine.startRestore(withSettings = false)
+        assertNotNull(new.engine.openRestore.value)
+        new.engine = new.open()
+        assertNotNull(new.engine.openRestore.value)
+        new.store.isDefault = true
+        new.engine.startRestore()
+        assertEquals(1, new.store.sms.size)
+        assertEquals(LookSettings().font, new.settings.settings.value.look.font)
     }
 
     @Test fun `a restore that cannot start says why, also after the page has dropped it`() = runBlocking {

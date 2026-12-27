@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.sensitiveContent
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.chat.text.LocalTimeText
 import com.dhananjaytech.messages.chat.text.daysFrom
@@ -23,6 +24,7 @@ import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.CopyDisc
 import com.dhananjaytech.messages.design.component.smallTap
+import com.dhananjaytech.messages.design.text.payColours
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.LocalCodesHiddenWhenShared
 import com.dhananjaytech.messages.intel.Detail
@@ -30,12 +32,15 @@ import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.model.Message
 
 private const val NoEndLife = 10 * 60_000L
+private const val PassLife = 24 * 3_600_000L
 
-/** When a code stops being useful. Without a stated end it counts for ten minutes, as in the inbox. */
-internal fun Detail.Otp.endFor(message: Message): Long = expiresAt ?: (message.at + NoEndLife)
+/** The code of this message, for the colours of its words. */
+internal val Message.otp: Detail.Otp? get() = insight?.takeIf { it.scamReasons.isEmpty() }?.detail as? Detail.Otp
 
-/** True when the text of this message shows a code, also when the engine cannot say which of two numbers it is. */
-internal val Message.hasCode: Boolean get() = insight?.kind == MessageKind.OTP || insight?.detail.let { it is Detail.Otp || it is Detail.Parcel && it.deliveryCode != null }
+/** When a code stops being useful. Without a stated end a one-time code counts for ten minutes, and the code of a visit or a service, such as a gate pass, for a day. */
+internal fun Detail.Otp.endFor(message: Message): Long = expiresAt ?: (message.at + if (message.insight?.kind in Passes) PassLife else NoEndLife)
+
+private val Passes = setOf(MessageKind.SERVICE, MessageKind.APPOINTMENT, MessageKind.TRAVEL)
 
 /** On Android 15 and later nobody who watches a shared or recorded screen sees this part, when the user wants that. */
 @Composable
@@ -45,9 +50,9 @@ internal fun Modifier.hiddenWhenShared(code: Boolean = true): Modifier = if (cod
 @Composable
 internal fun Detail.Parcel.codeIsOver(message: Message, today: Long): Boolean = LocalTimeText.current.daysFrom(today, expectedAt ?: message.at) < 0
 
-/** A code that is over, or not the newest: flat and without colour, but still easy to read and to copy. */
+/** A code that is over, or not the newest: flat, but still easy to read and to copy. Only what a payment is about keeps its colours. */
 @Composable
-internal fun QuietCode(purpose: String, code: String, meta: String, copied: Boolean, onCopy: () -> Unit, modifier: Modifier = Modifier) {
+internal fun QuietCode(purpose: AnnotatedString, code: String, meta: String, copied: Boolean, onCopy: () -> Unit, modifier: Modifier = Modifier) {
     val colors = AppTheme.colors
     val type = AppTheme.type
     val haptics = AppTheme.haptics
@@ -57,7 +62,7 @@ internal fun QuietCode(purpose: String, code: String, meta: String, copied: Bool
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
-            AppText(purpose, style = type.value, color = colors.inkSoft, maxLines = 2)
+            AppText(purpose.payColours(colors.track), style = type.value, color = colors.inkSoft, maxLines = 2)
             AppText(code, Modifier.semantics { contentDescription = code.filterNot { it == ' ' }.toList().joinToString(" ") }, type.figure, colors.ink)
             AppText(meta, style = type.meta, color = colors.inkSoft, maxLines = 2)
         }

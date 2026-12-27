@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.common.TicketBack
@@ -70,7 +71,7 @@ internal fun ParcelTop(ui: DetailUi, parcel: Detail.Parcel) {
     val code = parcel.deliveryCode
     val seller = parcel.courier ?: ui.title
     val first = remember { code }
-    val icon = spendIcon(ui.state.spend) ?: CategoryIcon.Shopping
+    val icon = spendIcon(ui.state.spend ?: ui.message.insight?.topic) ?: CategoryIcon.Shopping
     val hasStub = open && code == null && parcel.expectedAt != null
     val late = parcel.stage == Detail.Parcel.Stage.DELAYED
     val expected = remember(ui.text, parcel.expectedAt) { parcel.expectedAt?.let { ui.text.placeOfDay(time.dateTime(it), time.dateTime(ui.message.at)) } }
@@ -82,16 +83,16 @@ internal fun ParcelTop(ui: DetailUi, parcel: Detail.Parcel) {
         LaunchedEffect(code) { rise.animateTo(0f, motion.tween(180)) }
         val item = parcel.item ?: ui.title
         val shown = groupCode(code, ui.settings.otp.grouping)
-        val meta = listOfNotNull(seller, parcelTime(parcel, ui.today)).joinToString(" · ")
+        val meta = listOfNotNull(seller.takeIf { it != item }, parcelTime(parcel, ui.today)).joinToString(" · ")
         val copy = { torn = true; ui.copy(code, true) }
-        if (parcel.codeIsOver(ui.message, ui.today)) QuietCode(item, shown, meta, torn, copy)
+        if (parcel.codeIsOver(ui.message, ui.today)) QuietCode(AnnotatedString(item), shown, meta, torn, copy)
         else TurnOver(rememberTurned(ui.message.id), { turn -> CodeTicket(item, shown, meta, copy, turn.graphicsLayer { translationY = 6.dp.toPx() * rise.value }, copied = torn, color = OrdersColor.Ticket) }) { turn ->
-            TicketBack(ui.message.body, OrdersColor.Ticket, turn)
+            TicketBack(ui.text, OrdersColor.Ticket, turn)
         }
     } else {
         val at = parcel.expectedAt?.takeIf { open }
         DetailHeader(
-            parcel.item ?: ui.title, seller.takeIf { it != parcel.item }, ui.tint,
+            parcel.item ?: ui.title, seller.takeIf { it != (parcel.item ?: ui.title) }, ui.tint,
             at?.let { HeaderStub(stringResource(R.string.chat_arrives), time.near(it, ui.today), icon.ref, stringResource(icon.label)) { ui.show(DetailOver.Spending) } }, Modifier.pointsTo(ui, expected.takeIf { at != null }), smallHero = true,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -103,7 +104,7 @@ internal fun ParcelTop(ui: DetailUi, parcel: Detail.Parcel) {
     Steps(parcel.stage)
     Facts(
         listOfNotNull(
-            if (open) Fact(LineIcons.Check.ref, AppTheme.colors.moneyIn, stringResource(R.string.chat_mark_delivered)) { haptics.confirm(); ui.model.done(true) } else null,
+            if (open) Fact(LineIcons.Check.ref, AppTheme.colors.moneyIn, stringResource(DesignR.string.common_mark_delivered)) { haptics.confirm(); ui.model.done(true) } else null,
             if (delivered && ui.state.reminder?.done == true) Fact(LineIcons.Reset.ref, TileTint.Orange, stringResource(R.string.chat_not_delivered)) { ui.model.done(false) } else null,
             parcel.orderId?.let { copyFact(ui, stringResource(R.string.chat_order_number), it, LineIcons.Bill) },
             parcel.trackingId?.let { copyFact(ui, stringResource(R.string.chat_tracking_number), it) },

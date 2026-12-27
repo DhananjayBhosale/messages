@@ -3,6 +3,7 @@ package com.dhananjaytech.messages.inbox.home
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.AnnotatedString
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.IconRef
 import com.dhananjaytech.messages.design.component.OrdersColor
@@ -20,6 +21,7 @@ import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.design.component.ref
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.icon.TileIcon
+import com.dhananjaytech.messages.design.text.withPay
 import com.dhananjaytech.messages.model.About
 import com.dhananjaytech.messages.model.AccountKind
 import com.dhananjaytech.messages.model.CategoryId
@@ -32,6 +34,7 @@ import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.figure
+import com.dhananjaytech.messages.model.payee
 import com.dhananjaytech.messages.model.settings.HomeSection
 import com.dhananjaytech.messages.model.settings.HomeSectionKind
 import com.dhananjaytech.messages.model.settings.SectionSize
@@ -53,7 +56,7 @@ internal sealed interface SectionUi {
 
 @Immutable
 internal data class TicketUi(
-    override val size: SectionSize, val messageId: MessageId, val chat: ConversationId, val purpose: String, val code: String, val shown: String,
+    override val size: SectionSize, val messageId: MessageId, val chat: ConversationId, val purpose: AnnotatedString, val code: String, val shown: String,
     /** [purpose] without the amount, for the lock on Money. */ val quiet: String, val from: String, val receivedAt: Long, val expiresAt: Long?, /** When the ticket goes, even if the code still works. */ val leavesAt: Long?, val hidden: Boolean,
     override val color: Color? = null,
 ) : SectionUi {
@@ -145,7 +148,7 @@ internal class SectionMaker(private val rows: RowMaker) {
                 amount != null && purpose != null -> words.get(DesignR.string.common_amount_at, amount, purpose)
                 amount != null -> words.get(R.string.inbox_code_for, amount)
                 else -> quiet
-            },
+            }.withPay(amount, otp.payee),
             code = otp.code, shown = spaced(otp.code, rows.prefs.grouping), quiet = quiet, from = c.senderTitle, receivedAt = c.message.at, expiresAt = otp.expiresAt,
             leavesAt = listOfNotNull(otp.expiresAt, rows.prefs.ticketMinutes?.let { c.message.at + it * 60_000L }).minOrNull(), hidden = rows.prefs.hideCodes, color = c.section.colour?.let(::Color),
         )

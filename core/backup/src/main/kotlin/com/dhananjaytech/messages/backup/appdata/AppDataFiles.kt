@@ -30,11 +30,13 @@ data class CorrectionData(
     val counterparty: String? = null,
     val spendCategory: String? = null,
     val notMoney: Boolean = false,
+    /** An older app does not know it and takes the message only out of Money. */
+    val ignored: Boolean = false,
 ) {
-    fun toModel() = Correction(amount?.toModel(), incoming, at, accountId, counterparty, spendCategory, notMoney)
+    fun toModel() = Correction(amount?.toModel(), incoming, at, accountId, counterparty, spendCategory, notMoney, ignored)
 }
 
-fun Correction.toData() = CorrectionData(amount?.toData(), incoming, at, accountId, counterparty, spendCategory, notMoney)
+fun Correction.toData() = CorrectionData(amount?.toData(), incoming, at, accountId, counterparty, spendCategory, notMoney, ignored)
 
 @Serializable
 internal data class SavedCorrectionData(
@@ -83,6 +85,7 @@ internal data class ReminderData(
     val doneByHand: Boolean = false,
     /** Whose bill it will be: the next round of a repeating bill has no message that says it. */
     val roundOf: String? = null,
+    val ignored: Boolean = false,
 ) {
     /** The app made it and nobody changed it, so its alerts are the app's too. In doubt they are the user's, which never move. */
     private val untouched get() = !edited && kind != ReminderKind.OWN.name
@@ -94,7 +97,7 @@ internal data class ReminderData(
         amount = amount?.toModel(), minimumDue = minimumDue?.toModel(), note = note,
         repeat = Repeat.entries.find { it.name == repeat } ?: Repeat.NONE,
         alerts = alerts.map { ReminderAlert(it.daysBefore, it.minuteOfDay, it.minutesBefore, it.automatic ?: untouched) },
-        snoozedUntil = snoozedUntil, done = done, doneAt = doneAt, edited = edited, doneByHand = doneByHand, roundOf = roundOf,
+        snoozedUntil = snoozedUntil, done = done, doneAt = doneAt, edited = edited, doneByHand = doneByHand, roundOf = roundOf, ignored = ignored,
     )
 }
 
@@ -102,5 +105,5 @@ internal fun Reminder.toData(source: Long?, paidBy: Long?) = ReminderData(
     id = id.value, kind = kind.name, title = title, at = at, allDay = allDay,
     amount = amount?.toData(), minimumDue = minimumDue?.toData(), note = note, repeat = repeat.name,
     alerts = alerts.map { AlertData(it.daysBefore, it.minuteOfDay, it.minutesBefore, it.automatic) },
-    snoozedUntil = snoozedUntil, done = done, doneAt = doneAt, edited = edited, source = source, paidBy = paidBy, doneByHand = doneByHand, roundOf = roundOf,
+    snoozedUntil = snoozedUntil, done = done, doneAt = doneAt, edited = edited, source = source, paidBy = paidBy, doneByHand = doneByHand, roundOf = roundOf, ignored = ignored,
 )

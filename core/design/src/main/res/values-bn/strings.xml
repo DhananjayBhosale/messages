@@ -90,6 +90,7 @@
     <string name="common_film">সিনেমা</string>
     <string name="common_fix">ঠিক করুন</string>
     <string name="common_flight">ফ্লাইট</string>
+    <string name="common_google_drive">Google Drive</string>
     <string name="common_hide_codes_in_list">তালিকায় কোড লুকান</string>
     <string name="common_home_layout">হোমের লেআউট</string>
     <plurals name="common_hours">
@@ -101,9 +102,13 @@
     <string name="common_last_day">আজই শেষ দিন</string>
     <string name="common_locked">লক করা আছে</string>
     <string name="common_look">লুক</string>
+    <string name="common_looking_on_drive">Google Drive-এ খোঁজা হচ্ছে</string>
     <string name="common_mark_all_read">সব পড়া হয়েছে</string>
     <string name="common_mark_done">হয়ে গেছে</string>
+    <string name="common_ignore">উপেক্ষা করুন</string>
+    <string name="common_ignored">উপেক্ষিত</string>
     <string name="common_mark_paid">পরিশোধ হয়েছে</string>
+    <string name="common_mark_delivered">ডেলিভারি হয়েছে বলে চিহ্নিত করুন</string>
     <string name="common_message">মেসেজ</string>
     <string name="common_messages">মেসেজ</string>
     <plurals name="common_minutes">
@@ -133,9 +138,12 @@
     <string name="common_new_message">নতুন মেসেজ</string>
     <string name="common_new_reminder">নতুন রিমাইন্ডার</string>
     <string name="common_no">না</string>
+    <string name="common_no_backup_on_drive">Google Drive-এ কোনও ব্যাক-আপ পাওয়া যায়নি</string>
     <string name="common_no_balance_yet">এখনও ব্যালেন্স নেই</string>
     <string name="common_no_date">তারিখ নেই</string>
+    <string name="common_no_internet_connection">ইন্টারনেট কানেকশন নেই</string>
     <string name="common_no_messages_yet">এখনও কোনও মেসেজ নেই</string>
+    <string name="common_no_wifi_connection">Wi-Fi কানেকশন নেই</string>
     <string name="common_not_default_app">এটি আপনার ডিফল্ট SMS অ্যাপ নয়</string>
     <string name="common_not_now">এখন নয়</string>
     <string name="common_not_spam">স্প্যাম নয়</string>
@@ -190,6 +198,7 @@
     <string name="common_scheduled_list">শিডিউল করা</string>
     <string name="common_search">খুঁজুন</string>
     <string name="common_seat">সিট</string>
+    <string name="common_seats">সিট</string>
     <string name="common_select">বেছে নিন</string>
     <string name="common_sender">প্রেরক</string>
     <string name="common_set_default_app">ডিফল্ট SMS অ্যাপ করুন</string>
@@ -198,6 +207,7 @@
     <string name="common_settings_imported">সেটিংস ইমপোর্ট হয়েছে</string>
     <string name="common_shortcuts">শর্টকাট</string>
     <string name="common_show">দেখান</string>
+    <string name="common_sign_in_to_drive_again">Google Drive-এ আবার সাইন-ইন করুন</string>
     <string name="common_sim">SIM</string>
     <string name="common_sim_slot">SIM %1$d</string>
     <string name="common_sms_access_is_off">SMS-এর অনুমতি বন্ধ আছে</string>
@@ -239,30 +249,30 @@
     <string name="common_weekly">প্রতি সপ্তাহে</string>
     <string name="common_yesterday">গতকাল</string>
     <string-array name="common_steps_xiaomi">
-        <item>DT Messages অ্যাপের জন্য অটোস্টার্ট চালু করুন</item>
+        <item>%1$s অ্যাপের জন্য অটোস্টার্ট চালু করুন</item>
         <item>\"অ্যাপের তথ্য\", \"ব্যাটারি সেভার\" খুলুন এবং \"কোনও বিধিনিষেধ নেই\" বেছে নিন</item>
-        <item>সম্প্রতি ব্যবহার করা অ্যাপ খুলুন, DT Messages চেপে ধরে লক করুন</item>
+        <item>সম্প্রতি ব্যবহার করা অ্যাপ খুলুন, %1$s চেপে ধরে লক করুন</item>
     </string-array>
     <string-array name="common_steps_samsung">
         <item>\"অ্যাপের তথ্য\", \"ব্যাটারি\" খুলুন এবং \"সীমিত নয়\" বেছে নিন</item>
-        <item>\"ব্যাটারি\", \"ব্যাকগ্রাউন্ডে ব্যবহারের সীমা\" খুলুন এবং \"কখনও স্লিপ না করা অ্যাপ\"-এ DT Messages যোগ করুন</item>
+        <item>\"ব্যাটারি\", \"ব্যাকগ্রাউন্ডে ব্যবহারের সীমা\" খুলুন এবং \"কখনও স্লিপ না করা অ্যাপ\"-এ %1$s যোগ করুন</item>
     </string-array>
     <string-array name="common_steps_vivo">
-        <item>DT Messages অ্যাপের জন্য অটোস্টার্ট চালু করুন</item>
-        <item>\"ব্যাটারি\", \"ব্যাকগ্রাউন্ডে ব্যাটারি খরচ\" খুলুন এবং DT Messages অ্যাপকে অনুমতি দিন</item>
-        <item>সম্প্রতি ব্যবহার করা অ্যাপ খুলে DT Messages লক করুন</item>
+        <item>%1$s অ্যাপের জন্য অটোস্টার্ট চালু করুন</item>
+        <item>\"ব্যাটারি\", \"ব্যাকগ্রাউন্ডে ব্যাটারি খরচ\" খুলুন এবং %1$s অ্যাপকে অনুমতি দিন</item>
+        <item>সম্প্রতি ব্যবহার করা অ্যাপ খুলে %1$s লক করুন</item>
     </string-array>
     <string-array name="common_steps_oppo">
-        <item>DT Messages অ্যাপের জন্য অটো লঞ্চ চালু করুন</item>
+        <item>%1$s অ্যাপের জন্য অটো লঞ্চ চালু করুন</item>
         <item>\"অ্যাপের তথ্য\", \"ব্যাটারি ব্যবহার\" খুলুন এবং ব্যাকগ্রাউন্ড অ্যাক্টিভিটির অনুমতি দিন</item>
-        <item>সম্প্রতি ব্যবহার করা অ্যাপ খুলে DT Messages লক করুন</item>
+        <item>সম্প্রতি ব্যবহার করা অ্যাপ খুলে %1$s লক করুন</item>
     </string-array>
     <string-array name="common_steps_huawei">
-        <item>\"অ্যাপ লঞ্চ\" খুলুন এবং DT Messages অ্যাপের জন্য অটোমেটিক কন্ট্রোল বন্ধ করুন</item>
+        <item>\"অ্যাপ লঞ্চ\" খুলুন এবং %1$s অ্যাপের জন্য অটোমেটিক কন্ট্রোল বন্ধ করুন</item>
         <item>\"অটো-লঞ্চ\", \"সেকেন্ডারি লঞ্চ\" ও \"ব্যাকগ্রাউন্ডে চালান\"-এর অনুমতি দিন</item>
     </string-array>
     <string-array name="common_steps_transsion">
-        <item>ফোন মাস্টার খুলুন এবং DT Messages অ্যাপের জন্য অটোস্টার্ট চালু করুন</item>
+        <item>ফোন মাস্টার খুলুন এবং %1$s অ্যাপের জন্য অটোস্টার্ট চালু করুন</item>
         <item>\"অ্যাপের তথ্য\", \"ব্যাটারি\" খুলুন এবং \"সীমিত নয়\" বেছে নিন</item>
     </string-array>
     <string-array name="common_steps_other">

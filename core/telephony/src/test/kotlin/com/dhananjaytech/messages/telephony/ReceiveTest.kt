@@ -357,7 +357,7 @@ class ReceiveTest {
         shadowOf(phone.app.getSystemService(android.os.UserManager::class.java)).setUserUnlocked(false)
         broadcast(deliverIntent("Dinner at 8?"))
         assertTrue(bodies().isEmpty(), "the store is still locked")
-        assertEquals("New message", phone.shown.single().notification.title(), "no text before the unlock")
+        eventually("no text before the unlock") { phone.shown.single().notification.title() == "New message" }
 
         shadowOf(phone.app.getSystemService(android.os.UserManager::class.java)).setUserUnlocked(true)
         phone.start()

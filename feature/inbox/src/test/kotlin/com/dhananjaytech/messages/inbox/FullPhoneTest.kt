@@ -19,6 +19,7 @@ import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderRepository
 import com.dhananjaytech.messages.model.SearchRepository
 import com.dhananjaytech.messages.model.SettingsRepository
+import com.dhananjaytech.messages.model.SimFilter
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.HomeSectionKind
 import java.io.IOException
@@ -40,6 +41,7 @@ class FullPhoneTest : Stage() {
         }
         override val conversations = object : ConversationRepository by graph.conversations {
             override suspend fun apply(ids: Set<ConversationId>, action: ConversationAction) = throw SQLiteFullException("database or disk is full")
+            override suspend fun apply(ids: Set<ConversationId>, action: ConversationAction, sim: SimFilter) = apply(ids, action)
         }
         override val reminders = object : ReminderRepository by graph.reminders {
             override suspend fun setDone(id: ReminderId, done: Boolean) = throw SQLiteFullException("database or disk is full")

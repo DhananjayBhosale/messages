@@ -2,6 +2,11 @@
 <!-- Generated from the translation table of this language. -->
 <resources>
     <string name="settings_not_stored">ഫോൺ നിറഞ്ഞു. മാറ്റങ്ങൾ സേവ് ചെയ്യാൻ കുറച്ച് സ്ഥലം ഉണ്ടാക്കുക.</string>
+    <string name="update_there">പുതിയ അപ്ഡേറ്റ് ലഭ്യമാണ്</string>
+    <string name="update_now">അപ്ഡേറ്റ് ചെയ്യുക</string>
+    <string name="update_later">പിന്നീട്</string>
+    <string name="update_ready">അപ്ഡേറ്റ് ഡൗൺലോഡ് ചെയ്തു</string>
+    <string name="update_restart">ആപ്പ് റീസ്റ്റാർട്ട് ചെയ്യുക</string>
     <plurals name="undo_done">
         <item quantity="one">പൂർത്തിയായി</item>
         <item quantity="other">പൂർത്തിയായി</item>
@@ -29,6 +34,10 @@
     <plurals name="undo_read">
         <item quantity="one">വായിച്ചതായി അടയാളപ്പെടുത്തി</item>
         <item quantity="other">%1$d എണ്ണം വായിച്ചതായി അടയാളപ്പെടുത്തി</item>
+    </plurals>
+    <plurals name="undo_ignored">
+        <item quantity="one">അവഗണിച്ചു</item>
+        <item quantity="other">%1$d അവഗണിച്ചു</item>
     </plurals>
     <plurals name="undo_pin">
         <item quantity="one">പിൻ മാറ്റി</item>

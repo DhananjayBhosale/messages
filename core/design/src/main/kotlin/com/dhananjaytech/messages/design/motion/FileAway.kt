@@ -5,11 +5,13 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -33,10 +35,12 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Stable
 private class Farewell {
+    var pending = false
     val stamp = Animatable(0f)
     val strike = Animatable(0f)
     val fold = Animatable(0f)
@@ -91,12 +95,28 @@ fun FileAway(
     val farewell = remember { Farewell() }
     val gone by rememberUpdatedState(onGone)
     val rush by rememberUpdatedState(hurry)
-    LaunchedEffect(leaving) {
+    val active by rememberUpdatedState(leaving)
+    fun finish() {
+        if (!farewell.pending) return
+        farewell.pending = false
+        gone()
+    }
+    // Register the departure on composition. Disposal can precede the first animation frame.
+    DisposableEffect(farewell, leaving) {
+        farewell.pending = leaving
+        onDispose { if (leaving && active) finish() }
+    }
+    LaunchedEffect(leaving, motion.off) {
         if (leaving) {
-            farewell.play(motion, stamp != null) { rush() }
-            gone()
+            if (!motion.off && !rush()) {
+                val play = launch { farewell.play(motion, stamp != null) { rush() } }
+                val stop = launch { snapshotFlow { rush() }.first { it }; play.cancel() }
+                play.join()
+                stop.cancel()
+            }
+            finish()
         } else {
-            farewell.undo(motion)
+            if (farewell.strike.value != 0f || farewell.stamp.value != 0f || farewell.fade.value != 1f) farewell.undo(motion)
         }
     }
     val flap = rememberGraphicsLayer()

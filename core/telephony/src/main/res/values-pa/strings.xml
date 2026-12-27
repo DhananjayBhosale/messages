@@ -14,6 +14,7 @@
     <string name="tel_category_spam">ਸਪੈਮ</string>
     <string name="tel_category_other">ਹੋਰ</string>
     <string name="tel_channel_new">ਨਵੇਂ ਮੈਸੇਜ</string>
+    <string name="tel_channel_sticky">OTP ਟਿਕਾ ਕੇ ਰੱਖੋ</string>
     <string name="tel_channel_scam">ਧੋਖਾਧੜੀ ਦੀਆਂ ਚੇਤਾਵਨੀਆਂ</string>
     <string name="tel_channel_reminders">ਰਿਮਾਈਂਡਰ</string>
     <string name="tel_channel_failed">ਨਹੀਂ ਭੇਜੇ ਗਏ</string>

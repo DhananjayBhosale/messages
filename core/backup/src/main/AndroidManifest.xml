@@ -6,13 +6,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <application>
-        <!-- No own screen: it only holds Google's account and permission window. -->
-        <activity
-            android:name=".drive.DriveSignInActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
         <receiver
             android:name=".BackupStopReceiver"
             android:exported="false" />

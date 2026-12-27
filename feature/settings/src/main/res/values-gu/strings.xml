@@ -66,6 +66,7 @@
     <string name="settings_buttons">બટન</string>
     <string name="settings_buttons_title">વધુમાં વધુ ત્રણ બટન</string>
     <string name="settings_preview">મેસેજ બતાવો</string>
+    <string name="settings_sticky">OTP ટકાવી રાખો</string>
     <string name="settings_quiet">રાત્રે શાંત</string>
     <string name="settings_quiet_hours">%1$s થી %2$s</string>
     <string name="settings_quiet_note">કોડ, વ્યક્તિગત મેસેજ અને છેતરપિંડીની ચેતવણીનો અવાજ તોપણ આવશે.</string>
@@ -90,6 +91,8 @@
     <string name="settings_check_notifications">નોટિફિકેશનની મંજૂરી છે</string>
     <string name="settings_check_sound">નોટિફિકેશનનો અવાજ</string>
     <string name="settings_check_battery">બૅટરી પર કોઈ પ્રતિબંધ નથી</string>
+    <string name="settings_check_battery_bad">બૅટરી પર પ્રતિબંધ છે</string>
+    <string name="settings_check_battery_look">બૅટરી સેટિંગ તપાસો</string>
     <string name="settings_check_autostart">બૅકગ્રાઉન્ડમાં ચાલે છે</string>
     <string name="settings_check_alarms">રિમાઇન્ડર સમયસર</string>
     <string name="settings_check_sim">SIM કાર્ડ</string>
@@ -207,7 +210,6 @@
     <string name="settings_folder">ફોલ્ડર</string>
     <string name="settings_place_card">મેમરી કાર્ડ</string>
     <string name="settings_place_other">બીજી ઍપ</string>
-    <string name="settings_drive">Google Drive</string>
     <string name="settings_last_backup">છેલ્લું બૅકઅપ</string>
     <string name="settings_not_yet">હજી નહીં</string>
     <string name="settings_just_now">હમણાં જ</string>
@@ -248,8 +250,8 @@
     <string name="settings_restored_of">%2$s માંથી %1$s પાછા આવ્યા</string>
     <string name="settings_restored_so_far">%1$s પાછા આવ્યા</string>
     <string name="settings_progress">%1$s, %3$s માંથી %2$s</string>
-    <string name="settings_backup_note">મેસેજ આ ફોનમાં જ રહે છે. ફક્ત Google Drive બૅકઅપ તેને અપલોડ કરે છે, અને તે ચાલુ હોય ત્યારે જ.</string>
-    <string name="settings_backup_note_card">બૅકઅપ મેમરી કાર્ડમાં જાય છે. ફક્ત Google Drive બૅકઅપ મેસેજ અપલોડ કરે છે, અને તે ચાલુ હોય ત્યારે જ.</string>
+    <string name="settings_backup_note">આ બૅકઅપ આ ફોનમાં જ રહે છે.</string>
+    <string name="settings_backup_note_card">આ બૅકઅપ મેમરી કાર્ડમાં જાય છે.</string>
     <string name="settings_backup_note_app">%1$s આ બૅકઅપ રાખે છે અને કદાચ તેને અપલોડ પણ કરે.</string>
     <string name="settings_more">વધુ વિકલ્પો</string>
     <string name="settings_schedule">આપમેળે બૅકઅપ લો</string>
@@ -266,12 +268,14 @@
     <string name="settings_export">એક્સપોર્ટ કરો</string>
     <string name="settings_exported">ફાઇલ સેવ થઈ</string>
     <string name="settings_drive_ask">Google Drive પર બૅકઅપ લેવું છે?</string>
-    <string name="settings_drive_what">તમારા મેસેજ તમારી પોતાની Google Drive પર અપલોડ થશે.</string>
+    <string name="settings_drive_what">તમારા મેસેજ આ ફોન પર જ એન્ક્રિપ્ટ થઈને તમારી પોતાની Google Drive પર અપલોડ થશે.</string>
+    <string name="settings_drive_password_why">Google Drive પરનાં બૅકઅપ આ પાસવર્ડથી એન્ક્રિપ્ટ થાય છે. પાસવર્ડ અને રિકવરી કી બંને ખોવાઈ જાય, તો કોઈ તેને ખોલી શકશે નહીં.</string>
+    <string name="settings_password_remove_drive">Google Drive પર બૅકઅપ લેવાનું બંધ થશે.</string>
+    <string name="settings_drive_copies">Google Drive પરનાં બૅકઅપ</string>
+    <string name="settings_drive_delete_all">Google Drive પરનાં બધાં બૅકઅપ ડિલીટ કરો</string>
+    <string name="settings_sign_out">સાઇન આઉટ કરો</string>
     <string name="settings_choose_account">એકાઉન્ટ પસંદ કરો</string>
     <string name="settings_choose_folder">ફોલ્ડર પસંદ કરો</string>
-    <string name="settings_error_network">ઇન્ટરનેટ કનેક્શન નથી</string>
-    <string name="settings_error_wifi">Wi-Fi કનેક્શન નથી</string>
-    <string name="settings_error_sign_in">Google Drive માં ફરી સાઇન ઇન કરો</string>
     <string name="settings_error_space">બૅકઅપ માટે પૂરતી જગ્યા નથી</string>
     <string name="settings_error_phone_space">ફોનમાં પૂરતી જગ્યા નથી</string>
     <string name="settings_free_up">જગ્યા ખાલી કરો</string>
@@ -285,8 +289,6 @@
     <string name="settings_error_not_set_up">આ વર્ઝનમાં Google Drive સેટ કરેલી નથી</string>
     <string name="settings_error_password_needed">બૅકઅપ માટે પાસવર્ડ જરૂરી છે</string>
     <string name="settings_error_newer">આ બૅકઅપ ઍપના વધુ નવા વર્ઝનનું છે</string>
-    <string name="settings_error_default">ફક્ત ડિફૉલ્ટ SMS ઍપ મેસેજ પાછા લાવી શકે છે</string>
-    <string name="settings_error_no_drive_backup">Google Drive પર કોઈ બૅકઅપ મળ્યું નથી</string>
     <string name="settings_password">પાસવર્ડ</string>
     <string name="settings_new_password">નવો પાસવર્ડ</string>
     <string name="settings_password_again">એ જ પાસવર્ડ ફરીથી</string>
@@ -317,7 +319,6 @@
     <string name="settings_fact_pictures">ઉમેરવાના ફોટા</string>
     <string name="settings_not_in_backup">આ બૅકઅપમાં નથી</string>
     <string name="settings_import_pictures">ઉમેરેલા ફોટા</string>
-    <string name="settings_reading_drive">Google Drive પર શોધાય છે</string>
     <string name="settings_delete_backup">આ બૅકઅપ ડિલીટ કરવું છે?</string>
     <string name="settings_delete_named">%1$s ડિલીટ કરો</string>
     <string name="settings_fact_dates">તારીખો</string>
@@ -335,13 +336,15 @@
     <string name="settings_policy">પ્રાઇવસી પૉલિસી</string>
     <string name="settings_policy_web">વેબ પર ખોલો</string>
     <string-array name="settings_policy_text">
-        <item>તમારા મેસેજ આ ફોનમાં જ રહે છે. ઍપ તેને ગોઠવવા, કોડ, બિલ અને મુસાફરી શોધવા અને તમને છેતરપિંડી વિશે ચેતવવા માટે અહીં જ વાંચે છે. ઍપ તેને કોઈને મોકલતી નથી, ઍપ બનાવનારા લોકોને પણ નહીં.</item>
+        <item>ઍપ તમારા મેસેજ આ ફોનમાં જ વાંચે અને ગોઠવે છે, જેથી કોડ, બિલ અને મુસાફરી શોધી શકે અને તમને છેતરપિંડીની ચેતવણી આપી શકે. ઍપ બનાવનારાઓને તે મળતા નથી.</item>
         <item>કોઈ એકાઉન્ટ નથી, કોઈ જાહેરાત નથી અને કોઈ ટ્રૅકિંગ નથી. તમે ઍપ કેવી રીતે વાપરો છો તેની માહિતી ઍપ એકઠી કરતી નથી.</item>
-        <item>ઍપ ફક્ત Google Drive બૅકઅપ માટે જ ઑનલાઇન જાય છે, અને તે પણ તમે ચાલુ કરો તો જ. બૅકઅપ તમારા પોતાના Google એકાઉન્ટમાં જાય છે. પાસવર્ડ રાખવાથી બીજું કોઈ તેને વાંચી શકતું નથી.</item>
-        <item>દરેક SMS ઍપની જેમ, SMS અને ફોટો મેસેજ તમારી મોબાઇલ કંપની મારફતે જાય છે.</item>
-        <item>સંપર્કો નામ બતાવવા માટે વપરાય છે. તેની નકલ થતી નથી કે તે ક્યાંય મોકલાતા નથી.</item>
-        <item>તમે બધું ડિલીટ કરી શકો છો: ઍપમાં મેસેજ, “બૅકઅપ”માં બૅકઅપ, અને ઍપ અનઇન્સ્ટૉલ કરીને બધાં સેટિંગ.</item>
+        <item>ઍપ ફક્ત Google Drive બૅકઅપ માટે જ ઑનલાઇન જાય છે, અને તે પણ તમે ચાલુ કરો તો જ. બૅકઅપ તમારા પોતાના Google એકાઉન્ટમાં જાય છે. તે હંમેશાં તમારા પાસવર્ડથી એન્ક્રિપ્ટ થયેલું હોય છે, તેથી બીજું કોઈ તેને વાંચી શકતું નથી.</item>
+        <item>બૅકઅપ અને એક્સપોર્ટ તમે પસંદ કરેલી જગ્યાએ જાય છે. તે જગ્યા બીજી ઍપની હોય, જેમ કે ક્લાઉડ ઍપની, તો તે તેને અપલોડ કરી શકે છે. પાસવર્ડ ન હોય તો ફાઇલ મેળવનાર કોઈ પણ તેને વાંચી શકે છે. એક્સપોર્ટ પર ક્યારેય પાસવર્ડ હોતો નથી.</item>
+        <item>SMS અને ફોટો મેસેજ તમારી મોબાઇલ કંપની મારફતે જાય છે, જેમ દરેક SMS ઍપમાં થાય છે. તમે જે મોકલો, શેર કરો કે રિપોર્ટ કરો તે ફોનની બહાર જાય છે.</item>
+        <item>સંપર્કો નામ અને ફોટા બતાવવા માટે વપરાય છે. ઍપ તેની એક કૉપિ આ ફોનમાં રાખે છે. તમે મેસેજ સાથે જોડો ત્યારે જ સંપર્ક મોકલાય છે.</item>
+        <item>તમે મેસેજ ઍપમાં અને બૅકઅપ તેના ફોલ્ડરમાં ડિલીટ કરી શકો છો. ઍપ કાઢી નાખવાથી તેનાં સેટિંગ અને તેણે શોધેલી માહિતી ડિલીટ થાય છે.</item>
     </string-array>
+    <string name="settings_policy_offline">આ વર્ઝન પાસે ઇન્ટરનેટની મંજૂરી નથી.</string>
     <string name="settings_source">સોર્સ કોડ</string>
     <string name="settings_report">સમસ્યાની જાણ કરો</string>
     <string name="settings_rate">ઍપને રેટિંગ આપો</string>
@@ -351,8 +354,9 @@
     <string name="settings_reset_ask">બધાં સેટિંગ રીસેટ કરવાં છે?</string>
     <string name="settings_reset_what">તમારા મેસેજ રહેશે. લુક, ટૅબ, સહી, ઝડપી જવાબ અને ઍપ લૉક શરૂઆતમાં હતાં તેવાં થઈ જશે.</string>
     <string name="settings_reset_done">સેટિંગ રીસેટ થયાં</string>
-    <string name="settings_privacy_phone">મેસેજ આ ફોનમાં જ રહે છે</string>
-    <string name="settings_privacy_online">ઍપ ફક્ત Google Drive બૅકઅપ માટે જ ઑનલાઇન જાય છે, અને તે પણ તમે ચાલુ કરો તો જ</string>
+    <string name="settings_privacy_phone">મેસેજ આ ફોનમાં જ ગોઠવાય છે</string>
+    <string name="settings_privacy_online">ઍપ ફક્ત તમારી પોતાની Google Drive પર એન્ક્રિપ્ટ કરેલા બૅકઅપ માટે જ ઑનલાઇન જાય છે, અને તે પણ તમે ચાલુ કરો તો જ</string>
+    <string name="settings_privacy_offline">ઍપ પાસે ઇન્ટરનેટની મંજૂરી નથી</string>
     <string name="settings_privacy_tracking">કોઈ જાહેરાત નહીં, કોઈ ટ્રૅકિંગ નહીં</string>
     <string name="settings_licences">ફોન્ટ અને લાઇસન્સ</string>
     <string name="settings_show_developer">ડેવલપર વિકલ્પો બતાવો</string>

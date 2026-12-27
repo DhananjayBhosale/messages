@@ -66,6 +66,7 @@
     <string name="settings_buttons">ബട്ടണുകൾ</string>
     <string name="settings_buttons_title">പരമാവധി മൂന്ന് ബട്ടണുകൾ</string>
     <string name="settings_preview">മെസേജ് കാണിക്കുക</string>
+    <string name="settings_sticky">OTP മായാതെ നിർത്തുക</string>
     <string name="settings_quiet">രാത്രിയിൽ നിശ്ശബ്ദം</string>
     <string name="settings_quiet_hours">%1$s മുതൽ %2$s വരെ</string>
     <string name="settings_quiet_note">കോഡുകൾക്കും വ്യക്തിപരമായ മെസേജുകൾക്കും തട്ടിപ്പ് മുന്നറിയിപ്പുകൾക്കും അപ്പോഴും ശബ്ദം കേൾക്കും.</string>
@@ -90,6 +91,8 @@
     <string name="settings_check_notifications">അറിയിപ്പുകൾക്ക് അനുമതി</string>
     <string name="settings_check_sound">അറിയിപ്പിന്റെ ശബ്ദം</string>
     <string name="settings_check_battery">ബാറ്ററി നിയന്ത്രണമില്ല</string>
+    <string name="settings_check_battery_bad">ബാറ്ററി നിയന്ത്രണമുണ്ട്</string>
+    <string name="settings_check_battery_look">ബാറ്ററി ക്രമീകരണം പരിശോധിക്കുക</string>
     <string name="settings_check_autostart">പശ്ചാത്തലത്തിൽ പ്രവർത്തിക്കൽ</string>
     <string name="settings_check_alarms">റിമൈൻഡറുകൾ കൃത്യസമയത്ത്</string>
     <string name="settings_check_sim">SIM കാർഡ്</string>
@@ -207,7 +210,6 @@
     <string name="settings_folder">ഫോൾഡർ</string>
     <string name="settings_place_card">മെമ്മറി കാർഡ്</string>
     <string name="settings_place_other">മറ്റൊരു ആപ്പ്</string>
-    <string name="settings_drive">Google Drive</string>
     <string name="settings_last_backup">അവസാന ബാക്കപ്പ്</string>
     <string name="settings_not_yet">ഇതുവരെ ഇല്ല</string>
     <string name="settings_just_now">തൊട്ടുമുമ്പ്</string>
@@ -248,8 +250,8 @@
     <string name="settings_restored_of">വീണ്ടെടുത്തത്: %2$s എണ്ണത്തിൽ %1$s</string>
     <string name="settings_restored_so_far">%1$s വീണ്ടെടുത്തു</string>
     <string name="settings_progress">%1$s, %3$s എണ്ണത്തിൽ %2$s</string>
-    <string name="settings_backup_note">മെസേജുകൾ ഈ ഫോണിൽത്തന്നെ ഇരിക്കും. Google Drive ബാക്കപ്പ് മാത്രമാണ് അവ അപ്‌ലോഡ് ചെയ്യുന്നത്, അതും അത് ഓണായിരിക്കുമ്പോൾ മാത്രം.</string>
-    <string name="settings_backup_note_card">ബാക്കപ്പുകൾ മെമ്മറി കാർഡിലേക്ക് പോകും. Google Drive ബാക്കപ്പ് മാത്രമാണ് മെസേജുകൾ അപ്‌ലോഡ് ചെയ്യുന്നത്, അതും അത് ഓണായിരിക്കുമ്പോൾ മാത്രം.</string>
+    <string name="settings_backup_note">ഈ ബാക്കപ്പുകൾ ഈ ഫോണിൽത്തന്നെ ഇരിക്കും.</string>
+    <string name="settings_backup_note_card">ഈ ബാക്കപ്പുകൾ മെമ്മറി കാർഡിലേക്ക് പോകും.</string>
     <string name="settings_backup_note_app">%1$s ഈ ബാക്കപ്പുകൾ സൂക്ഷിക്കുന്നു, അവ അപ്‌ലോഡ് ചെയ്തേക്കാം.</string>
     <string name="settings_more">കൂടുതൽ ഓപ്ഷനുകൾ</string>
     <string name="settings_schedule">തനിയെ ബാക്കപ്പ്</string>
@@ -266,12 +268,14 @@
     <string name="settings_export">എക്‌സ്പോർട്ട് ചെയ്യുക</string>
     <string name="settings_exported">ഫയൽ സേവ് ചെയ്തു</string>
     <string name="settings_drive_ask">Google Drive-ലേക്ക് ബാക്കപ്പ് ചെയ്യണോ?</string>
-    <string name="settings_drive_what">നിങ്ങളുടെ മെസേജുകൾ നിങ്ങളുടെ സ്വന്തം Google Drive-ലേക്ക് അപ്‌ലോഡ് ചെയ്യും.</string>
+    <string name="settings_drive_what">നിങ്ങളുടെ മെസേജുകൾ ഈ ഫോണിൽത്തന്നെ എൻക്രിപ്റ്റ് ചെയ്ത ശേഷം നിങ്ങളുടെ സ്വന്തം Google Drive-ലേക്ക് അപ്‌ലോഡ് ചെയ്യും.</string>
+    <string name="settings_drive_password_why">Google Drive-ലെ ബാക്കപ്പുകൾ ഈ പാസ്‌വേഡ് ഉപയോഗിച്ചാണ് എൻക്രിപ്റ്റ് ചെയ്യുന്നത്. പാസ്‌വേഡും റിക്കവറി കീയും നഷ്ടപ്പെട്ടാൽ ആർക്കും അവ തുറക്കാനാവില്ല.</string>
+    <string name="settings_password_remove_drive">Google Drive-ലേക്കുള്ള ബാക്കപ്പ് നിലയ്ക്കും.</string>
+    <string name="settings_drive_copies">Google Drive ബാക്കപ്പുകൾ</string>
+    <string name="settings_drive_delete_all">Google Drive ബാക്കപ്പുകളെല്ലാം ഇല്ലാതാക്കുക</string>
+    <string name="settings_sign_out">സൈൻ ഔട്ട് ചെയ്യുക</string>
     <string name="settings_choose_account">അക്കൗണ്ട്</string>
     <string name="settings_choose_folder">ഫോൾഡർ</string>
-    <string name="settings_error_network">ഇന്റർനെറ്റ് കണക്ഷൻ ഇല്ല</string>
-    <string name="settings_error_wifi">Wi-Fi കണക്ഷൻ ഇല്ല</string>
-    <string name="settings_error_sign_in">Google Drive-ൽ വീണ്ടും സൈൻ ഇൻ ചെയ്യുക</string>
     <string name="settings_error_space">ബാക്കപ്പിന് വേണ്ടത്ര സ്ഥലമില്ല</string>
     <string name="settings_error_phone_space">ഫോണിൽ വേണ്ടത്ര സ്ഥലമില്ല</string>
     <string name="settings_free_up">സ്ഥലം കൂട്ടുക</string>
@@ -285,8 +289,6 @@
     <string name="settings_error_not_set_up">ഈ പതിപ്പിൽ Google Drive സെറ്റ് ചെയ്തിട്ടില്ല</string>
     <string name="settings_error_password_needed">ബാക്കപ്പുകൾക്ക് പാസ്‌വേഡ് വേണം</string>
     <string name="settings_error_newer">ഈ ബാക്കപ്പ് ആപ്പിന്റെ പുതിയ പതിപ്പിൽ നിന്നുള്ളതാണ്</string>
-    <string name="settings_error_default">ഡിഫോൾട്ട് SMS ആപ്പിന് മാത്രമേ മെസേജുകൾ വീണ്ടെടുക്കാനാകൂ</string>
-    <string name="settings_error_no_drive_backup">Google Drive-ൽ ബാക്കപ്പ് കണ്ടെത്തിയില്ല</string>
     <string name="settings_password">പാസ്‌വേഡ്</string>
     <string name="settings_new_password">പുതിയ പാസ്‌വേഡ്</string>
     <string name="settings_password_again">അതേ പാസ്‌വേഡ് വീണ്ടും</string>
@@ -317,7 +319,6 @@
     <string name="settings_fact_pictures">ചേർക്കാനുള്ള ഫോട്ടോകൾ</string>
     <string name="settings_not_in_backup">ഈ ബാക്കപ്പിൽ ഇല്ലാത്തത്</string>
     <string name="settings_import_pictures">ചേർത്ത ഫോട്ടോകൾ</string>
-    <string name="settings_reading_drive">Google Drive-ൽ നോക്കുന്നു</string>
     <string name="settings_delete_backup">ഈ ബാക്കപ്പ് ഇല്ലാതാക്കണോ?</string>
     <string name="settings_delete_named">%1$s ഇല്ലാതാക്കുക</string>
     <string name="settings_fact_dates">തീയതികൾ</string>
@@ -335,13 +336,15 @@
     <string name="settings_policy">സ്വകാര്യതാ നയം</string>
     <string name="settings_policy_web">വെബിൽ തുറക്കുക</string>
     <string-array name="settings_policy_text">
-        <item>നിങ്ങളുടെ മെസേജുകൾ ഈ ഫോണിൽത്തന്നെ ഇരിക്കും. അവ തരംതിരിക്കാനും, കോഡുകളും ബില്ലുകളും യാത്രകളും കണ്ടെത്താനും, തട്ടിപ്പുകളെക്കുറിച്ച് മുന്നറിയിപ്പ് നൽകാനും ആപ്പ് അവ ഈ ഫോണിൽവച്ച് വായിക്കുന്നു. ആപ്പ് അവ ആർക്കും അയയ്ക്കുന്നില്ല, ഇത് നിർമ്മിക്കുന്നവർക്കും ഇല്ല.</item>
+        <item>ആപ്പ് നിങ്ങളുടെ മെസേജുകൾ ഈ ഫോണിൽത്തന്നെ വായിച്ച് തരംതിരിക്കുന്നു. കോഡുകളും ബില്ലുകളും യാത്രകളും കണ്ടെത്താനും തട്ടിപ്പിനെക്കുറിച്ച് മുന്നറിയിപ്പ് നൽകാനുമാണിത്. ആപ്പ് നിർമ്മിക്കുന്നവർക്ക് അവ ലഭിക്കില്ല.</item>
         <item>അക്കൗണ്ടോ പരസ്യമോ ട്രാക്കിംഗോ ഇല്ല. നിങ്ങൾ ആപ്പ് എങ്ങനെ ഉപയോഗിക്കുന്നു എന്ന വിവരം ആപ്പ് ശേഖരിക്കുന്നില്ല.</item>
-        <item>Google Drive ബാക്കപ്പിനായി മാത്രമാണ് ആപ്പ് ഓൺലൈനിൽ പോകുന്നത്, അതും നിങ്ങൾ അത് ഓണാക്കിയാൽ മാത്രം. ബാക്കപ്പ് പോകുന്നത് നിങ്ങളുടെ സ്വന്തം Google അക്കൗണ്ടിലേക്കാണ്. പാസ്‌വേഡ് ഉണ്ടെങ്കിൽ മറ്റാർക്കും അത് വായിക്കാനാവില്ല.</item>
-        <item>മറ്റെല്ലാ SMS ആപ്പിലെയും പോലെ, SMS-ഉം ഫോട്ടോ മെസേജുകളും നിങ്ങളുടെ മൊബൈൽ കമ്പനി വഴിയാണ് പോകുന്നത്.</item>
-        <item>പേരുകൾ കാണിക്കാനാണ് കോണ്ടാക്റ്റുകൾ ഉപയോഗിക്കുന്നത്. അവ പകർത്തുകയോ അയയ്ക്കുകയോ ചെയ്യുന്നില്ല.</item>
-        <item>നിങ്ങൾക്ക് എല്ലാം ഇല്ലാതാക്കാം: മെസേജുകൾ ആപ്പിൽ നിന്ന്, ബാക്കപ്പുകൾ “ബാക്കപ്പ്” പേജിൽ നിന്ന്, എല്ലാ ക്രമീകരണങ്ങളും ആപ്പ് ഫോണിൽ നിന്ന് ഒഴിവാക്കിക്കൊണ്ട്.</item>
+        <item>Google Drive ബാക്കപ്പിനായി മാത്രമാണ് ആപ്പ് ഓൺലൈനിൽ പോകുന്നത്, അതും നിങ്ങൾ അത് ഓണാക്കിയാൽ മാത്രം. ബാക്കപ്പ് പോകുന്നത് നിങ്ങളുടെ സ്വന്തം Google അക്കൗണ്ടിലേക്കാണ്. അത് എപ്പോഴും നിങ്ങളുടെ പാസ്‌വേഡ് ഉപയോഗിച്ച് എൻക്രിപ്റ്റ് ചെയ്തിരിക്കും, അതിനാൽ മറ്റാർക്കും അത് വായിക്കാനാവില്ല.</item>
+        <item>ബാക്കപ്പുകളും എക്സ്പോർട്ടുകളും നിങ്ങൾ തിരഞ്ഞെടുക്കുന്ന ഇടത്തേക്ക് പോകും. ആ ഇടം ക്ലൗഡ് ആപ്പ് പോലുള്ള മറ്റൊരു ആപ്പിന്റേതാണെങ്കിൽ, അത് അവ അപ്‌ലോഡ് ചെയ്തേക്കാം. പാസ്‌വേഡ് ഇല്ലെങ്കിൽ, ഫയൽ കിട്ടുന്ന ആർക്കും അത് വായിക്കാം. എക്സ്പോർട്ടുകൾക്ക് ഒരിക്കലും പാസ്‌വേഡ് ഇല്ല.</item>
+        <item>എല്ലാ SMS ആപ്പിലും പോലെ, SMS-ഉം ചിത്ര മെസേജുകളും നിങ്ങളുടെ മൊബൈൽ കമ്പനി വഴിയാണ് പോകുന്നത്. നിങ്ങൾ അയയ്ക്കുന്നതും പങ്കിടുന്നതും റിപ്പോർട്ട് ചെയ്യുന്നതും ഫോണിന് പുറത്തേക്ക് പോകും.</item>
+        <item>പേരുകളും ചിത്രങ്ങളും കാണിക്കാനാണ് കോൺടാക്റ്റുകൾ ഉപയോഗിക്കുന്നത്. ആപ്പ് അവയുടെ പകർപ്പ് ഈ ഫോണിൽ സൂക്ഷിക്കുന്നു. നിങ്ങൾ മെസേജിൽ ചേർത്താൽ മാത്രമേ ഒരു കോൺടാക്റ്റ് അയയ്ക്കൂ.</item>
+        <item>മെസേജുകൾ ആപ്പിലും ബാക്കപ്പുകൾ അവയുടെ ഫോൾഡറിലും ഇല്ലാതാക്കാം. ആപ്പ് നീക്കം ചെയ്താൽ അതിന്റെ ക്രമീകരണങ്ങളും അത് കണ്ടെത്തിയ വിവരങ്ങളും ഇല്ലാതാകും.</item>
     </string-array>
+    <string name="settings_policy_offline">ഈ പതിപ്പിന് ഇന്റർനെറ്റ് അനുമതിയില്ല.</string>
     <string name="settings_source">സോഴ്സ് കോഡ്</string>
     <string name="settings_report">ഒരു പ്രശ്നം റിപ്പോർട്ട് ചെയ്യുക</string>
     <string name="settings_rate">ആപ്പിന് റേറ്റിംഗ് നൽകുക</string>
@@ -351,8 +354,9 @@
     <string name="settings_reset_ask">എല്ലാ ക്രമീകരണങ്ങളും റീസെറ്റ് ചെയ്യണോ?</string>
     <string name="settings_reset_what">നിങ്ങളുടെ മെസേജുകൾ അതേപടി ഉണ്ടാകും. ലുക്ക്, ടാബുകൾ, സിഗ്നേച്ചർ, ക്വിക്ക് മറുപടികൾ, ആപ്പ് ലോക്ക് എന്നിവ തുടക്കത്തിലെ നിലയിലാകും.</string>
     <string name="settings_reset_done">ക്രമീകരണങ്ങൾ റീസെറ്റ് ചെയ്തു</string>
-    <string name="settings_privacy_phone">മെസേജുകൾ ഈ ഫോണിൽത്തന്നെ ഇരിക്കും</string>
-    <string name="settings_privacy_online">Google Drive ബാക്കപ്പിനായി മാത്രമാണ് ആപ്പ് ഓൺലൈനിൽ പോകുന്നത്, അതും നിങ്ങൾ അത് ഓണാക്കിയാൽ മാത്രം</string>
+    <string name="settings_privacy_phone">മെസേജുകൾ ഈ ഫോണിൽത്തന്നെ തരംതിരിക്കുന്നു</string>
+    <string name="settings_privacy_online">നിങ്ങളുടെ സ്വന്തം Google Drive-ലേക്കുള്ള എൻക്രിപ്റ്റ് ചെയ്ത ബാക്കപ്പിനായി മാത്രമാണ് ആപ്പ് ഓൺലൈനിൽ പോകുന്നത്, അതും നിങ്ങൾ അത് ഓണാക്കിയാൽ മാത്രം</string>
+    <string name="settings_privacy_offline">ആപ്പിന് ഇന്റർനെറ്റ് അനുമതിയില്ല</string>
     <string name="settings_privacy_tracking">പരസ്യവും ട്രാക്കിംഗും ഇല്ല</string>
     <string name="settings_licences">ഫോണ്ടുകളും ലൈസൻസുകളും</string>
     <string name="settings_show_developer">ഡെവലപ്പർ ഓപ്ഷനുകൾ കാണിക്കുക</string>

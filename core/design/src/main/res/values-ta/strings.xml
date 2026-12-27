@@ -90,6 +90,7 @@
     <string name="common_film">சினிமா</string>
     <string name="common_fix">திருத்து</string>
     <string name="common_flight">விமானம்</string>
+    <string name="common_google_drive">Google Drive</string>
     <string name="common_hide_codes_in_list">பட்டியலில் குறியீடுகளை மறை</string>
     <string name="common_home_layout">முகப்பு லேஅவுட்</string>
     <plurals name="common_hours">
@@ -101,9 +102,13 @@
     <string name="common_last_day">கடைசி நாள்</string>
     <string name="common_locked">லாக்கில் உள்ளது</string>
     <string name="common_look">தோற்றம்</string>
+    <string name="common_looking_on_drive">Google Drive-ல் தேடுகிறது</string>
     <string name="common_mark_all_read">எல்லாம் படித்தது</string>
     <string name="common_mark_done">முடிந்தது</string>
+    <string name="common_ignore">புறக்கணி</string>
+    <string name="common_ignored">புறக்கணித்தவை</string>
     <string name="common_mark_paid">கட்டியது</string>
+    <string name="common_mark_delivered">டெலிவரி ஆனதாகக் குறி</string>
     <string name="common_message">மெசேஜ்</string>
     <string name="common_messages">மெசேஜ்</string>
     <plurals name="common_minutes">
@@ -133,9 +138,12 @@
     <string name="common_new_message">புதிய மெசேஜ்</string>
     <string name="common_new_reminder">புதிய ரிமைண்டர்</string>
     <string name="common_no">இல்லை</string>
+    <string name="common_no_backup_on_drive">Google Drive-ல் பேக்கப் எதுவும் கிடைக்கவில்லை</string>
     <string name="common_no_balance_yet">இருப்பு இன்னும் இல்லை</string>
     <string name="common_no_date">தேதி இல்லை</string>
+    <string name="common_no_internet_connection">இன்டர்நெட் இணைப்பு இல்லை</string>
     <string name="common_no_messages_yet">இன்னும் மெசேஜ்கள் இல்லை</string>
+    <string name="common_no_wifi_connection">Wi-Fi இணைப்பு இல்லை</string>
     <string name="common_not_default_app">இது உங்கள் இயல்புநிலை SMS ஆப் அல்ல</string>
     <string name="common_not_now">இப்போது வேண்டாம்</string>
     <string name="common_not_spam">ஸ்பேமல்ல</string>
@@ -190,6 +198,7 @@
     <string name="common_scheduled_list">பிறகு அனுப்ப</string>
     <string name="common_search">தேடு</string>
     <string name="common_seat">சீட்</string>
+    <string name="common_seats">சீட்கள்</string>
     <string name="common_select">தேர்ந்தெடு</string>
     <string name="common_sender">அனுப்பியவர்</string>
     <string name="common_set_default_app">SMS ஆப் ஆக்கு</string>
@@ -198,6 +207,7 @@
     <string name="common_settings_imported">அமைப்புகள் இம்போர்ட் ஆயின</string>
     <string name="common_shortcuts">ஷார்ட்கட்கள்</string>
     <string name="common_show">காட்டு</string>
+    <string name="common_sign_in_to_drive_again">Google Drive-ல் மீண்டும் சைன் இன் செய்யவும்</string>
     <string name="common_sim">SIM</string>
     <string name="common_sim_slot">SIM %1$d</string>
     <string name="common_sms_access_is_off">SMS அனுமதி ஆஃபில் உள்ளது</string>
@@ -239,30 +249,30 @@
     <string name="common_weekly">வாரம் ஒருமுறை</string>
     <string name="common_yesterday">நேற்று</string>
     <string-array name="common_steps_xiaomi">
-        <item>DT Messages ஆப்பிற்கு ஆட்டோஸ்டார்ட்டை ஆன் செய்யவும்</item>
+        <item>%1$s ஆப்பிற்கு ஆட்டோஸ்டார்ட்டை ஆன் செய்யவும்</item>
         <item>ஆப்ஸ் தகவல், பேட்டரி சேமிப்பான் திறந்து, கட்டுப்பாடுகள் இல்லை என்பதைத் தேர்ந்தெடுக்கவும்</item>
-        <item>சமீபத்திய ஆப்ஸைத் திறந்து, DT Messages ஆப்பை அழுத்திப் பிடித்து லாக் செய்யவும்</item>
+        <item>சமீபத்திய ஆப்ஸைத் திறந்து, %1$s ஆப்பை அழுத்திப் பிடித்து லாக் செய்யவும்</item>
     </string-array>
     <string-array name="common_steps_samsung">
         <item>ஆப்ஸ் தகவல், பேட்டரி திறந்து, கட்டுப்பாடற்றது என்பதைத் தேர்ந்தெடுக்கவும்</item>
-        <item>பேட்டரி, பின்னணிப் பயன்பாட்டு வரம்புகள் திறந்து, ஒருபோதும் உறங்காத ஆப்ஸில் DT Messages ஆப்பைச் சேர்க்கவும்</item>
+        <item>பேட்டரி, பின்னணிப் பயன்பாட்டு வரம்புகள் திறந்து, ஒருபோதும் உறங்காத ஆப்ஸில் %1$s ஆப்பைச் சேர்க்கவும்</item>
     </string-array>
     <string-array name="common_steps_vivo">
-        <item>DT Messages ஆப்பிற்கு ஆட்டோஸ்டார்ட்டை ஆன் செய்யவும்</item>
-        <item>பேட்டரி, பின்னணி மின் நுகர்வு திறந்து, DT Messages ஆப்பை அனுமதிக்கவும்</item>
-        <item>சமீபத்திய ஆப்ஸைத் திறந்து, DT Messages ஆப்பை லாக் செய்யவும்</item>
+        <item>%1$s ஆப்பிற்கு ஆட்டோஸ்டார்ட்டை ஆன் செய்யவும்</item>
+        <item>பேட்டரி, பின்னணி மின் நுகர்வு திறந்து, %1$s ஆப்பை அனுமதிக்கவும்</item>
+        <item>சமீபத்திய ஆப்ஸைத் திறந்து, %1$s ஆப்பை லாக் செய்யவும்</item>
     </string-array>
     <string-array name="common_steps_oppo">
-        <item>DT Messages ஆப்பிற்கு ஆட்டோ லாஞ்ச்சை ஆன் செய்யவும்</item>
+        <item>%1$s ஆப்பிற்கு ஆட்டோ லாஞ்ச்சை ஆன் செய்யவும்</item>
         <item>ஆப்ஸ் தகவல், பேட்டரி பயன்பாடு திறந்து, பின்னணிச் செயல்பாட்டை அனுமதிக்கவும்</item>
-        <item>சமீபத்திய ஆப்ஸைத் திறந்து, DT Messages ஆப்பை லாக் செய்யவும்</item>
+        <item>சமீபத்திய ஆப்ஸைத் திறந்து, %1$s ஆப்பை லாக் செய்யவும்</item>
     </string-array>
     <string-array name="common_steps_huawei">
-        <item>ஆப் லாஞ்ச் திறந்து, DT Messages ஆப்பிற்கு தானியங்கிக் கட்டுப்பாட்டை ஆஃப் செய்யவும்</item>
+        <item>ஆப் லாஞ்ச் திறந்து, %1$s ஆப்பிற்கு தானியங்கிக் கட்டுப்பாட்டை ஆஃப் செய்யவும்</item>
         <item>ஆட்டோ-லாஞ்ச், செகண்டரி லாஞ்ச், பின்னணியில் இயங்குதல் ஆகியவற்றை அனுமதிக்கவும்</item>
     </string-array>
     <string-array name="common_steps_transsion">
-        <item>ஃபோன் மாஸ்டர் திறந்து, DT Messages ஆப்பிற்கு ஆட்டோஸ்டார்ட்டை ஆன் செய்யவும்</item>
+        <item>ஃபோன் மாஸ்டர் திறந்து, %1$s ஆப்பிற்கு ஆட்டோஸ்டார்ட்டை ஆன் செய்யவும்</item>
         <item>ஆப்ஸ் தகவல், பேட்டரி திறந்து, கட்டுப்பாடற்றது என்பதைத் தேர்ந்தெடுக்கவும்</item>
     </string-array>
     <string-array name="common_steps_other">

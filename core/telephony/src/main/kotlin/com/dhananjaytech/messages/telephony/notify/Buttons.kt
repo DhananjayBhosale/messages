@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.core.app.RemoteInput
 import com.dhananjaytech.messages.model.ConversationAction
 import com.dhananjaytech.messages.model.MessageAction
+import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
@@ -18,7 +19,11 @@ import com.dhananjaytech.messages.telephony.StoredRef
 import com.dhananjaytech.messages.telephony.TelephonyHost
 import com.dhananjaytech.messages.telephony.TelephonyPorts
 import com.dhananjaytech.messages.telephony.inBackground
+import com.dhananjaytech.messages.telephony.mms.NoRoomException
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
@@ -30,10 +35,11 @@ class ButtonReceiver : BroadcastReceiver() {
         // From Android 12 the notification itself asks for the unlock.
         if (Build.VERSION.SDK_INT < 31 && press.button in Buttons.AFTER_UNLOCK && context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true) return
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(ButtonPress.REPLY_TEXT)?.toString()
-        // At once: the user is already on the way to the other app.
-        // Not copied: the button stays "Copy" and the message unread.
-        if (press.button == Button.COPY && !intent.getBooleanExtra(ALREADY_COPIED, false) && press.code?.let { Copy.code(context, it) } != true) return
-        inBackground { TelephonyHost.of(context).buttons.press(press, text) }
+        inBackground {
+            val buttons = TelephonyHost.of(context).buttons
+            if (press.button == Button.COPY && !intent.getBooleanExtra(ALREADY_COPIED, false) && !buttons.copy(context, press)) return@inBackground
+            buttons.press(press, text)
+        }
     }
 
     companion object { const val ALREADY_COPIED = "copied" }
@@ -52,15 +58,22 @@ class Buttons(
     private val now: () -> Long,
     private val zone: () -> ZoneId,
 ) {
+    suspend fun copy(context: Context, press: ButtonPress): Boolean = withContext(Dispatchers.Main.immediate) {
+        press.button == Button.COPY && notifier.allowed(press) && press.code?.let { Copy.code(context, it) } == true
+    }
+
     suspend fun press(press: ButtonPress, text: String? = null) {
+        if (!notifier.allowed(press)) return
         when (press.button) {
-            Button.COPY -> { notifier.copied(press); markRead(press.refs) }
+            // The code is copied, so its notification has done its work.
+            Button.COPY -> { notifier.cancel(press); markRead(press.refs) }
             Button.READ -> { markRead(press.refs); notifier.cancel(press) }
             Button.REPLY -> {
                 val answer = text?.trim()?.ifEmpty { null } ?: return
                 try {
-                    reply(press, answer, "reply:${press.nonce}:${answer.hashCode()}")
-                } catch (_: SQLException) {
+                    reply(press, answer, "reply:${press.nonce}:${UUID.nameUUIDFromBytes(answer.toByteArray())}")
+                } catch (e: Exception) {
+                    if (e !is SQLException && e !is NoRoomException) throw e
                     return notifier.notKept(press.recipients, answer, press.conversation, press)
                 }
                 notifier.replied(press, answer)
@@ -68,21 +81,26 @@ class Buttons(
             }
             Button.DELETE -> {
                 val ports = ports ?: return
-                ports.messages.apply(press.refs.map(ports::messageId).toSet(), MessageAction.DELETE)
-                notifier.cancel(press)
+                // The notification may be quicker than the index, and only what stands there can go to the bin.
+                val there = press.refs.filter { ports.index(it) != null }
+                ports.messages.apply(there.map(ports::messageId).toSet(), MessageAction.DELETE)
+                if (there.size == press.refs.size) notifier.cancel(press)
             }
             Button.ARCHIVE -> organise(press, ConversationAction.ARCHIVE)
             Button.BLOCK -> organise(press, ConversationAction.BLOCK)
             Button.PAID -> {
-                // Nobody knows whether there is a reminder: the button stays, and says nothing that is not true.
-                val found = reminder(press) ?: return
-                found.reminder?.let { ports?.reminders?.setDone(it.id, true) }
+                val reminders = ports?.reminders ?: return
+                val bill = reminder(press)?.reminder ?: return
+                val source = press.refs.firstOrNull()?.let(ports::messageId) ?: bill.sourceMessageId
+                if ((bill.kind == ReminderKind.BILL || bill.kind == ReminderKind.CARD) && !ports.canChange(source)) return
+                reminders.setDone(bill.id, true)
+                if (withTimeoutOrNull(READ_LIMIT) { reminders.reminder(bill.id).first() }?.done != true) return
                 notifier.done(press) { it.context.getString(if (press.reminder == null) R.string.tel_paid_done else R.string.tel_action_done) }
                 markRead(press.refs)
             }
             Button.REMIND -> notifier.askWhen(press)
-            Button.TONIGHT -> remind(press, daysLater = 0, hour = Notifier.EVENING)
-            Button.TOMORROW -> remind(press, daysLater = 1, hour = Notifier.MORNING)
+            Button.TONIGHT -> remind(press) { time(0, Notifier.EVENING).takeIf { it > now() + SOON } ?: time(1, Notifier.MORNING) }
+            Button.TOMORROW -> remind(press) { time(1, Notifier.MORNING) }
             Button.DOWNLOAD -> if (press.refs.firstOrNull()?.let { download(it.id) } == true) notifier.done(press) { it.context.getString(R.string.tel_downloading) }
             Button.RETRY -> press.refs.firstOrNull()?.let { if (retry(it)) notifier.cancel(press.tag) }
             // These open the app or the dialler; they never come here.
@@ -112,15 +130,25 @@ class Buttons(
         return if (withTimeoutOrNull(READ_LIMIT) { ports.index(ref) } != null) look() else null
     }
 
-    private suspend fun remind(press: ButtonPress, daysLater: Long, hour: Int) {
-        val ports = ports ?: return
-        val at = Instant.ofEpochMilli(now()).atZone(zone()).toLocalDate().plusDays(daysLater).atTime(hour, 0).atZone(zone()).toInstant().toEpochMilli()
+    private suspend fun TelephonyPorts.canChange(source: MessageId?): Boolean =
+        source == null || withTimeoutOrNull(READ_LIMIT) { runCatching { isIgnored(source) }.getOrNull() } == false
+
+    private fun time(daysLater: Long, hour: Int) =
+        Instant.ofEpochMilli(now()).atZone(zone()).toLocalDate().plusDays(daysLater).atTime(hour, 0).atZone(zone()).toInstant().toEpochMilli()
+
+    /** [time] is asked last: the question may have stood there until the evening was over, and looking takes time too. */
+    private suspend fun remind(press: ButtonPress, time: () -> Long) {
+        val reminders = ports?.reminders ?: return
         val known = (reminder(press) ?: return).reminder
-        if (known != null) ports.reminders.snooze(known.id, at)
-        else {
-            val title = press.conversation?.let { id -> withTimeoutOrNull(READ_LIMIT) { ports.conversations.conversation(id).first() } }?.title ?: press.recipients.firstOrNull() ?: return
-            ports.reminders.save(Reminder(ReminderId(""), ReminderKind.OWN, title, at, allDay = false, snoozedUntil = at, sourceMessageId = press.refs.firstOrNull()?.let(ports::messageId)))
-        }
+        val title = known?.title ?: press.conversation?.let { id -> withTimeoutOrNull(READ_LIMIT) { ports.conversations.conversation(id).first() } }?.title ?: press.recipients.firstOrNull() ?: return
+        // A time button can outlive Ignore. Check after indexing and just before changing the reminder.
+        val source = press.refs.firstOrNull()?.let(ports::messageId)
+        if (!ports.canChange(source)) return
+        val at = time()
+        val id = known?.id?.also { reminders.snooze(it, at) }
+            ?: reminders.save(Reminder(ReminderId(""), ReminderKind.OWN, title, at, allDay = false, snoozedUntil = at, sourceMessageId = source))
+        // Says only what is really there. Else the buttons stay.
+        if (withTimeoutOrNull(READ_LIMIT) { reminders.reminder(id).first() }?.snoozedUntil != at) return
         notifier.done(press) { words -> words.context.getString(R.string.tel_reminder_set, words.day(at)) }
         markRead(press.refs)
     }
@@ -129,5 +157,7 @@ class Buttons(
         /** These do nothing on the locked phone. */
         val AFTER_UNLOCK = setOf(Button.DELETE, Button.BLOCK, Button.RETRY, Button.DOWNLOAD)
         private const val READ_LIMIT = 3_000L
+        /** A time that is nearly over would be over before it is stored. */
+        private const val SOON = 60_000L
     }
 }

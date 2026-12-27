@@ -61,6 +61,20 @@ class RulesTest {
         assertNull(Sims.pick(emptyList(), SimChoice(SimRule.SAME_SIM), SimId(1)))
     }
 
+    @Test fun `which SIM answers in a notification`() {
+        val same = SimChoice(SimRule.SAME_SIM)
+        fun fixed(sub: Int) = SimChoice(SimRule.FIXED, SimId(sub))
+        assertEquals(SimId(2), Sims.answer(both, null, fixed(2), SimId(1)))
+        assertNull(Sims.answer(both, null, fixed(9), SimId(1)), "the SIM of the rule is gone")
+        assertNull(Sims.answer(both, SimId(9), same, SimId(1)), "the SIM of the chat is gone")
+        assertNull(Sims.answer(listOf(airtel), SimId(9), same, SimId(1)), "also when only one is left")
+        assertNull(Sims.answer(listOf(airtel), null, same, SimId(9)), "it came on a SIM that is gone")
+        assertEquals(SimId(1), Sims.answer(listOf(airtel), null, fixed(9), SimId(1)), "with one SIM the settings do not show the rule")
+        assertEquals(SimId(1), Sims.answer(listOf(airtel), null, same, null), "nobody names a SIM, and there is one")
+        assertNull(Sims.answer(both, null, same, null))
+        assertEquals(SimId(2), Sims.answer(emptyList(), null, fixed(2), SimId(1)), "Android does not say which SIMs there are")
+    }
+
     @Test fun `names and colours of the user`() {
         val looks = SimSettings(looks = mapOf(1 to SimLook("Work", argb(0xFF112233), "WK"), 2 to SimLook(" ", null, " ")))
         val first = SimFacts(1, 0, "Airtel", null).dressed(looks)
@@ -76,10 +90,10 @@ class RulesTest {
         assertEquals(SendError.AIRPLANE_MODE, SendResult.ofSms(SmsManager.RESULT_ERROR_RADIO_OFF, true).error)
         assertEquals(SendError.NO_SERVICE, SendResult.ofSms(SmsManager.RESULT_ERROR_NO_SERVICE, false).error)
         assertEquals(SendError.TOO_MANY, SendResult.ofSms(SmsManager.RESULT_ERROR_LIMIT_EXCEEDED, false).error)
-        assertFalse(SendResult.ofSms(SmsManager.RESULT_ERROR_GENERIC_FAILURE, false).safeToRepeat)
-        assertFalse(SendResult.ofSms(SmsManager.RESULT_RIL_RADIO_NOT_AVAILABLE, false).safeToRepeat, "the modem restarted in the middle")
-        assertFalse(SendResult.ofMms(SmsManager.MMS_ERROR_HTTP_FAILURE, false).safeToRepeat, "the message centre may have it")
-        assertTrue(SendResult.ofMms(SmsManager.MMS_ERROR_NO_DATA_NETWORK, false).safeToRepeat)
+        assertEquals(SendError.OTHER, SendResult.ofSms(SmsManager.RESULT_ERROR_GENERIC_FAILURE, false).error)
+        assertEquals(SendError.NO_SERVICE, SendResult.ofSms(SmsManager.RESULT_RIL_RADIO_NOT_AVAILABLE, false).error)
+        assertEquals(SendError.OTHER, SendResult.ofMms(SmsManager.MMS_ERROR_HTTP_FAILURE, false).error)
+        assertEquals(SendError.NO_SERVICE, SendResult.ofMms(SmsManager.MMS_ERROR_NO_DATA_NETWORK, false).error)
         assertEquals(listOf(ReportStatus.DELIVERED, ReportStatus.WAITING, ReportStatus.FAILED, ReportStatus.FAILED), listOf(0, 0x20, 0x40, 0x60).map(ReportStatus::of))
     }
 

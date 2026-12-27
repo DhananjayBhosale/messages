@@ -3,6 +3,7 @@ package com.dhananjaytech.messages.chat.fresh
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,7 +19,6 @@ import com.dhananjaytech.messages.chat.common.sameNumber
 import com.dhananjaytech.messages.chat.common.typedNumber
 import com.dhananjaytech.messages.chat.common.words
 import com.dhananjaytech.messages.chat.write.Composer
-import com.dhananjaytech.messages.chat.write.swapGroupMms
 import com.dhananjaytech.messages.design.phone.isPhoneFull
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.Attachment
@@ -29,6 +29,7 @@ import com.dhananjaytech.messages.model.ConversationKind
 import com.dhananjaytech.messages.model.Draft
 import com.dhananjaytech.messages.model.Folder
 import com.dhananjaytech.messages.model.Participant
+import com.dhananjaytech.messages.model.SendCost
 import com.dhananjaytech.messages.model.SendRequest
 import com.dhananjaytech.messages.model.Sim
 import kotlinx.coroutines.CancellationException
@@ -50,7 +51,7 @@ internal class NewMessageModel(private val graph: AppGraph, to: List<String>, bo
     val composer = Composer(body).apply { files += attachments }
     var problem by mutableStateOf<Int?>(null)
 
-    /** True from the tap on Send until the chat opens, so a second tap cannot send twice. */
+    /** True while the message goes out, or the page is left with it: only one of them happens, once, and nothing changes meanwhile. */
     var busy by mutableStateOf(false)
         private set
 
@@ -59,6 +60,9 @@ internal class NewMessageModel(private val graph: AppGraph, to: List<String>, bo
 
     /** The group that these people already have. It is only looked up: a new chat is made at "send". */
     private var group by mutableStateOf<ConversationId?>(null)
+
+    /** Grows when the repository has learned how a group talks. It says nothing itself, so [cost] must ask again. */
+    private var learned by mutableIntStateOf(0)
 
     init {
         to.forEach { add(Participant(it)) }
@@ -74,25 +78,33 @@ internal class NewMessageModel(private val graph: AppGraph, to: List<String>, bo
     }
 
     fun add(person: Participant) {
+        if (!busy) put(person)
+    }
+
+    private fun put(person: Participant) {
         if (chosen.none { sameNumber(it.address, person.address) }) chosen += person
         query.clearText()
     }
 
     fun remove(person: Participant) {
-        chosen -= person
+        if (!busy) chosen -= person
     }
 
-    /** Enter in the "To" field: a full number, or the only person that fits. */
+    /** Enter in the "To" field: a full number is that number, never somebody whose number only contains it. Otherwise the only person that fits. */
     fun enter() {
         val text = query.text.toString()
-        val one = found.value?.takeIf { it.query == text }?.people?.singleOrNull()
+        val people = found.value?.takeIf { it.query == text }?.people.orEmpty()
         val number = typedNumber(text)
-        if (one != null) add(one) else if (number != null) add(Participant(number)) else if (text.isNotBlank()) problem = R.string.chat_no_contact
+        val one = if (number != null) people.firstOrNull { sameNumber(it.address, number) } ?: Participant(number) else people.singleOrNull()
+        if (one != null) add(one) else if (text.isNotBlank()) problem = R.string.chat_no_contact
     }
+
+    /** Something in the "To" field that is nobody yet. Sending would leave that person out without a word. */
+    private val unknown: Boolean get() = query.text.isNotBlank() && typedNumber(query.text.toString()) == null
 
     /** A number that is typed but not turned into a chip yet still counts. */
     private fun recipients(): List<String> {
-        typedNumber(query.text.toString())?.let { add(Participant(it)) }
+        typedNumber(query.text.toString())?.let { put(Participant(it)) }
         return chosen.map { it.address }
     }
 
@@ -123,29 +135,52 @@ internal class NewMessageModel(private val graph: AppGraph, to: List<String>, bo
     /** Nothing is missing: it can be sent. */
     val complete: Boolean get() = hasRecipient && composer.hasContent
 
-    fun swapGroupMms() = run(R.string.chat_did_not_work) { graph.swapGroupMms() }
+    fun swapGroupMms() = if (busy) Unit else composer.swapGroupMms()
 
-    fun cost(text: String) = graph.composer.cost(text, composer.files.size, people.coerceAtLeast(1), group)
+    fun cost(text: String): SendCost {
+        learned
+        val to = people.coerceAtLeast(1)
+        return composer.chosen(graph.composer.cost(text, composer.files.size, to, group), to)
+    }
 
     fun send(with: Sim, open: (ConversationId) -> Unit) {
+        if (!busy && unknown) {
+            problem = R.string.chat_no_contact
+            return
+        }
         val people = recipients()
         if (busy || people.isEmpty() || !composer.hasContent) return
-        busy = true
-        run(R.string.chat_not_sent) {
+        // What stands there at the tap goes out, whatever happens while the chat is looked up.
+        val text = composer.text.trimEnd()
+        val files = composer.files.toList()
+        val at = composer.sendAt
+        val asGroup = if (people.size > 1 && files.isEmpty()) composer.saysMms ?: cost(text).asMms else null
+        alone(R.string.chat_not_sent) {
             val id = graph.conversations.findOrCreate(people)
-            graph.composer.send(SendRequest(id, composer.text.trimEnd(), with.id, composer.files.toList(), composer.sendAt, fromDraft = false))
+            if (asGroup == false) {
+                // They have a group that talks by group MMS, and nobody knew it at the tap. Now the screen says so, and the user decides.
+                graph.composer.draft(id).first()
+                if (graph.composer.cost(text, files.size, people.size, id).fixedMms) {
+                    group = id
+                    learned++
+                    return@alone
+                }
+            }
+            graph.composer.send(SendRequest(id, text, with.id, files, at, fromDraft = false, asGroup = asGroup))
+            // The page is still there for a moment: a second tap must not send it again.
+            composer.clear()
             open(id)
         }
     }
 
     /** Opens a group that already exists and takes the text along. */
-    fun openGroup(chat: Conversation, open: (ConversationId) -> Unit) = run(R.string.chat_did_not_work) {
+    fun openGroup(chat: Conversation, open: (ConversationId) -> Unit) = alone(R.string.chat_did_not_work) {
         keep(chat.id)
         open(chat.id)
     }
 
     /** Leaving with people and text keeps the text as a draft in their chat. */
-    fun leave(after: () -> Unit) = run(R.string.chat_did_not_work) {
+    fun leave(after: () -> Unit) = alone(R.string.chat_did_not_work) {
         if (composer.hasContent && hasRecipient) keep(graph.conversations.findOrCreate(recipients()))
         after()
     }
@@ -157,7 +192,13 @@ internal class NewMessageModel(private val graph: AppGraph, to: List<String>, bo
         graph.composer.saveDraft(id, Draft(body, old?.attachments.orEmpty() + composer.files, composer.pickedSim))
     }
 
-    private fun run(words: Int, block: suspend () -> Unit) {
+    private fun alone(words: Int, block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        run(words, { busy = false }, block)
+    }
+
+    private fun run(words: Int, after: () -> Unit = {}, block: suspend () -> Unit) {
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
                 try {
@@ -167,7 +208,7 @@ internal class NewMessageModel(private val graph: AppGraph, to: List<String>, bo
                 } catch (failed: Exception) {
                     if (words == R.string.chat_not_sent && isPhoneFull(failed)) composer.didNotFit() else problem = failed.words(words)
                 } finally {
-                    busy = false
+                    after()
                 }
             }
         }

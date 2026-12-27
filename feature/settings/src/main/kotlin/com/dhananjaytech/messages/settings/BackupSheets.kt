@@ -19,7 +19,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppButton
@@ -67,11 +70,34 @@ import kotlinx.coroutines.withContext
 
 private const val MIN_PASSWORD = 8
 
+/** Google Drive gets only encrypted backups, so without a password the password and its recovery key come first. */
 @Composable
-internal fun DriveQuestion(onChoose: () -> Unit) {
+internal fun DriveSheet(hasPassword: Boolean, signedIn: Boolean, backup: BackupRepository, onPassword: () -> Unit, onTurnOn: () -> Unit, onDismiss: () -> Unit) {
+    var recovery by remember { mutableStateOf<String?>(null) }
+    val title = if (recovery != null) R.string.settings_recovery_key else if (hasPassword) R.string.settings_drive_ask else R.string.settings_backup_password
+    AppSheet(onDismiss, title = stringResource(title)) { closer ->
+        val key = recovery
+        when {
+            key != null -> RecoveryKeyCard(key) { recovery = null }
+            hasPassword -> DriveQuestion(signedIn) { onTurnOn(); closer.close { } }
+            else -> DrivePassword(backup) { recovery = it; onPassword() }
+        }
+    }
+}
+
+@Composable
+internal fun DrivePassword(backup: BackupRepository, onSet: (recoveryKey: String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        AppText(stringResource(R.string.settings_drive_password_why), Modifier.padding(horizontal = 4.dp))
+        PasswordForm(false, backup, onSet, {})
+    }
+}
+
+@Composable
+internal fun DriveQuestion(signedIn: Boolean, onTurnOn: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AppText(stringResource(R.string.settings_drive_what), Modifier.padding(horizontal = 4.dp))
-        AppButton(stringResource(R.string.settings_choose_account), onChoose, Modifier.fillMaxWidth(), icon = LineIcons.User)
+        AppButton(stringResource(if (signedIn) R.string.settings_turn_on else R.string.settings_choose_account), onTurnOn, Modifier.fillMaxWidth(), icon = LineIcons.User.takeUnless { signedIn })
     }
 }
 
@@ -91,18 +117,18 @@ private fun PasswordField(value: String, onChange: (String) -> Unit, hint: Strin
 
 /** Turns the password on, changes it or removes it. After a new password it shows the recovery key once. */
 @Composable
-internal fun PasswordSheet(on: Boolean, backup: BackupRepository, onChange: (Boolean) -> Unit, onDismiss: () -> Unit) {
+internal fun PasswordSheet(on: Boolean, toDrive: Boolean, backup: BackupRepository, onChange: (Boolean) -> Unit, onDismiss: () -> Unit) {
     var recovery by remember { mutableStateOf<String?>(null) }
     AppSheet(onDismiss, title = stringResource(if (recovery == null) R.string.settings_backup_password else R.string.settings_recovery_key)) { closer ->
         when (val key = recovery) {
-            null -> PasswordForm(on, backup, { recovery = it; onChange(true) }, { onChange(false); closer.close { } })
+            null -> PasswordForm(on, backup, { recovery = it; onChange(true) }, { onChange(false); closer.close { } }, toDrive)
             else -> RecoveryKeyCard(key) { closer.close { } }
         }
     }
 }
 
 @Composable
-internal fun PasswordForm(on: Boolean, backup: BackupRepository, onSet: (recoveryKey: String) -> Unit, onRemoved: () -> Unit) {
+internal fun PasswordForm(on: Boolean, backup: BackupRepository, onSet: (recoveryKey: String) -> Unit, onRemoved: () -> Unit, toDrive: Boolean = false) {
     val scope = rememberCoroutineScope()
     val writes = remember(scope) { SafeWrites(scope) }
     var removing by remember { mutableStateOf(false) }
@@ -142,7 +168,8 @@ internal fun PasswordForm(on: Boolean, backup: BackupRepository, onSet: (recover
     if (removing) AppDialog(
         stringResource(R.string.settings_password_remove_ask), { removing = false }, stringResource(R.string.settings_remove),
         { removing = false; work { backup.removePassword(); onRemoved() } },
-        text = stringResource(R.string.settings_password_remove_what), cancel = stringResource(DesignR.string.common_cancel), danger = true,
+        text = listOfNotNull(R.string.settings_password_remove_drive.takeIf { toDrive }, R.string.settings_password_remove_what).map { stringResource(it) }.joinToString(" "),
+        cancel = stringResource(DesignR.string.common_cancel), danger = true,
     )
 }
 
@@ -199,7 +226,7 @@ internal fun RestoreSources(folder: String?, onFile: () -> Unit, onDrive: (() ->
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AppCard {
             LinkRow(TileIcon.BackupRestore.ref, stringResource(R.string.settings_file_on_phone), onFile, first = true)
-            if (onDrive != null) LinkRow(TileIcon.ConnectGoogleDrive.ref, stringResource(R.string.settings_drive), onDrive, driveAt)
+            if (onDrive != null) LinkRow(TileIcon.ConnectGoogleDrive.ref, stringResource(DesignR.string.common_google_drive), onDrive, driveAt)
         }
         // The app may not know about files of an earlier installation, so it never says that there are none.
         if (!folder.isNullOrEmpty()) Note(stringResource(R.string.settings_restore_where, folder.replace("/", " > ")))
@@ -227,21 +254,30 @@ internal fun ExportChoices(onXml: () -> Unit, onCsv: () -> Unit, onSettings: () 
     }
 }
 
-/** Reads the backup, asks for its password when it has one, and shows what is in it. Nothing is written before the tap. */
+/** Reads the backup, asks for its password when it has one, and shows what is in it. [onPrepare] comes just before the reading: from then on an older restore is gone. Nothing is read without the SMS role, and nothing is written before the tap. */
 @Composable
 internal fun RestoreBody(
     uri: String, backup: BackupRepository, times: Times, now: Long,
-    isDefault: Boolean, askDefault: () -> Unit, onRestore: (withSettings: Boolean) -> Unit,
+    isDefault: Boolean, askDefault: () -> Unit, onPrepare: () -> Unit = {}, choice: MutableState<Boolean> = remember { mutableStateOf(true) }, onRestore: (withSettings: Boolean) -> Unit,
 ) {
     var secret by remember { mutableStateOf<String?>(null) }
     var typed by remember { mutableStateOf("") }
     var reading by remember { mutableStateOf(true) }
     var preview by remember { mutableStateOf<RestorePreview?>(null) }
     var error by remember { mutableStateOf<BackupError?>(null) }
-    var withSettings by remember { mutableStateOf(true) }
+    var withSettings by choice
     val progress by backup.state.collectAsStateWithLifecycle()
-    LaunchedEffect(uri, secret) {
+    var round by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    // Back from Android's settings, where the access may be on now.
+    LifecycleResumeEffect(Unit) {
+        if (error == BackupError.SMS_ACCESS_OFF) round++
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(uri, secret, isDefault, round) {
+        if (!isDefault) return@LaunchedEffect
         reading = true
+        onPrepare()
         preview = backup.prepareRestore(uri, secret)
         error = if (preview == null) backup.state.value.error ?: BackupError.OTHER else null
         reading = false
@@ -250,6 +286,7 @@ internal fun RestoreBody(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val seen = preview
         when {
+            !isDefault -> AppButton(stringResource(DesignR.string.common_set_default_app), askDefault, Modifier.fillMaxWidth())
             reading -> ProgressPill(stringResource(DesignR.string.common_reading_the_file), progress.running?.done ?: 0, progress.running?.total ?: 0)
             locked -> {
                 fun unlock() { if (typed.isNotEmpty()) secret = typed }
@@ -257,16 +294,18 @@ internal fun RestoreBody(
                 PasswordField(typed, { typed = it }, stringResource(DesignR.string.common_password_or_recovery_key), onDone = ::unlock, error = error == BackupError.WRONG_PASSWORD)
                 AppButton(stringResource(DesignR.string.common_unlock_file), ::unlock, Modifier.fillMaxWidth(), enabled = typed.isNotEmpty() && typed != secret)
             }
-            seen == null -> AppText(
-                stringResource((error ?: BackupError.OTHER).words()),
-                Modifier.padding(horizontal = 4.dp, vertical = 8.dp), color = AppTheme.colors.error,
-            )
+            seen == null -> {
+                AppText(
+                    stringResource((error ?: BackupError.OTHER).words()),
+                    Modifier.padding(horizontal = 4.dp, vertical = 8.dp), color = AppTheme.colors.error,
+                )
+                if (error == BackupError.SMS_ACCESS_OFF) AppButton(stringResource(DesignR.string.common_open_settings), { context.openPermissions() }, Modifier.fillMaxWidth())
+            }
             else -> {
                 Facts(seen, times, now)
                 AppCard { ToggleRow(stringResource(DesignR.string.common_also_restore_my_look_and_settings), withSettings, { withSettings = it }) }
                 if (seen.new < seen.messages) Note(stringResource(R.string.settings_not_doubled))
-                if (isDefault) AppButton(stringResource(DesignR.string.common_restore), { onRestore(withSettings) }, Modifier.fillMaxWidth(), enabled = seen.new > 0 || seen.picturesToAdd > 0 || withSettings)
-                else AppButton(stringResource(DesignR.string.common_set_default_app), askDefault, Modifier.fillMaxWidth())
+                AppButton(stringResource(DesignR.string.common_restore), { onRestore(withSettings) }, Modifier.fillMaxWidth(), enabled = seen.brings(withSettings))
             }
         }
     }

@@ -47,6 +47,8 @@ import kotlin.test.assertTrue
 
 class LockTest : DataTest() {
     private val three = listOf(WHOLE_APP, MONEY, CHOSEN_CHATS)
+    /** A payment to Zomato is in the Food tab. */
+    private val food = CategoryId("spend-food")
     private val lock get() = data.lock
     private fun open(part: LockScope) = lock.unlocked(part).value
 
@@ -182,10 +184,10 @@ class LockTest : DataTest() {
         data.syncer.sync()
         data.settings.update { s -> s.copy(home = s.home.copy(sections = HomeSectionKind.entries.map { HomeSection(it) })) }
         val chats = inbox().filter { it.category != CategoryId.OFFERS }
-        assertEquals(4, chats.size)
+        assertEquals(5, chats.size)
         data.drafts.save(chat(friend).id, Draft("secretdraft"))
         data.messages.apply(chats.map { it.last!!.id }.toSet(), MessageAction.STAR)
-        data.money.correct(chat("HDFC Bank", CategoryId.MONEY).let { c -> texts(c).first { "777" in it.body }.id }, Correction(spendCategory = "food"), remember = true)
+        data.money.correct(chat("HDFC Bank", food).let { c -> texts(c).first { "777" in it.body }.id }, Correction(spendCategory = "food"), remember = true)
         return inbox().filter { it.category != CategoryId.OFFERS }
     }
 
@@ -235,10 +237,28 @@ class LockTest : DataTest() {
         assertEquals(before, answers(ids, messages))
     }
 
+    @Test fun theOpenPreviewOfARuleLeavesOutWhatIsLocked() = test {
+        phone.sms(friend, "dinner at noon", NOW - 5 * MIN)
+        phone.sms("VM-HDFCBK-S", "Rs.500 debited XX1234 to Ravi at noon", NOW - 4 * MIN)
+        phone.sms("VM-DLVRY-S", "parcel A1 comes at noon", NOW - 3 * MIN)
+        data.syncer.sync()
+        val preview = data.categories.preview(SortRule("r", CategoryId.OFFERS, listOf(RuleCondition.BodyContains("noon"))))
+        assertEquals(3, preview.first().messageCount)
+        coroutineScope {
+            val seen = async(Dispatchers.Default) { preview.first { it.messageCount == 1 } }
+            delay(200)
+            turnOn(listOf(MONEY, CHOSEN_CHATS), chats = setOf(chat(friend).id))
+            assertEquals(listOf("parcel A1 comes at noon"), seen.await().samples.map { it.body })
+        }
+        assertEquals(1, preview.first().messageCount)
+        lock.unlock(MONEY); lock.unlock(CHOSEN_CHATS)
+        assertEquals(3, preview.first { it.messageCount > 1 }.messageCount)
+    }
+
     @Test fun onlyTheChosenChatIsCovered() = test {
         fill()
-        turnOn(listOf(CHOSEN_CHATS), chats = setOf(chat("HDFC Bank", CategoryId.MONEY).id))
-        assertEquals("", chat("HDFC Bank", CategoryId.MONEY).last!!.body)
+        turnOn(listOf(CHOSEN_CHATS), chats = setOf(chat("HDFC Bank", food).id))
+        assertEquals("", chat("HDFC Bank", food).last!!.body)
         assertEquals("OTP 884422 for login", chat("HDFC Bank", CategoryId.OTP).last!!.body)
         assertEquals("dinner at Luigi", chat(friend).last!!.body)
         assertTrue(data.home.content().first().any { it is HomeContent.Code })
@@ -248,7 +268,7 @@ class LockTest : DataTest() {
 
     @Test fun lockedMoneyHidesItsListsAndNotTheChats() = test {
         val chats = fill()
-        val bank = chat("HDFC Bank", CategoryId.MONEY)
+        val bank = chat("HDFC Bank", food)
         turnOn(three, chats = setOf(chat(friend).id))
         lock.unlock(WHOLE_APP); lock.unlock(CHOSEN_CHATS)
         assertTrue(data.money.accounts.first().isEmpty())
@@ -273,7 +293,7 @@ class LockTest : DataTest() {
         assertNotNull(data.money.entry(payment).first())
         assertEquals("food", data.money.spendCategory(payment).first())
         assertEquals(Money(55500), data.home.content().first().filterIsInstance<HomeContent.Bills>().single().items.single().amount)
-        assertEquals(4, chats.size)
+        assertEquals(5, chats.size)
     }
 
     @Test fun anOpenListIsCoveredAndUncoveredWithoutAskingAgain() = test {

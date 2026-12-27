@@ -15,6 +15,7 @@ work = "2.11.2"
 datastore = "1.2.1"
 litert = "2.5.0"
 playServicesAuth = "22.0.0"
+playUpdate = "2.1.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
 roborazzi = "1.80.0"
@@ -62,8 +63,10 @@ androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "
 androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 androidx-datastore = { module = "androidx.datastore:datastore", version.ref = "datastore" }
 litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
-# Not free software: only for the optional Google Drive sign-in in :core:backup.
+# Not free software; -Pmessages.google=off builds without the two. The Google Drive sign-in in :core:backup, and the
+# question for a newer version on Google Play in :app.
 play-services-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "playServicesAuth" }
+play-update = { module = "com.google.android.play:app-update", version.ref = "playUpdate" }
 
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }

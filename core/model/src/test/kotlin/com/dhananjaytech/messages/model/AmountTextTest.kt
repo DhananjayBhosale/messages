@@ -17,6 +17,17 @@ class AmountTextTest {
         hides("X paid, X left", "Rs 1,856.00 paid, ₹500 left", null)
         hides("Bill ofX, due", "Bill ofRs.500, due", null)
         stays("Open 24 hours 5 days, ends 48,210", null)
+        hides("Due X, X or X", "Due USD 48.20, €9 or AED 1,250", null)
+        hides("Due X, X, X, X", "Due JPY 1250, ¥1,250, KWD 1.250, S\$12.50", null)
+        hides("Due X, X, X; paid in 2026 X", "Due 1250 JPY, 1.250 KWD, 1250 €; paid in 2026 USD 50", null)
+        hides("Pay X, X, X, X or X.", "Pay 1250 ₹, 1,250 INR, 1250Rs, 500 rupees or 40 rs.", null)
+        hides("Pay X X days early, X", "Pay 500 rupees 2 days early, rupees 700", null)
+        val call = "Pay 500 rupees\n90000 01234"
+        assertEquals("Pay X\n90000 01234", call.withoutAmounts("X", null) { listOf(call.indexOf("90000") until call.length) })
+        hides("Row X X", "Row 12 rupees 500", null)
+        hides("At gate 5 X", "At gate 5 Rs.500", null)
+        hides("Row 12 X", "Row 12 INR 500", null)
+        stays("Flight IndusD 48 to gate 5, php 8, try 5 times", null)
     }
 
     @Test fun anAmountOfTheFactsIsHiddenInEveryForm() {

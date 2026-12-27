@@ -32,7 +32,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -176,7 +175,7 @@ fun Stamp(text: String, landed: () -> Float, modifier: Modifier = Modifier, colo
                 drawRoundRect(ink(), Offset(line / 2, line / 2), Size(size.width - line, size.height - line), r, Stroke(line))
             }
             .padding(horizontal = 9.dp, vertical = 3.dp),
-    ) { AppText(text, ink, style = AppTheme.type.label.copy(fontWeight = FontWeight(750)), maxLines = 1) }
+    ) { AppText(text, ink, style = AppTheme.type.stamp, maxLines = 1) }
 }
 
 private const val RestAngle = -2f

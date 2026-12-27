@@ -53,6 +53,7 @@ import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.Category
 import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.ConversationKind
+import com.dhananjaytech.messages.model.Participant
 
 /** The kind of sender. The sender IDs are on the details page, one tap on the header away. */
 @Composable
@@ -61,11 +62,11 @@ private fun Conversation.senderLine(typeLabel: Boolean): String =
 
 @Composable
 internal fun ChatHeader(
-    chat: Conversation?, category: Category?, typeLabel: Boolean, menu: List<MenuItem>, /** False: the newest message is a scam. */ calls: Boolean, onBack: () -> Unit, onTitle: () -> Unit, onNoApp: () -> Unit, modifier: Modifier = Modifier,
+    chat: Conversation?, category: Category?, typeLabel: Boolean, menu: @Composable () -> List<MenuItem>, /** False: the newest message is a scam. */ calls: Boolean, onBack: () -> Unit, onTitle: () -> Unit, onNoApp: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val type = AppTheme.type
-    var open by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf<Boolean?>(null) }
     Row(
         modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 2.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
@@ -76,17 +77,19 @@ internal fun ChatHeader(
             return@Row
         }
         val company = chat.kind == ConversationKind.COMPANY
+        // Two numbers do not fit in one line, and their last digits are what tells them apart.
+        val two = chat.participants.takeIf { chat.kind == ConversationKind.GROUP && it.size == 2 && it.none(Participant::isSavedContact) }?.map { it.name ?: it.address }
         Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).tap(label = stringResource(if (company) R.string.chat_sender_details else R.string.chat_contact), onClick = onTitle).heightIn(min = 48.dp),
+            Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).tap(label = stringResource(if (company) R.string.chat_sender_details else if (chat.kind == ConversationKind.GROUP) R.string.chat_group_people else R.string.chat_contact), onClick = onTitle).heightIn(min = 48.dp),
             Arrangement.spacedBy(9.dp), Alignment.CenterVertically,
         ) {
             val key = Modifier.shared("avatar-${chat.id.value}")
             if (company && category != null) IconTile(category.icon, key, Color(category.colour), 36.dp) else ChatAvatar(chat, key, HeaderPhoto)
             Column(Modifier.weight(1f)) {
-                AppText(chat.title, Modifier.shared("name-${chat.id.value}").semantics { heading() }, type.detailTitle.capped(1.4f), maxLines = 1)
+                AppText(two?.first() ?: chat.title, Modifier.shared("name-${chat.id.value}").semantics { heading() }, type.detailTitle.capped(1.4f), maxLines = 1)
                 val line = when (chat.kind) {
                     ConversationKind.COMPANY -> chat.senderLine(typeLabel)
-                    ConversationKind.GROUP -> pluralStringResource(R.plurals.chat_people, chat.participants.size, chat.participants.size)
+                    ConversationKind.GROUP -> two?.last() ?: pluralStringResource(R.plurals.chat_people, chat.participants.size, chat.participants.size)
                     ConversationKind.PERSON -> ""
                 }
                 if (line.isNotEmpty()) AppText(line, style = type.meta.capped(1.6f), color = AppTheme.colors.inkSoft, maxLines = 1)
@@ -97,7 +100,8 @@ internal fun ChatHeader(
         }
         Box {
             RoundButton(LineIcons.More, stringResource(DesignR.string.common_more), { open = true })
-            AppMenu(open, { open = false }, menu)
+            // Keep the menu composed through its closing animation.
+            if (open != null) AppMenu(open == true, { open = false }, menu())
         }
     }
 }

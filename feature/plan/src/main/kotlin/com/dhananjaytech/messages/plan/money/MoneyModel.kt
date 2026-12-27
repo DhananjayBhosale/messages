@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -121,6 +122,7 @@ class MoneyModel(private val graph: AppGraph) : ViewModel() {
     }
 
     fun more() { wanted.value += 50 }
+    val ignores = graph.ignored.ignored.map { it.isNotEmpty() }.catch { emit(false) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     fun retry() { retries.value++ }
     fun hideAmounts(hide: Boolean) = act { graph.settings.update { it.copy(money = it.money.copy(hideAmounts = hide)) } }
     fun show(filter: SimFilter) = act { graph.settings.update { it.copy(sims = it.sims.copy(filter = filter)) } }

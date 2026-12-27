@@ -5,12 +5,14 @@ import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
-import android.service.notification.StatusBarNotification
+import android.os.PowerManager
+import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -20,6 +22,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.LocusIdCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
+import com.dhananjaytech.messages.design.phone.CodeCopy
+import com.dhananjaytech.messages.design.phone.isDefaultSmsApp
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.model.Category
 import com.dhananjaytech.messages.model.CategoryId
@@ -34,6 +38,8 @@ import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.SendError
 import com.dhananjaytech.messages.model.Sim
+import com.dhananjaytech.messages.model.hasCode
+import com.dhananjaytech.messages.model.mayHoldCode
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockScreenText
@@ -54,6 +60,7 @@ import com.dhananjaytech.messages.telephony.send.Phase
 import com.dhananjaytech.messages.telephony.send.Target
 import com.dhananjaytech.messages.telephony.send.TargetState
 import com.dhananjaytech.messages.telephony.sim.Sims
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -80,13 +87,18 @@ class Notifier(
     private val conversationOnScreen: () -> ConversationId?,
     /** What the index says about a message that is on the screen already. */
     private val arrivalOf: suspend (StoredRef) -> Arrival?,
+    private val isIgnored: suspend (MessageId) -> Boolean,
     /** Read, or gone. Null = Android's store did not answer. */
     private val isRead: (StoredRef) -> Boolean?,
+    /** Deleted, or in the bin. */
+    private val isGone: suspend (StoredRef) -> Boolean,
     private val now: () -> Long,
     private val zone: () -> ZoneId,
 ) : ArrivalNotifier {
     private val manager get() = context.getSystemService(NotificationManager::class.java)
     private val sound = SoundRules(now)
+
+    override fun lost() = lostMessage(context)
 
     // ---- New messages ----
 
@@ -100,12 +112,18 @@ class Notifier(
     private suspend fun unsorted(entry: Entry, all: AppSettings, wait: Long = KNOWN_WAIT): Unsorted? {
         val answer = withTimeoutOrNull(wait) { runCatching { known(entry.sms.address) } }
         val chat = answer?.getOrNull()
-        // Nobody knows yet whether it is a payment, and a payment shows none of its words while Money is locked.
-        val hideMoney = all.lock.locks(LockScope.MONEY) && mayBePayment(entry.sms.address, entry.sms.body)
+        val unknown = answer == null || answer.isFailure
+        // A push names the sender, not the group. Keep a chosen sender sound, but never a subject, chat link or
+        // direct-chat suppression. Only the downloaded envelope can tell which conversation is on screen.
+        if (entry.kind == IncomingKind.MMS) return Unsorted(
+            chat, silent = unknown || chat != null && (chat.blocked || chat.muted || Plan.mode(all, chat) != NotifyMode.SOUND),
+            hideText = true, night = isNight(all) && !isPhoneNumber(entry.sms.address), unsure = unknown,
+        )
+        // Nobody knows yet whether it is a payment, and a payment shows none of its words while amounts are hidden.
+        val hideMoney = Plan.hidesMoney(all) && mayBePayment(entry.sms.address, entry.sms.body)
         if (chat == null) {
             // The sender may be blocked or silent. And also where the index says "new": a hidden chat that was emptied is not
             // in it any more, so no such message shows its text while something is hidden.
-            val unknown = answer == null || answer.isFailure
             return Unsorted(null, silent = unknown, hideText = hideMoney || Plan.hidesText(all, null) || Plan.hidesSome(all), night = isNight(all) && !isPhoneNumber(entry.sms.address), unsure = unknown)
         }
         val own = all.chats[chat.id]
@@ -121,46 +139,69 @@ class Notifier(
     private fun isNight(all: AppSettings) = all.notifications.quietAtNight && QuietNight.covers(Instant.ofEpochMilli(now()).atZone(zone()).hour)
 
     /** The own channel of this chat when it has one: its sound is the one that is heard. */
-    private fun firstChannel(chat: Conversation?, all: AppSettings, words: Words): String =
-        chat?.let { Plan.ofChat(all, it) }?.let { channel(it, chat, all, words) { shortcut(chat) } } ?: channels.ensure(ChannelKey.New, null, all.notifications.vibrate, words.context)
+    private fun firstChannel(chat: Conversation?, all: AppSettings, words: Words): String {
+        if (chat != null) {
+            val key = Plan.ofChat(all, chat) ?: ChannelKey.OfCategory(chat.category, Plan.mode(all, chat))
+            return channel(key, chat, all, words) { shortcut(chat) }
+        }
+        return channels.ensure(ChannelKey.New, null, all.notifications.vibrate, words.context)
+    }
 
-    override suspend fun plain(entry: Entry): Boolean = lock.withLock {
-        val all = settingsNow()
-        placeholder(entry, all, unsorted(entry, all) ?: return false)
+    override suspend fun plain(entry: Entry): Boolean {
+        val post = change {
+            val all = settingsNow()
+            unsorted(entry, all)?.let { placeholder(entry, all, it) }
+        }
+        return post?.isOn() ?: false
     }
 
     /** Nobody could say who sent it, so it was quiet. Now it is known, or it rings all the same. */
-    override suspend fun overdue(entry: Entry): Unit = lock.withLock {
-        val shown = placeholderOf(entry, active())?.takeIf { it.notification.extras.getBoolean(UNSURE) } ?: return
-        val all = settingsNow()
-        val place = unsorted(entry, all) ?: return cancel(shown.tag)
-        placeholder(entry, all, if (place.unsure) Unsorted(null, silent = false, place.hideText, place.night) else place)
+    override suspend fun overdue(entry: Entry) {
+        change {
+            val now = active()
+            val shown = placeholderOf(entry, now)?.takeIf { it.notification.extras.getBoolean(UNSURE) } ?: return@change null
+            // The sorted one is on its way and makes the sound.
+            if (now.any { !it.isUnsorted() && refOf(entry) in refsOf(it.notification) }) return@change null
+            val all = settingsNow()
+            val place = unsorted(entry, all)
+            if (place == null) cancel(shown.tag)
+            place?.let { placeholder(entry, all, if (it.unsure) Unsorted(null, silent = false, it.hideText, it.night) else it) }
+        }?.isOn()
     }
 
     private fun refsOf(shown: Notification) = ButtonPress.refs(shown.extras.getStringArray(REFS))
 
     /** The unsorted version of this message. A picture that was fetched later may have it under another time. */
-    private fun placeholderOf(entry: Entry, now: List<StatusBarNotification>): StatusBarNotification? {
+    private fun placeholderOf(entry: Entry, now: List<Shown>): Shown? {
         val ref = refOf(entry)
         return now.firstOrNull { it.isUnsorted() && ref != null && ref in refsOf(it.notification) } ?: now.firstOrNull { it.tag == plainTag(entry) }
     }
 
+    override suspend fun repeated(entry: Entry) {
+        lock.withLock {
+            val shown = placeholderOf(entry, active()) ?: return
+            if (shown.isUnsorted() || refsOf(shown.notification).isEmpty()) cancel(shown.tag)
+        }
+    }
+
     override suspend fun find(entry: Entry): Boolean? {
-        val now = active()
+        // Only what Android really has: the answer is written down as "shown".
+        val now = onScreen()
         // First the unsorted one: killed between the two, both are there, and sorting it again takes that one away.
         placeholderOf(entry, now)?.let { return !it.isUnsorted() }
         val ref = refOf(entry) ?: return null
         return true.takeIf { now.any { ref in refsOf(it.notification) } }
     }
 
-    /** False = the user has switched these notifications off. */
-    private suspend fun placeholder(entry: Entry, all: AppSettings, place: Unsorted): Boolean {
+    private suspend fun placeholder(entry: Entry, all: AppSettings, place: Unsorted): Post {
         val words = words(all)
         val tag = plainTag(entry)
         val sender = place.chat?.title ?: sender(entry, words)
         val lockScreen = all.notifications.lockScreen
+        val hasCode = holdsCode(entry.sms.body)
+        val silent = place.silent || (place.chat == null || place.chat.isOneOfSeveral()) && channels.hasQuietOverride()
         // A code or an offer from a company: nobody knows yet. If it may ring at night, it rings when it is sorted.
-        val quieted = !place.silent && !place.night && sound.quiet(entry.sms.address, urgent = entry.sms.flash)
+        val quieted = !silent && !place.night && sound.quiet(entry.sms.address, urgent = entry.sms.flash)
         val channel = firstChannel(place.chat, all, words)
         fun version(title: String, showText: Boolean): NotificationCompat.Builder {
             val text = entry.sms.body.takeIf { showText && it.isNotBlank() }
@@ -172,13 +213,12 @@ class Notifier(
                 .setWhen(entry.receivedAt)
                 .setContentIntent(OpenIntent.pending(context, OpenIntent.list(context)))
                 .setPublicVersion(redacted(channels.ensure(ChannelKey.New, null, all.notifications.vibrate, words.context), all, words, null))
-                .addExtras(extras(place.chat?.id, listOfNotNull(refOf(entry)), Face.CHAT))
-                .addExtras(Bundle().apply { putBoolean(RANG, !place.silent); putBoolean(QUIETED, quieted); putBoolean(NIGHT, place.night); putBoolean(UNSURE, place.unsure) })
-                .apply { if (showText) addExtras(cover(place.chat?.takeIf { !it.isOneOfSeveral() }?.id?.value ?: UNKNOWN, money = mayBePayment(entry.sms.address, entry.sms.body))) }
+                .addExtras(extras(place.chat?.id?.takeUnless { entry.kind == IncomingKind.MMS }, listOfNotNull(refOf(entry)), Face.CHAT))
+                .addExtras(Bundle().apply { putBoolean(RANG, !silent); putBoolean(QUIETED, quieted); putBoolean(NIGHT, place.night); putBoolean(UNSURE, place.unsure) })
+                .apply { if (showText) addExtras(cover(place.chat?.takeIf { !it.isOneOfSeveral() }?.id?.value ?: UNKNOWN, money = mayBePayment(entry.sms.address, entry.sms.body), code = hasCode)) }
         }
         val full = version(sender, showText = !place.hideText)
-        // Not sorted yet, so every number that can be a code counts as one.
-        val hideOnLock = lockScreen == LockScreenText.HIDE_ALL || lockScreen == LockScreenText.HIDE_CODES && CODE.containsMatchIn(entry.sms.body)
+        val hideOnLock = lockScreen == LockScreenText.HIDE_ALL || lockScreen == LockScreenText.HIDE_CODES && hasCode
         val builder = if (hideOnLock && isLocked()) {
             afterUnlock(tag, full.setSilent(true))
             version(if (lockScreen == LockScreenText.HIDE_ALL) words.context.getString(R.string.tel_new_message) else sender, showText = false)
@@ -186,8 +226,8 @@ class Notifier(
             if (hideOnLock) full.setVisibility(NotificationCompat.VISIBILITY_SECRET)
             full
         }
-        if (place.silent || place.night || quieted) builder.setSilent(true)
-        return postSurely(tag, builder) ?: error(NOT_SHOWN)
+        if (silent || place.night || quieted) builder.setSilent(true)
+        return send(tag, builder)
     }
 
     override suspend fun waiting(entry: Entry) {
@@ -195,15 +235,15 @@ class Notifier(
         val all = settingsNow()
         // It stays like this until the user taps it, so who it is may take longer. Not in the lock: others need not wait.
         val place = unsorted(entry, all, KNOWN_WAIT_LAST) ?: return
-        lock.withLock { waiting(entry, storeId, all, place) }
+        change { waiting(entry, storeId, all, place) }?.isOn()
     }
 
-    private suspend fun waiting(entry: Entry, storeId: Long, all: AppSettings, place: Unsorted) {
+    private suspend fun waiting(entry: Entry, storeId: Long, all: AppSettings, place: Unsorted): Post? {
         val tag = plainTag(entry)
         val before = active(tag)
-        if (entry.shown && before == null) return
+        if (entry.shown && before == null) return null
         // Nobody knows who it is, and nothing follows that could still make the sound.
-        val quiet = place.silent && !place.unsure
+        val quiet = place.silent && !place.unsure || place.chat == null && channels.hasQuietOverride()
         val rang = before?.notification?.extras?.getBoolean(UNSURE) == false
         val words = words(all)
         val press = ButtonPress(Button.DOWNLOAD, tag, refs = listOf(StoredRef(Store.MMS, storeId)))
@@ -213,14 +253,31 @@ class Notifier(
             .setContentText(words.context.getString(text))
             .setWhen(entry.receivedAt)
             .setContentIntent(OpenIntent.pending(context, OpenIntent.list(context)))
-            .addExtras(extras(place.chat?.id, press.refs, Face.CHAT))
+            .addExtras(extras(null, press.refs, Face.CHAT))
             .addExtras(Bundle().apply { putBoolean(RANG, !quiet) })
         val full = version(place.chat?.title ?: sender(entry, words), R.string.tel_picture_waiting).addAction(afterUnlock(R.string.tel_action_download, press, words))
         val hidden = version(words.context.getString(R.string.tel_new_message), R.string.tel_picture_message)
-        postHidden(tag, full, hidden, all.notifications.lockScreen == LockScreenText.HIDE_ALL, silent = rang || quiet || place.night) ?: error(NOT_SHOWN)
+        return postHidden(tag, full, hidden, all.notifications.lockScreen == LockScreenText.HIDE_ALL, silent = rang || quiet || place.night)
     }
 
-    override suspend fun sorted(entry: Entry, arrival: Arrival, improves: Boolean): Boolean = lock.withLock {
+    /** Ignore can be inherited during indexing. If it cannot be checked, still show the ordinary message. */
+    private suspend fun planFor(arrival: Arrival, all: AppSettings, flash: Boolean = false): Plan? {
+        val allowBill = arrival.message.insight?.detail !is Detail.Bill ||
+            withTimeoutOrNull(KNOWN_WAIT) { runCatching { isIgnored(arrival.message.id) }.getOrNull() } == false
+        return Plan.of(arrival, all, flash, allowBill)
+    }
+
+    override suspend fun sorted(entry: Entry, arrival: Arrival, improves: Boolean): Boolean {
+        var plain: String? = null
+        val post = change { sorted(entry, arrival, improves) { plain = it } } ?: return false
+        val isOn = post.isOn()
+        // The message is out. What is only tidying may not make it look as if it were not.
+        plain?.let { runCatching { lock.withLock { cancel(it) } } }
+        return isOn
+    }
+
+    /** [outdated] gets the first version when it stands under another name: it goes when Android has this one. */
+    private suspend fun sorted(entry: Entry, arrival: Arrival, improves: Boolean, outdated: (String) -> Unit): Post? {
         val all = settingsNow()
         val ref = refOf(entry)
         val now = active()
@@ -229,12 +286,13 @@ class Notifier(
         val stillThere = first != null
         // Without the mark it is the sorted version already, from before a kill.
         val marks = first?.notification?.extras
-        val rang = marks?.getBoolean(RANG, true) == true
-        val plan = Plan.of(arrival, all, entry.sms.flash)
-        // The user swiped the first version away, or the chat is open in front of them.
-        if (plan == null || improves && !stillThere || conversationOnScreen() == arrival.conversation.id) {
+        val rang = marks?.getBoolean(RANG, true) ?: improves
+        val plan = planFor(arrival, all, entry.sms.flash)
+        // Opening the sender's waiting notice could not have shown a picture that belongs to a group.
+        val groupPicture = entry.kind == IncomingKind.MMS && arrival.conversation.kind == ConversationKind.GROUP
+        if (plan == null || improves && !stillThere && !groupPicture || conversationOnScreen() == arrival.conversation.id) {
             cancel(plain)
-            return false
+            return null
         }
         val older = if (plan.face == Face.CHAT) now.firstOrNull { it.tag != plain && !it.isUnsorted() && it.conversation() == arrival.conversation.id && it.face() == Face.CHAT } else null
         val tag = when {
@@ -249,18 +307,25 @@ class Notifier(
         val silent = plan.silent || !plan.wakes && isNight(all) || improves && rang && !stillOwed || sound.quiet(arrival.conversation.id.value, urgent)
         val before = older?.let(::full)
         val newest = before?.takeIf { it.`when` > arrival.message.at }?.let { newestOf(tag, it) }?.takeIf { it.message.at > arrival.message.at }
-        val isOn = if (newest == null || before == null) show(tag, arrival, plan, all, listOfNotNull(ref), before, silent) else {
+        val post = if (before == null || before.`when` <= arrival.message.at) show(tag, arrival, plan, all, listOfNotNull(ref), before, silent) else if (newest == null) {
+            // The newer row is slow or missing. Android still has the right link, reply intent and SIM.
+            val current = active(tag)?.notification ?: return null
+            if (mustCover(tag, current.extras, all)) { coverShown(all); return null }
+            val merged = withLine(current, ref, arrival, plan, words(all))
+            val builder = NotificationCompat.Builder(context, merged).setNumber(maxOf(current.number, refsOf(merged).size)).setSilent(true)
+            if (hidesOnLock(merged.extras, all)) builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            send(tag, builder)
+        } else {
             // The newer message was ready first. It keeps the time, the link and the SIM of the reply; this one only adds its line.
             val count = maxOf(newest.conversation.unreadCount, arrival.conversation.unreadCount, (refsOf(before) + listOfNotNull(ref)).distinct().size)
-            show(tag, newest.copy(conversation = newest.conversation.copy(unreadCount = count)), Plan.of(newest, all)?.copy(face = Face.CHAT) ?: plan, all, emptyList(), withLine(before, ref, arrival, plan, words(all)), silent)
+            show(tag, newest.copy(conversation = newest.conversation.copy(unreadCount = count)), planFor(newest, all)?.copy(face = Face.CHAT) ?: plan, all, emptyList(), withLine(before, ref, arrival, plan, words(all)), silent)
         }
-        // The message is out. What is only tidying may not make it look as if it were not.
-        if (tag != plain && stillThere) runCatching { cancel(plain) }
-        isOn
+        if (tag != plain && stillThere) outdated(plain)
+        return post
     }
 
     /** A chat that is hidden on the locked phone still has its texts in the version for the unlock. */
-    private fun full(shown: StatusBarNotification): Notification = waitingForUnlock[shown.tag]?.build() ?: shown.notification
+    private fun full(shown: Shown): Notification = waitingForUnlock[shown.tag]?.build() ?: shown.notification
 
     /** The newest message of each chat on the screen. Only for the case above: nothing is lost with the process, the index knows it too. */
     private val latest = ConcurrentHashMap<String, Arrival>()
@@ -271,9 +336,9 @@ class Notifier(
     /** The same notification with one more message in its place by time. The newest one stays the last. */
     private fun withLine(shown: Notification, ref: StoredRef?, arrival: Arrival, plan: Plan, words: Words): Notification {
         val money = !plan.hideText && !plan.hideMoney && hasMoney(arrival.message) || shown.extras.getBoolean(MONEY)
-        val builder = NotificationCompat.Builder(context, shown).addExtras(Bundle().apply { putStringArray(REFS, texts((listOfNotNull(ref) + refsOf(shown)).distinct())); putBoolean(MONEY, money) })
+        val builder = NotificationCompat.Builder(context, shown).addExtras(Bundle().apply { putStringArray(REFS, texts((listOfNotNull(ref) + refsOf(shown)).distinct())); putBoolean(MONEY, money); putBoolean(CODE_IN, plan.hasCode || shown.extras.getBoolean(CODE_IN)) })
         if (!plan.hideText) NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(shown)?.let { style ->
-            style.messages.removeAll { it.timestamp == arrival.message.at }
+            style.removeLine(arrival.message.id)
             style.addMessage(line(arrival, plan, words))
             style.messages.sortBy { it.timestamp }
             builder.setStyle(style)
@@ -283,47 +348,72 @@ class Notifier(
 
     override suspend fun corrected(entry: Entry, before: Arrival, after: Arrival, again: suspend (StoredRef) -> Arrival?) {
         val all = settingsNow()
-        val was = Plan.of(before, all, entry.sms.flash)
-        val plan = Plan.of(after, all, entry.sms.flash)
-        if (was?.face == plan?.face && before.conversation.category == after.conversation.category) return
+        val was = planFor(before, all, entry.sms.flash)
+        val plan = planFor(after, all, entry.sms.flash)
+        if (was?.face == plan?.face && was?.hideOnLock == plan?.hideOnLock && before.conversation.category == after.conversation.category) return
         // The user wanted nothing of what the rules said. This is its first notification, not a correction.
         if (was == null) { sorted(entry, after, improves = false); return }
-        lock.withLock { replace(refOf(entry) ?: return, after, plan, all, again) }
+        val ref = refOf(entry) ?: return
+        // First the new one, and only when Android has it, the message leaves the old one.
+        val old = change { moved(ref, after, plan, all, again) } ?: return
+        old.post?.isOn()
+        change { removed(old.tag, ref, after, all, again) }?.isOn()
     }
 
-    /** Takes one message out of the notification that it is in, and shows it as [arrival] says. Nothing here makes a sound. */
-    private suspend fun replace(ref: StoredRef, arrival: Arrival, plan: Plan?, all: AppSettings, again: suspend (StoredRef) -> Arrival?) {
+    /** [tag] = the notification that still has to lose the message. */
+    private class Moved(val tag: String, val post: Post?)
+
+    /** Shows a message of a notification as [arrival] says. Nothing here makes a sound. Null = the old notification needs nothing more. */
+    private suspend fun moved(ref: StoredRef, arrival: Arrival, plan: Plan?, all: AppSettings, again: suspend (StoredRef) -> Arrival?): Moved? {
         val now = active()
         // Opened or removed by the user: it stays as it is.
-        val shown = now.firstOrNull { ref in refsOf(it.notification) } ?: return
+        val shown = now.firstOrNull { ref in refsOf(it.notification) } ?: return null
         val refs = refsOf(shown.notification)
         val chat = arrival.conversation.id
         if (plan?.face == Face.CHAT && shown.conversation() == chat && shown.face() == Face.CHAT) {
             // Its line is right and only the category is another one. A newer message may stand below it.
-            val last = if (refs.last() == ref) arrival else again(refs.last()) ?: return
-            show(shown.tag, last, Plan.of(last, all)?.copy(face = Face.CHAT) ?: return cancel(shown.tag), all, emptyList(), full(shown), silent = true)
-            return tidy("")
+            val last = if (refs.last() == ref) arrival else again(refs.last()) ?: return null
+            val lines = full(shown)
+            // Only this line was covered, as long as the model had not answered.
+            if (last === arrival && !plan.hasCode && lines.extras.getString(MAY_BE_CODE) == texts(listOf(ref)).single()) lines.extras.putBoolean(CODE_IN, false)
+            val lastPlan = planFor(last, all)?.copy(face = Face.CHAT)
+            if (lastPlan == null) cancel(shown.tag) else show(shown.tag, last, lastPlan, all, emptyList(), lines, silent = true)
+            tidy("")
+            return null
         }
         val older = if (plan?.face == Face.CHAT) now.firstOrNull { !it.isUnsorted() && it.conversation() == chat && it.face() == Face.CHAT } else null
         val tag = older?.tag ?: if (plan?.face == Face.CHAT) "chat:" + chat.value else "message:${ref.store}:${ref.id}"
-        if (plan != null) show(tag, arrival, plan, all, listOf(ref), older?.let(::full), silent = true)
-        val rest = refs - ref
-        if (rest.isEmpty()) return if (tag != shown.tag || plan == null) cancel(shown.tag) else tidy("")
-        // The other messages of the chat keep their notification, without this line and without this message behind the buttons.
-        val last = again(rest.last()) ?: return
-        val left = NotificationCompat.Builder(context, full(shown)).addExtras(Bundle().apply { putStringArray(REFS, texts(rest)) })
-        NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(full(shown))?.let { style -> style.messages.removeAll { it.timestamp == arrival.message.at }; left.setStyle(style) }
-        show(shown.tag, last, Plan.of(last, all)?.copy(face = Face.CHAT) ?: return cancel(shown.tag), all, emptyList(), left.build(), silent = true)
+        val post = plan?.let { show(tag, arrival, it, all, listOf(ref), older?.let(::full), silent = true) }
+        if (tag == shown.tag && plan != null) { tidy(""); return null }
+        return Moved(shown.tag, post)
     }
 
-    /** False = the user has switched these notifications off. */
-    private suspend fun show(tag: String, arrival: Arrival, plan: Plan, all: AppSettings, refs: List<StoredRef>, older: Notification?, silent: Boolean): Boolean {
+    /** The other messages of the chat keep their notification, without this line and without this message behind the buttons. */
+    private suspend fun removed(tag: String, ref: StoredRef, arrival: Arrival, all: AppSettings, again: suspend (StoredRef) -> Arrival?): Post? {
+        val shown = active(tag)?.takeIf { ref in refsOf(it.notification) } ?: return null
+        val rest = refsOf(shown.notification) - ref
+        if (rest.isEmpty()) { cancel(tag); return null }
+        val last = again(rest.last()) ?: return null
+        val left = NotificationCompat.Builder(context, full(shown)).addExtras(Bundle().apply { putStringArray(REFS, texts(rest)) })
+        NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(full(shown))?.let { style -> style.removeLine(arrival.message.id); left.setStyle(style) }
+        val plan = planFor(last, all)?.copy(face = Face.CHAT)
+        if (plan == null) { cancel(tag); return null }
+        return show(tag, last, plan, all, emptyList(), left.build(), silent = true)
+    }
+
+    // Before Android 14 nobody could swipe an "ongoing" notification away.
+    private fun NotificationCompat.Builder.stick(sticky: Boolean) = if (sticky) setAutoCancel(false).setOngoing(Build.VERSION.SDK_INT >= 34) else this
+
+    private suspend fun show(tag: String, arrival: Arrival, asked: Plan, all: AppSettings, refs: List<StoredRef>, older: Notification?, silent: Boolean): Post {
+        // The lines of before stay, and one of them may hold a code.
+        val plan = if (all.notifications.lockScreen == LockScreenText.HIDE_CODES && older?.extras?.getBoolean(CODE_IN) == true) asked.copy(hideOnLock = true) else asked
         val words = words(all)
         val sims = sims()
         val chat = arrival.conversation
+        val sticky = all.otp.sticky && plan.face == Face.CODE
         val shortcut by lazy(LazyThreadSafetyMode.NONE) { shortcut(chat) }
         val channel = channel(plan.channel, chat, all, words) { shortcut }
-        val builder = base(channel, words)
+        val builder = base(channel, words).stick(sticky)
             .setWhen(arrival.message.at)
             .setContentIntent(OpenIntent.pending(context, OpenIntent.of(context, DeepLink.Chat(chat.id, arrival.message.id))))
             .setGroup(groupOf(plan))
@@ -347,7 +437,14 @@ class Notifier(
         }
         // Without a known SIM the answer is written in the app, which asks for one.
         plan.buttons.filter { it != Button.REPLY || sub != NO_SIM }.forEach { builder.addAction(action(it, press, arrival, words, plan, simName(sims, sub))) }
-        builder.addExtras(extras(chat.id, shownRefs, plan.face))
+        val codeBefore = older?.extras?.getBoolean(CODE_IN) == true
+        builder.addExtras(extras(chat.id, shownRefs, plan.face).apply {
+            putBoolean(ACTIONS, plan.buttons.isNotEmpty() && !Plan.locked(all, chat.id))
+            if (all === CAREFUL) putBoolean(RESTORE, true)
+            putBoolean(CODE_IN, plan.hasCode || codeBefore)
+            if (arrival.mayBeCode && !arrival.message.hasCode && !codeBefore) putString(MAY_BE_CODE, texts(refs).singleOrNull())
+        })
+        if (sticky && !plan.silent) builder.addExtras(Bundle().apply { putLong(BANNER_UNTIL, now() + BANNER_STAYS) })
         // The lines of before may hold an amount too.
         if (!plan.hideText) builder.addExtras(cover(chat.id.value, money = !plan.hideMoney && hasMoney(arrival.message) || older?.extras?.getBoolean(MONEY) == true))
         if (chat.kind != ConversationKind.COMPANY && !plan.hideText && !plan.hideOnLock) shortcut?.let { builder.setShortcutId(it).setLocusId(LocusIdCompat(it)) }
@@ -355,22 +452,24 @@ class Notifier(
         val hidden = redacted(channel, all, words, chat, plan)
         builder.setPublicVersion(hidden)
         if (plan.face == Face.CHAT) latest[tag] = arrival
-        val answer = if (plan.hideOnLock && isLocked()) {
+        val post = if (plan.hideOnLock && isLocked()) {
             // Android's own setting may show everything on the lock screen, so the text stays out until the unlock.
             val locked = NotificationCompat.Builder(context, hidden).setSilent(silent).setPublicVersion(hidden)
             // Before Android 12 a button cannot ask for the unlock: everybody could copy the code.
             Button.COPY.takeIf { it in plan.buttons && Build.VERSION.SDK_INT >= 31 }?.let { locked.addAction(action(it, press, arrival, words, plan, null)) }
             afterUnlock(tag, builder.setSilent(true))
-            postSurely(tag, locked.setGroup(groupOf(plan)).addExtras(extras(chat.id, shownRefs, plan.face)))
+            send(tag, locked.stick(sticky).setWhen(arrival.message.at).setGroup(groupOf(plan)).addExtras(extras(chat.id, shownRefs, plan.face).apply {
+                putBoolean(RESTORE, true)
+                putBoolean(ACTIONS, Button.COPY in plan.buttons)
+            }))
         } else {
             waitingForUnlock.remove(tag)
             // "Secret" keeps it off the lock screen when the phone is locked later.
             if (plan.hideOnLock) builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            postSurely(tag, builder.setSilent(silent))
+            send(tag, builder.setSilent(silent))
         }
-        val isOn = answer ?: error(NOT_SHOWN)
-        runCatching { summary(plan, all, words) }
-        return isOn
+        if (!post.end.isCompleted) runCatching { summary(plan, all, words) }
+        return post
     }
 
     private fun chat(builder: NotificationCompat.Builder, arrival: Arrival, plan: Plan, words: Words, older: Notification?) {
@@ -378,11 +477,13 @@ class Notifier(
         val style = style(older, words)
         if (chat.kind == ConversationKind.GROUP) style.setConversationTitle(chat.title).setGroupConversation(true)
         val line = line(arrival, plan, words)
-        // The time of a received message is unique. The same one again replaces its earlier version.
-        style.messages.removeAll { it.timestamp == arrival.message.at }
+        style.removeLine(arrival.message.id)
         style.addMessage(line)
         builder.setStyle(style).setContentTitle(chat.title).setContentText(line.text)
     }
+
+    /** MMS times have only second precision. The stored id distinguishes two lines at the same time. */
+    private fun NotificationCompat.MessagingStyle.removeLine(id: MessageId) = messages.removeAll { it.extras.getString(LINE_ID) == id.value }
 
     private fun line(arrival: Arrival, plan: Plan, words: Words): NotificationCompat.MessagingStyle.Message {
         val chat = arrival.conversation
@@ -392,6 +493,7 @@ class Notifier(
         val covered = plan.hideMoney && message.insight?.isPayment == true
         val text = if (covered) words.payment(message.insight) else words.text(message).let { if (plan.hideMoney) words.quiet(it) else it }
         val line = NotificationCompat.MessagingStyle.Message(text, message.at, person)
+        line.extras.putString(LINE_ID, message.id.value)
         if (!covered) message.parts.firstOrNull { it.mime.startsWith("image/") }?.let { part -> pictures.shareable(part)?.let { line.setData(it.first, it.second) } }
         return line
     }
@@ -405,9 +507,10 @@ class Notifier(
         val code = words.spaced(plan.code!!)
         val from = arrival.conversation.title
         val purpose = words.purpose(otp, plan.hideMoney)
+        val amount = otp.amount?.takeIf { !plan.hideMoney }?.let(words::money)
         builder.setSmallIcon(R.drawable.tel_ic_code)
-        builder.setContentTitle(code).setContentText(listOfNotNull(purpose, from).joinToString(" · "))
-        large(builder, above = purpose ?: from, value = code, spoken = words.spoken(plan.code), below = from.takeIf { purpose != null })
+        builder.setContentTitle(code).setContentText(listOfNotNull(amount, purpose, from).joinToString(" · "))
+        large(builder, code, words.spoken(plan.code), purpose ?: from, from.takeIf { purpose != null }, amount, shop = purpose != null && otp.amount != null)
     }
 
     private fun parcel(builder: NotificationCompat.Builder, arrival: Arrival, plan: Plan, words: Words) {
@@ -415,7 +518,7 @@ class Notifier(
         val code = words.spaced(plan.code!!)
         val what = listOfNotNull(parcel.item, parcel.courier ?: arrival.conversation.title).joinToString(" · ").let { if (plan.hideMoney) words.quiet(it) else it }
         builder.setContentTitle(code).setContentText(what)
-        large(builder, above = what, value = code, spoken = words.spoken(plan.code), below = words.context.getString(R.string.tel_delivery_code))
+        large(builder, code, words.spoken(plan.code), what, words.context.getString(R.string.tel_delivery_code))
     }
 
     private fun bill(builder: NotificationCompat.Builder, arrival: Arrival, plan: Plan, words: Words) {
@@ -424,7 +527,7 @@ class Notifier(
         val amount = bill.amount?.takeIf { !plan.hideMoney }?.let(words::money)
         val due = words.due(bill.dueAt)
         builder.setContentTitle(listOfNotNull(who, amount).joinToString(" · ")).setContentText(due ?: if (plan.hideMoney) words.payment(arrival.message.insight) else words.text(arrival.message))
-        if (amount != null) large(builder, above = who, value = amount, spoken = amount, below = due)
+        if (amount != null) large(builder, amount, spoken = amount, who, due)
     }
 
     private fun scam(builder: NotificationCompat.Builder, arrival: Arrival, words: Words) {
@@ -443,18 +546,19 @@ class Notifier(
             .setStyle(NotificationCompat.DecoratedCustomViewStyle()).setCustomContentView(view).setCustomBigContentView(view)
     }
 
-    private fun large(builder: NotificationCompat.Builder, above: String, value: String, spoken: String, below: String?) {
+    /** [value] is a code or an amount. [amount] = what a payment code pays; with [shop], [what] is where. Each has its own colour: Android drops the colours of a text, but not those of a layout. */
+    private fun large(builder: NotificationCompat.Builder, value: String, spoken: String, what: String, below: String?, amount: String? = null, shop: Boolean = false) {
         fun fill(layout: Int) = RemoteViews(context.packageName, layout).apply {
+            fun line(id: Int, text: String?) { setTextViewText(id, text); setViewVisibility(id, if (text == null) View.GONE else View.VISIBLE) }
             setTextViewText(R.id.tel_value, value)
             setContentDescription(R.id.tel_value, spoken)
-            setTextViewText(R.id.tel_above, above)
-        }
-        val big = fill(R.layout.tel_notify_big).apply {
-            setTextViewText(R.id.tel_below, below)
-            setViewVisibility(R.id.tel_below, if (below == null) android.view.View.GONE else android.view.View.VISIBLE)
+            line(R.id.tel_amount, amount)
+            line(R.id.tel_shop, what.takeIf { shop })
+            line(R.id.tel_what, what.takeIf { !shop })
+            line(R.id.tel_below, below)
         }
         val small = fill(R.layout.tel_notify_small)
-        builder.setStyle(NotificationCompat.DecoratedCustomViewStyle()).setCustomContentView(small).setCustomHeadsUpContentView(small).setCustomBigContentView(big)
+        builder.setStyle(NotificationCompat.DecoratedCustomViewStyle()).setCustomContentView(small).setCustomHeadsUpContentView(small).setCustomBigContentView(fill(R.layout.tel_notify_big))
     }
 
     private fun action(button: Button, press: ButtonPress, arrival: Arrival, words: Words, plan: Plan, sim: String?): NotificationCompat.Action {
@@ -492,20 +596,34 @@ class Notifier(
 
     // ---- After a button ----
 
-    /** Android waits for an update after a reply. It shows the words that were sent. */
-    suspend fun replied(press: ButtonPress, text: String?): Unit = lock.withLock {
-        val shown = active(press.tag)?.notification ?: return
+    /** A PendingIntent can outlive its notification, the process, a lock change and even the SMS role. */
+    suspend fun allowed(press: ButtonPress): Boolean {
         val all = settingsNow()
+        if (all === CAREFUL || Plan.locked(all, press.conversation)) return false
+        if (press.reminder == null && !context.isDefaultSmsApp()) return false
+        if (press.button == Button.COPY && all.notifications.lockScreen != LockScreenText.ALL && isLocked()) return false
+        return true
+    }
+
+    /** Android waits for an update after a reply. It shows the words that were sent. */
+    suspend fun replied(press: ButtonPress, text: String?): Unit = change {
+        val all = settingsNow()
+        val shown = current(press.tag, all) ?: return@change
         val words = words(all)
         val builder = answered(shown, press).clearActions()
         // The user's own words are words of the chat too: where those are hidden, only Android's waiting sign stops.
         if (text != null && !Plan.hidesText(all, press.conversation)) {
             val style = style(shown, words)
-            val line = if (all.lock.locks(LockScope.MONEY)) words.quiet(text) else text
+            val line = if (Plan.hidesMoney(all)) words.quiet(text) else text
             // Android may deliver one tap two times.
             if (style.messages.lastOrNull()?.let { it.person == null && it.text == line } != true) style.addMessage(NotificationCompat.MessagingStyle.Message(line, now(), null as Person?))
             builder.setStyle(style)
+            // It may have come without its text, and so without this mark. Now it shows words.
+            if (!shown.extras.containsKey(OWNER)) builder.addExtras(Bundle().apply { putString(OWNER, press.conversation?.value ?: UNKNOWN) })
             if (AMOUNT.containsMatchIn(line)) builder.addExtras(Bundle().apply { putBoolean(MONEY, true) })
+            // This code stays, whatever the AI model says about the message above it.
+            if (holdsCode(text, words)) builder.addExtras(Bundle().apply { putBoolean(CODE_IN, true); putString(MAY_BE_CODE, null) })
+            if (hidesOnLock(builder.extras, all)) builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
         }
         // The next answer is a new message, also when it has the same words. The same tap again still sends once.
         val next = press.copy(nonce = UUID.randomUUID().toString()).pending(context, ButtonReceiver::class.java, mutable = true)
@@ -519,31 +637,77 @@ class Notifier(
                     .setAllowGeneratedReplies(action.allowGeneratedReplies).setShowsUserInterface(false).build(),
             )
         }
-        postSurely(press.tag, builder)
+        send(press.tag, builder)
     }
 
-    /** The first button says "Copied" and still copies. The code goes away soon. */
-    suspend fun copied(press: ButtonPress): Unit = lock.withLock {
-        val shown = active(press.tag)?.notification ?: return
-        val copied = words(settingsNow()).context.getString(R.string.tel_copied)
-        val builder = answered(shown, press).clearActions()
-        for (i in 0 until NotificationCompat.getActionCount(shown)) {
-            val action = NotificationCompat.getAction(shown, i) ?: continue
-            builder.addAction(if (i == 0) NotificationCompat.Action.Builder(0, copied, action.actionIntent).build() else action)
+    /** The clipboard alone identifies a message only when the entire value matches exactly one active code. */
+    suspend fun codeCopied(clip: ClipData) {
+        val value = clip.getItemAt(0).text?.toString()?.takeIf { it.isNotBlank() } ?: return
+        var match: Pair<String, StoredRef>? = null
+        for (shown in active().filter { shown -> MESSAGES.any(shown.tag::startsWith) }) {
+            val ref = refsOf(shown.notification).singleOrNull() ?: continue
+            val message = runCatching { arrivalOf(ref) }.getOrNull()?.message ?: continue
+            if (value != message.insight?.detail?.code || !CodeCopy.matches(clip, message.id)) continue
+            if (match != null) return
+            match = shown.tag to ref
         }
-        postSurely(press.tag, builder)
+        match?.let { (tag, ref) -> lock.withLock { cancelRead(tag, listOf(ref)) } }
     }
+
+    // ---- Sticky codes ----
+
+    private fun Shown.isSticky(all: AppSettings) = all.otp.sticky && face() == Face.CODE
+
+    private fun Notification.holdsBanner() = extras.getLong(BANNER_UNTIL) - now() in 1..BANNER_STAYS
+
+    /**
+     * Android hides a banner after 5 seconds. The same notification once more, on a channel without a sound, keeps it
+     * there. After a swipe up Android shows no banner of this app for a minute and tells nobody, so [BANNER_STAYS] is not
+     * longer than that: what the user put away does not come back. False = there is nothing to hold any more.
+     */
+    suspend fun holdBanner(): Boolean = lock.withLock {
+        if (!context.isDefaultSmsApp()) return false
+        val all = settingsNow()
+        val shown = active().filter { it.isSticky(all) && it.notification.holdsBanner() }.maxByOrNull { it.notification.`when` } ?: return false
+        if (isLocked() || context.getSystemService(PowerManager::class.java)?.isInteractive != true) return true
+        val before = manager.getNotificationChannel(shown.notification.channelId) ?: return false
+        val quiet = channels.ensure(ChannelKey.Sticky, null, vibrate = false, words(all).context)
+        // The user, or a silent category, wants no banner.
+        if (minOf(before.importance, manager.getNotificationChannel(quiet).importance) < NotificationManager.IMPORTANCE_HIGH) return false
+        val again = Notification.Builder.recoverBuilder(context, shown.notification).setChannelId(quiet).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+        // What the user chose for the lock screen in Android's settings goes along to the other channel.
+        if (before.lockscreenVisibility in Notification.VISIBILITY_SECRET..Notification.VISIBILITY_PUBLIC) again.setVisibility(minOf(before.lockscreenVisibility, shown.notification.visibility))
+        // Swiped away or copied in the meantime: it does not come back.
+        if (active(shown.tag) != null) manager.notify(shown.tag, ID, again.build())
+        true
+    }
+
+    /** The builder does not take the large digits of a code along. */
+    @Suppress("DEPRECATION")
+    private fun NotificationCompat.Builder.keepViews(old: Notification) =
+        setCustomContentView(old.contentView).setCustomBigContentView(old.bigContentView).setCustomHeadsUpContentView(old.headsUpContentView)
 
     /** The result of a button in place of the buttons: "Paid", "Reminder set, 26 Dec", "Downloading". */
-    suspend fun done(press: ButtonPress, text: (Words) -> String): Unit = lock.withLock {
-        val shown = active(press.tag)?.notification ?: return
+    suspend fun done(press: ButtonPress, text: (Words) -> String): Unit = change {
+        val all = settingsNow()
+        val shown = current(press.tag, all) ?: return@change
+        // The download may already have replaced this waiting notification.
+        if (press.button == Button.DOWNLOAD && !shown.extras.containsKey(RANG)) return@change
         // Another message came into it in the meantime, and the user has not seen that one.
-        if (others(shown, press).isNotEmpty()) return
-        val words = words(settingsNow())
+        if (others(shown, press).isNotEmpty()) return@change
+        val words = words(all)
         val builder = answered(shown, press).clearActions().setStyle(null).setCustomContentView(null).setCustomBigContentView(null).setCustomHeadsUpContentView(null)
         // A picture that is loading keeps its place until the picture is there.
         if (press.button == Button.DOWNLOAD) builder.setTimeoutAfter(0).addExtras(Bundle().apply { putStringArray(REFS, texts(press.refs)) })
-        postSurely(press.tag, builder.setContentText(text(words)))
+        send(press.tag, builder.setContentText(text(words)))
+    }
+
+    /** What stands there now. A lock or "hide the text" that came after it covers it first: a button must not bring the words back. */
+    private suspend fun current(tag: String, all: AppSettings): Notification? {
+        val shown = active(tag)?.notification ?: return null
+        if (!mustCover(tag, shown.extras, all)) return shown
+        coverShown(all)
+        return active(tag)?.notification
     }
 
     /** What the notification holds now and did not hold when the user saw the button. */
@@ -557,16 +721,17 @@ class Notifier(
     }
 
     /** "Remind me" asks when, in place. */
-    suspend fun askWhen(press: ButtonPress): Unit = lock.withLock {
-        val shown = active(press.tag)?.notification ?: return
-        val words = words(settingsNow())
+    suspend fun askWhen(press: ButtonPress): Unit = change {
+        val all = settingsNow()
+        val shown = current(press.tag, all) ?: return@change
+        val words = words(all)
         val builder = NotificationCompat.Builder(context, shown).setSilent(true).clearActions()
         for (button in listOf(Button.TONIGHT, Button.TOMORROW)) {
             if (button == Button.TONIGHT && Instant.ofEpochMilli(now()).atZone(zone()).hour >= EVENING) continue
             val label = if (button == Button.TOMORROW) words.context.getString(R.string.tel_action_tomorrow, words.hour(MORNING)) else words.context.getString(R.string.tel_action_tonight)
             builder.addAction(0, label, press.copy(button = button).pending(context, ButtonReceiver::class.java))
         }
-        postSurely(press.tag, builder)
+        send(press.tag, builder)
     }
 
     // ---- Failed messages and reminders ----
@@ -579,15 +744,15 @@ class Notifier(
         sendResult(OutboxItem(NOT_KEPT, chat, Phase.CLOSED, Store.SMS, people, text, NO_SIM, scheduled = false, null, now(), report = false, null, null, null, listOf(failed)))
     }
 
-    suspend fun sendResult(item: OutboxItem): Unit = lock.withLock {
+    suspend fun sendResult(item: OutboxItem): Unit = change {
         val tag = "failed:${item.id}"
-        if (item.error == null) return cancel(tag)
+        if (item.error == null) return@change cancel(tag)
         val chat = item.conversationId
-        if (chat != null && conversationOnScreen() == chat) return
+        if (chat != null && conversationOnScreen() == chat) return@change
         val all = settingsNow()
         val words = words(all)
         val hidden = Plan.hidesText(all, chat) || chat == null && Plan.hidesSome(all)
-        val body = if (all.lock.locks(LockScope.MONEY)) words.quiet(item.body) else item.body
+        val body = if (Plan.hidesMoney(all)) words.quiet(item.body) else item.body
         val text = words.sentences(words.error(item.error), body.takeIf { !hidden })
         val press = ButtonPress(Button.RETRY, tag, chat, listOf(StoredRef(Store.OUTBOX, item.id)), nonce = "${item.targets.sumOf { it.attempt }}")
         val intent = OpenIntent.pending(context, chat?.let { OpenIntent.of(context, DeepLink.Chat(it)) } ?: OpenIntent.list(context))
@@ -598,18 +763,19 @@ class Notifier(
         val full = version()
             .setContentTitle(words.context.getString(R.string.tel_not_sent_to, item.recipients.joinToString(", ")))
             .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
-        if (!hidden) full.addExtras(cover(chat?.value ?: UNKNOWN, money = AMOUNT.containsMatchIn(body)))
+        val hasCode = holdsCode(item.body)
+        if (!hidden) full.addExtras(cover(chat?.value ?: UNKNOWN, money = AMOUNT.containsMatchIn(body), code = hasCode))
         if (item.error != SendError.TOO_LARGE && item.id != NOT_KEPT) full.addAction(afterUnlock(R.string.tel_action_retry, press, words))
         val lockScreen = all.notifications.lockScreen
-        val hide = lockScreen == LockScreenText.HIDE_ALL || lockScreen == LockScreenText.HIDE_CODES && CODE.containsMatchIn(item.body)
+        val hide = lockScreen == LockScreenText.HIDE_ALL || lockScreen == LockScreenText.HIDE_CODES && hasCode
         postHidden(tag, full, version().setContentTitle(words.context.getString(R.string.tel_channel_failed)), hide)
     }
 
-    suspend fun reminder(reminder: Reminder): Unit = lock.withLock {
+    suspend fun reminder(reminder: Reminder): Unit = change {
         val all = settingsNow()
         val words = words(all)
         val tag = REMINDER + reminder.id.value
-        val hideMoney = all.lock.locks(LockScope.MONEY)
+        val hideMoney = Plan.hidesMoney(all)
         val fromMessage = reminder.sourceMessageId != null || reminder.detail != null
         val chat = reminder.sourceMessageId?.let { chatOf(it) }
         val appLocked = all.lock.locks(LockScope.WHOLE_APP)
@@ -626,34 +792,38 @@ class Notifier(
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(OpenIntent.pending(context, OpenIntent.of(context, DeepLink.ReminderEdit(reminder.id))))
         val full = version()
+        // The title can be the first line of a message with a code. An amount is no code.
+        val hasCode = holdsCode(reminder.title, words) || holdsCode(reminder.note.orEmpty(), words) || words.quiet("${reminder.title} ${reminder.note.orEmpty()}").mayHoldCode()
         when {
             appLocked -> full.setContentTitle(nameless)
             // Of a locked or hidden chat only its name.
             chatHidden -> full.setContentTitle(chat?.title?.ifBlank { null } ?: nameless).setContentText(time)
             else -> full.setContentTitle(listOfNotNull(name.ifBlank { nameless }, amount).joinToString(" · ")).setContentText(listOfNotNull(time, note).joinToString(" · "))
-                .addExtras(cover(chat?.id?.value ?: if (fromMessage) UNKNOWN else NOBODY, money = amount != null || AMOUNT.containsMatchIn("$name $note")))
+                .addExtras(cover(chat?.id?.value ?: if (fromMessage) UNKNOWN else NOBODY, money = amount != null || AMOUNT.containsMatchIn("$name $note"), code = hasCode))
         }
         if (!appLocked) full
             .addAction(0, words.context.getString(if (isBill) R.string.tel_action_paid else R.string.tel_action_done), press.pending(context, ButtonReceiver::class.java))
             .addAction(0, words.context.getString(R.string.tel_action_remind), press.copy(button = Button.REMIND).pending(context, ButtonReceiver::class.java))
-        postHidden(tag, full, version().setContentTitle(words.context.getString(R.string.tel_reminder)), all.notifications.lockScreen == LockScreenText.HIDE_ALL)
+        val lockScreen = all.notifications.lockScreen
+        val hide = lockScreen == LockScreenText.HIDE_ALL || lockScreen == LockScreenText.HIDE_CODES && hasCode
+        postHidden(tag, full, version().setContentTitle(words.context.getString(R.string.tel_reminder)), hide)
     }
 
     /**
      * [hide] = the locked phone shows only [hidden], whatever Android's own setting is; [full] follows after the unlock.
      * A watch and a car also get only what is posted.
      */
-    private suspend fun postHidden(tag: String, full: NotificationCompat.Builder, hidden: NotificationCompat.Builder, hide: Boolean, silent: Boolean = false): Boolean? {
+    private suspend fun postHidden(tag: String, full: NotificationCompat.Builder, hidden: NotificationCompat.Builder, hide: Boolean, silent: Boolean = false): Post {
         hidden.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         full.setPublicVersion(hidden.build())
         if (hide && isLocked()) {
             afterUnlock(tag, full.setSilent(true))
-            return postSurely(tag, hidden.setSilent(silent))
+            return send(tag, hidden.setSilent(silent))
         }
         waitingForUnlock.remove(tag)
         // "Secret" keeps it off the lock screen when the phone is locked later.
         if (hide) full.setVisibility(NotificationCompat.VISIBILITY_SECRET)
-        return postSurely(tag, full.setSilent(silent))
+        return send(tag, full.setSilent(silent))
     }
 
     /** A button that costs money or sends something: not for everybody who holds the locked phone. */
@@ -668,7 +838,7 @@ class Notifier(
         return channel
     }
 
-    fun isShown(tag: String) = active(tag) != null
+    fun isShown(tag: String) = onScreen().any { it.tag == tag }
 
     // ---- Taking away ----
 
@@ -676,11 +846,21 @@ class Notifier(
         if (tag.isEmpty()) return
         waitingForUnlock.remove(tag)
         latest.remove(tag)
-        manager.cancel(tag, ID)
+        take(tag)
         tidy(tag)
     }
 
-    fun cancelConversation(id: ConversationId) = active().filter { it.conversation() == id }.forEach { cancel(it.tag) }
+    /** Also when it is still on its way: it does not come again. */
+    private fun take(tag: String) = synchronized(coming) {
+        coming.remove(tag)?.let { it.answer = true }
+        manager.cancel(tag, ID)
+    }
+
+    /** The user opened this chat. A sticky code waits for its own tap or swipe. */
+    suspend fun cancelConversation(id: ConversationId) {
+        val all = settingsNow()
+        active().filter { it.conversation() == id && !it.isSticky(all) }.forEach { cancel(it.tag) }
+    }
 
     /** A reminder that was finished or deleted in the app. */
     fun keepReminders(open: Set<ReminderId>) =
@@ -689,11 +869,27 @@ class Notifier(
     /** Another app shows the messages now. Reminders and "Not sent" are still ours. */
     fun cancelMessages() = active().filter { shown -> MESSAGES.any(shown.tag::startsWith) }.forEach { cancel(it.tag) }
 
+    suspend fun binned(refs: List<StoredRef>) = lock.withLock {
+        val gone = refs.toSet()
+        active().forEach { shown ->
+            val held = refsOf(shown.notification)
+            if (held.isNotEmpty() && held.all { it in gone }) cancel(shown.tag)
+        }
+    }
+
     /** Removes what was read or deleted elsewhere: in the app, on a watch, or by another app. */
     suspend fun refresh() {
+        val all = settingsNow()
+        val (sticky, others) = active().partition { it.isSticky(all) }
         // Android's store may be slow, so it is asked outside of the lock.
-        val read = active().associate { it.tag to refsOf(it.notification) }
+        fun List<Shown>.read() = associate { it.tag to refsOf(it.notification) }
             .filterValues { refs -> refs.isNotEmpty() && refs.all { it.store == Store.OUTBOX || isRead(it) == true } }
+        removeRead(others.read())
+        // A sticky code stays when it is only read.
+        removeRead(sticky.read().filterValues { refs -> refs.all { isGone(it) } })
+    }
+
+    private suspend fun removeRead(read: Map<String, List<StoredRef>>) {
         for ((tag, refs) in read) lock.withLock { if (active(tag)?.let { refsOf(it.notification).isNotEmpty() } == true) cancelRead(tag, refs) }
     }
 
@@ -708,7 +904,7 @@ class Notifier(
     private fun tidy(gone: String) {
         val left = active().filter { it.tag != gone }
         left.filter { it.tag.startsWith(GROUP) }.forEach { group ->
-            if (left.none { it.notification.group == group.notification.group && !it.tag.startsWith(GROUP) }) manager.cancel(group.tag, ID)
+            if (left.none { it.notification.group == group.notification.group && !it.tag.startsWith(GROUP) }) take(group.tag)
         }
     }
 
@@ -716,11 +912,11 @@ class Notifier(
      * After a change of the settings, the categories or the language. In the lock, so that no notification comes onto a
      * channel that is just being removed. [nameOf] = the app's own name for a category.
      */
-    suspend fun syncChannels(all: AppSettings, categories: List<Category>, nameOf: (Category, Context) -> String?): Unit = lock.withLock {
+    suspend fun syncChannels(all: AppSettings, categories: List<Category>, nameOf: (Category, Context) -> String?): Unit = change {
         try {
             coverShown(all)
         } finally {
-            channels.sync(all, categories, context.speaking(all.language), nameOf)
+            channels.sync(all, categories, context.speaking(all.language), active().map { it.notification.channelId }.toSet(), nameOf)
         }
     }
 
@@ -728,30 +924,59 @@ class Notifier(
 
     /** Goes with every notification that shows words or an amount. [owner] = the chat, [UNKNOWN] or [NOBODY]. */
     private fun cover(owner: String, money: Boolean) = Bundle().apply { putString(OWNER, owner); putBoolean(MONEY, money) }
+    private fun cover(owner: String, money: Boolean, code: Boolean) = cover(owner, money).apply { putBoolean(CODE_IN, code) }
+
+    /** Nobody sorted this text, so every number that can be a code counts as one. */
+    private fun holdsCode(text: String) = CODE.containsMatchIn(text) || text.mayHoldCode()
+
+    /** The same for the user's own words: an amount alone is no code. */
+    private fun holdsCode(text: String, words: Words) = CODE.containsMatchIn(words.quiet(text)) || text.mayHoldCode()
+
+    /** What [shown] says must not stand on the lock screen. */
+    private fun hidesOnLock(shown: Bundle, all: AppSettings) = when (all.notifications.lockScreen) {
+        LockScreenText.HIDE_ALL -> shown.containsKey(OWNER) || shown.containsKey(FACE)
+        LockScreenText.HIDE_CODES -> shown.getBoolean(CODE_IN)
+        else -> false
+    }
 
     private fun hasMoney(message: Message): Boolean =
         message.insight?.let { it.isPayment || (it.detail as? Detail.Otp)?.amount != null } == true || AMOUNT.containsMatchIn(message.body + " " + message.subject.orEmpty())
 
-    private fun mustCover(shown: Bundle, all: AppSettings): Boolean {
+    private fun mustCover(tag: String, shown: Bundle, all: AppSettings): Boolean {
+        // Even a previewless notification can have Copy, Reply or Delete.
+        if (shown.getBoolean(ACTIONS) && Plan.locked(all, shown.getString(CONVERSATION)?.let(::ConversationId))) return true
         val hidden = when (val owner = shown.getString(OWNER) ?: return false) {
             UNKNOWN -> Plan.hidesSome(all)
             NOBODY -> Plan.locked(all, null)
             else -> Plan.hidesChat(all, ConversationId(owner))
         }
-        return hidden || shown.getBoolean(MONEY) && all.lock.locks(LockScope.MONEY)
+        // "Show the text" is about messages; a reminder keeps its words.
+        val noText = !all.notifications.preview && !tag.startsWith(REMINDER)
+        return hidden || noText || shown.getBoolean(MONEY) && Plan.hidesMoney(all)
     }
 
     /** What is on the screen from before a lock keeps only its version for a locked phone. It is silent and still goes when it is read. */
-    private suspend fun coverShown(all: AppSettings) {
-        waitingForUnlock.entries.removeAll { mustCover(it.value.extras, all) }
+    private fun coverShown(all: AppSettings) {
+        waitingForUnlock.entries.removeAll { mustCover(it.key, it.value.extras, all) }
         for (shown in active()) {
             val old = shown.notification
-            if (!mustCover(old.extras, all)) continue
+            if (!mustCover(shown.tag, old.extras, all)) {
+                val hideName = all.notifications.lockScreen == LockScreenText.HIDE_ALL && (shown.tag.startsWith("failed:") || shown.tag.startsWith(REMINDER))
+                if ((hideName || hidesOnLock(old.extras, all)) && old.visibility != Notification.VISIBILITY_SECRET) send(
+                    shown.tag,
+                    NotificationCompat.Builder(context, old).setSilent(true).setVisibility(NotificationCompat.VISIBILITY_SECRET).keepViews(old),
+                )
+                continue
+            }
             val hidden = old.publicVersion
             if (hidden == null) { cancel(shown.tag); continue }
             val marks = Bundle(old.extras).apply { keySet().toList().filterNot { it in KEPT }.forEach(::remove) }
-            if (old.extras.containsKey(FACE)) marks.putString(FACE, Face.CHAT.name)
-            postSurely(shown.tag, NotificationCompat.Builder(context, hidden).setSilent(true).setGroup(old.group).setWhen(old.`when`).setNumber(old.number).setContentIntent(old.contentIntent).addExtras(marks))
+            // Keep the code's identity for dismissal and grouping, never the digits, actions or banner.
+            if (old.extras.containsKey(FACE)) marks.putString(FACE, if (shown.face() == Face.CODE) Face.CODE.name else Face.CHAT.name)
+            val covered = NotificationCompat.Builder(context, hidden).stick(shown.isSticky(all)).setSilent(true)
+                .setGroup(old.group).setWhen(old.`when`).setNumber(old.number).setContentIntent(old.contentIntent).addExtras(marks)
+            if (all.notifications.lockScreen == LockScreenText.HIDE_ALL) covered.setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            send(shown.tag, covered)
         }
     }
 
@@ -761,8 +986,8 @@ class Notifier(
     private fun summary(plan: Plan, all: AppSettings, words: Words) {
         val group = groupOf(plan)
         if (active(GROUP + group) != null) return
-        val channel = if (plan.channel is ChannelKey.OfChat) channels.ensure(ChannelKey.New, null, all.notifications.vibrate, words.context) else channels.id(plan.channel, all.notifications.vibrate)
-        post(GROUP + group, base(channel, words).setContentTitle(words.context.getString(R.string.tel_channel_new)).setGroup(group).setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).setSilent(true).setNumber(0))
+        val channel = if (plan.channel is ChannelKey.OfChat) channels.ensure(ChannelKey.New, null, all.notifications.vibrate, words.context) else channels.ensure(plan.channel, null, all.notifications.vibrate, words.context)
+        hand(GROUP + group, base(channel, words).setContentTitle(words.context.getString(R.string.tel_channel_new)).setGroup(group).setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).setSilent(true).setNumber(0))
     }
 
     private fun groupOf(plan: Plan): String = when (val key = plan.channel) {
@@ -823,26 +1048,117 @@ class Notifier(
     @SuppressLint("MissingPermission")
     private fun post(tag: String, builder: NotificationCompat.Builder) = NotificationManagerCompat.from(context).notify(tag, ID, builder.build())
 
+    /** A notification of ours, on the screen or on its way there. */
+    private class Shown(val tag: String, val notification: Notification)
+
+    /** Given to Android, which takes it over in its own time and may also drop it. */
+    private class Post(val shown: Shown, val stamp: String) {
+        /** True = Android has or had it, or it is not wanted any more. False = the user has switched it off. */
+        @Volatile var answer: Boolean? = null
+        /** A later one with the same name. It holds the messages of this one too, so its end is also the end of this one. */
+        @Volatile var next: Post? = null
+        @Volatile var given = 0L
+        val end = CompletableDeferred<Boolean?>()
+        /** After [change]. False = the user has switched these notifications off. */
+        suspend fun isOn(): Boolean = end.await() ?: error(NOT_SHOWN)
+    }
+
+    /**
+     * One change of the notifications at a time. Whether Android took them over is looked at after the lock, so a slow
+     * one holds up no other message. Do not leave [block] with a plain "return": nobody would look then.
+     */
+    private suspend fun <T> change(block: suspend () -> T): T {
+        val mine = ArrayList<Post>()
+        try {
+            val result = lock.withLock { try { block() } finally { mine += sent; sent.clear() } }
+            // The last one first: an earlier one of the same name waits for it. The line of a group is worth no waiting.
+            for (post in mine.asReversed().sortedBy { it.shown.tag.startsWith(GROUP) }) confirm(post)
+            return result
+        } finally {
+            for (post in mine.asReversed()) end(post, null)
+        }
+    }
+
+    private fun end(post: Post, answer: Boolean?) {
+        synchronized(coming) { coming.remove(post.shown.tag, post) }
+        post.end.complete(answer)
+    }
+
+    /** In the lock. [change] sees to it that it arrives. */
+    private fun send(tag: String, builder: NotificationCompat.Builder): Post {
+        return hand(tag, builder, child = true)
+    }
+
+    private fun hand(tag: String, builder: NotificationCompat.Builder, child: Boolean = false): Post {
+        val stamp = UUID.randomUUID().toString()
+        val post = Post(Shown(tag, builder.addExtras(Bundle().apply { putString(STAMP, stamp) }).build()), stamp)
+        if (!eligible(post)) {
+            if (child) cancel(tag)
+            post.end.complete(false)
+            return post
+        }
+        if (child) { makeRoom(tag); forget(tag) }
+        sent += post
+        synchronized(coming) {
+            coming.put(tag, post)?.next = post
+            give(post)
+        }
+        return post
+    }
+
+    private fun eligible(post: Post) =
+        (!(MESSAGES.any(post.shown.tag::startsWith) || post.shown.tag.startsWith(GROUP)) || context.isDefaultSmsApp()) &&
+            manager.areNotificationsEnabled() && !channels.isOff(post.shown.notification.channelId)
+
+    @SuppressLint("MissingPermission")
+    private fun give(post: Post) {
+        if (post.given != 0L && !eligible(post)) { post.answer = false; coming.remove(post.shown.tag, post); return }
+        post.given = clock()
+        manager.notify(post.shown.tag, ID, post.shown.notification)
+    }
+
     /**
      * Android silently drops an update when an app posts more than about five in a second, and a new notification
-     * when the app already has 25. Neither may cost a message. False = the user has switched it off. Null = Android does not
-     * have it, although the user allows it.
+     * when the app already has 25. Neither may cost a message.
      */
-    private suspend fun postSurely(tag: String, builder: NotificationCompat.Builder): Boolean? {
-        makeRoom(tag)
-        val stamp = UUID.randomUUID().toString()
-        builder.addExtras(Bundle().apply { putString(STAMP, stamp) })
+    private suspend fun confirm(post: Post) {
         repeat(POST_TRIES) { round ->
-            if (round > 0) delay(POST_PAUSE)
-            post(tag, builder)
-            if (!NotificationManagerCompat.from(context).areNotificationsEnabled() || channels.isOff(builder.build().channelId)) return false
-            // Android takes it over in its own time. Asking too early and posting again would ring twice.
-            repeat(ARRIVAL_LOOKS) { look ->
-                if (look > 0) delay(ARRIVAL_PAUSE)
-                if (active(tag)?.notification?.extras?.getString(STAMP) == stamp) return true
+            if (round > 0) again(post)
+            while (true) {
+                post.next?.let { return end(post, it.end.await()) }
+                // One look answers for all that are on their way.
+                if (post.answer == null && (looked <= post.given || clock() - looked >= ARRIVAL_PAUSE)) active()
+                post.answer?.let { isOn ->
+                    end(post, isOn)
+                    if (isOn && post.shown.notification.holdsBanner()) BannerJob.start(context)
+                    return
+                }
+                if (clock() - post.given >= ARRIVAL_WAIT) break
+                delay(ARRIVAL_PAUSE)
             }
         }
-        return null
+    }
+
+    /** Not the clock of the user, which may be set. */
+    private fun clock() = System.nanoTime() / 1_000_000
+
+    /** Once more, but only what is still wanted: not when it was read, deleted, copied, covered by a lock, or when a newer one took its place. */
+    private suspend fun again(post: Post) {
+        val all = settingsNow()
+        val refs = refsOf(post.shown.notification)
+        // Android's store may be slow, so it is asked outside of the lock.
+        val isDone = refs.isNotEmpty() && refs.all { it.store == Store.OUTBOX || isRead(it) == true } && (!post.shown.isSticky(all) || refs.all { isGone(it) })
+        change {
+            synchronized(coming) { if (isDone && coming[post.shown.tag] === post) cancel(post.shown.tag) }
+            coverShown(all)
+            synchronized(coming) { if (coming[post.shown.tag] === post) give(post) }
+        }
+    }
+
+    /** What the user or Android took off the screen needs no memory. Android's store and the index still have the message. */
+    private fun forget(except: String) {
+        val kept = synchronized(coming) { runCatching { manager.activeNotifications.mapNotNull { it.tag } }.getOrNull()?.plus(coming.keys) } ?: return
+        for (known in listOf(latest.keys, waitingForUnlock.keys)) known.retainAll((kept + except).toSet())
     }
 
     /** Offers and other quiet ones go first, codes last. The messages stay unread in the app. */
@@ -852,19 +1168,30 @@ class Notifier(
         // This one may bring a new group with it.
         val surplus = shown.size + 1 - minOf(MAX_SHOWN, ANDROID_LIMIT - groups.size - 1)
         if (surplus <= 0 || active(tag) != null) return
-        fun rank(it: StatusBarNotification) = when {
+        fun rank(it: Shown) = when {
             it.face() == Face.CODE -> 2
             (manager.getNotificationChannel(it.notification.channelId)?.importance ?: 0) <= NotificationManager.IMPORTANCE_LOW -> 0
             else -> 1
         }
-        shown.sortedWith(compareBy({ rank(it) }, { it.notification.`when` })).take(surplus).forEach { cancel(it.tag) }
+        // Never turn a pending post into a confirmed one. Temporary overflow can retry through its own journal.
+        shown.filter { synchronized(coming) { it.tag !in coming } }
+            .sortedWith(compareBy({ rank(it) }, { it.notification.`when` })).take(surplus).forEach { cancel(it.tag) }
     }
 
-    private fun active(): List<StatusBarNotification> = runCatching { manager.activeNotifications.filter { it.tag != null } }.getOrDefault(emptyList())
+    /** What Android has now. */
+    private fun onScreen(): List<Shown> = runCatching { manager.activeNotifications.mapNotNull { shown -> shown.tag?.let { Shown(it, shown.notification) } } }.getOrDefault(emptyList())
+
+    /** And what is on its way there: the next message of a chat must see the one before it. */
+    private fun active(): List<Shown> = synchronized(coming) {
+        val there = onScreen()
+        looked = clock()
+        for (shown in there) coming[shown.tag]?.takeIf { it.stamp == shown.notification.extras.getString(STAMP) }?.let { it.answer = true; coming.remove(shown.tag) }
+        there.filter { it.tag !in coming } + coming.values.map { it.shown }
+    }
     private fun active(tag: String) = active().firstOrNull { it.tag == tag }
-    private fun StatusBarNotification.conversation() = notification.extras.getString(CONVERSATION)?.let(::ConversationId)
-    private fun StatusBarNotification.isUnsorted() = notification.extras.containsKey(RANG)
-    private fun StatusBarNotification.face() = notification.extras.getString(FACE)?.let { name -> Face.entries.firstOrNull { it.name == name } }
+    private fun Shown.conversation() = notification.extras.getString(CONVERSATION)?.let(::ConversationId)
+    private fun Shown.isUnsorted() = notification.extras.containsKey(RANG)
+    private fun Shown.face() = notification.extras.getString(FACE)?.let { name -> Face.entries.firstOrNull { it.name == name } }
 
     private fun isLocked() = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
@@ -873,19 +1200,45 @@ class Notifier(
 
     private fun afterUnlock(tag: String, full: NotificationCompat.Builder) {
         waitingForUnlock[tag] = full
+        watchUnlock()
+    }
+
+    private fun watchUnlock() {
         synchronized(this) {
             if (unlockReceiver != null) return
             unlockReceiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) { backgroundScope.launch { unlocked() } }
-            }.also { ContextCompat.registerReceiver(context, it, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED) }
+                override fun onReceive(context: Context, intent: Intent) { backgroundScope.launch { restore() } }
+                // Exported: the lock screen is an app of its own, so "not exported" would keep its word out. No other app may send this one.
+            }.also { ContextCompat.registerReceiver(context, it, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_EXPORTED) }
         }
     }
 
     /** The phone is open: the codes that were hidden show themselves. */
-    private suspend fun unlocked() = lock.withLock {
-        for (tag in waitingForUnlock.keys.toList()) {
-            val full = waitingForUnlock.remove(tag) ?: continue
-            if (active(tag) != null) postSurely(tag, full.setVisibility(NotificationCompat.VISIBILITY_SECRET))
+    suspend fun restore() {
+        if (!context.isDefaultSmsApp()) return
+        if (isLocked()) { watchUnlock(); return }
+        val all = settingsNow()
+        if (all === CAREFUL) return
+        change {
+            coverShown(all)
+            for (tag in waitingForUnlock.keys.toList()) {
+                val full = waitingForUnlock.remove(tag) ?: continue
+                if (!isLocked() && active(tag) != null) send(tag, full.setVisibility(NotificationCompat.VISIBILITY_SECRET))
+            }
+        }
+        // After process death only the redacted notification survives. Read outside the posting lock and check again
+        // after the read: a swipe or a newer message during the lookup wins.
+        for (shown in onScreen().filter { it.notification.extras.getBoolean(RESTORE) }) {
+            val ref = refsOf(shown.notification).singleOrNull() ?: continue
+            val arrival = runCatching { arrivalOf(ref) }.getOrNull() ?: continue
+            if (arrival.message.at != shown.notification.`when` || arrival.message.binnedAt != null) continue
+            change {
+                val settings = settingsNow()
+                val plan = planFor(arrival, settings)
+                if (settings === CAREFUL || isLocked() || active(shown.tag)?.notification?.extras?.getString(STAMP) != shown.notification.extras.getString(STAMP)) return@change
+                if (plan == null || conversationOnScreen() == arrival.conversation.id || arrival.message.read && !shown.isSticky(settings)) cancel(shown.tag)
+                else show(shown.tag, arrival, plan, settings, listOf(ref), null, silent = true)
+            }
         }
     }
 
@@ -895,9 +1248,16 @@ class Notifier(
          * telephony without the index may still be at work when the whole one starts.
          */
         private val lock = Mutex()
+        /** Given to Android and not seen on the screen yet, by tag. Guarded by itself. */
+        private val coming = HashMap<String, Post>()
+        /** When [active] last looked. */
+        @Volatile private var looked = 0L
+        /** Given to Android by the one who holds [lock]. */
+        private val sent = ArrayList<Post>()
         const val ID = 1
         const val CONVERSATION = "messages.conversation"
         const val REFS = "messages.refs"
+        private const val LINE_ID = "messages.lineId"
         const val FACE = "messages.face"
         const val STAMP = "messages.stamp"
         /** The first, unsorted version was allowed to ring, so the sorted one must not ring again. */
@@ -910,7 +1270,16 @@ class Notifier(
         const val UNSURE = "messages.unsure"
         /** See [cover]. */
         private const val OWNER = "messages.owner"
+        private const val ACTIONS = "messages.actions"
+        private const val RESTORE = "messages.restore"
         private const val MONEY = "messages.money"
+        /** One of its lines holds a code, whatever the settings say. */
+        private const val CODE_IN = "messages.code"
+        /** The only message here that may be a code, until the AI model has read it. */
+        private const val MAY_BE_CODE = "messages.code.maybe"
+        /** Until this moment a sticky code is held as a banner. */
+        const val BANNER_UNTIL = "messages.banner"
+        const val BANNER_STAYS = 60_000L
         private const val UNKNOWN = "?"
         private const val NOBODY = "-"
         private val KEPT = setOf(CONVERSATION, REFS, RANG, QUIETED, NIGHT, UNSURE)
@@ -935,8 +1304,8 @@ class Notifier(
         /** Shorter than [Inbound.OVERDUE]: else the first version rings, and this one, silent, ends its sound at once. */
         private const val KNOWN_WAIT_LAST = 2_000L
         private const val POST_TRIES = 3
-        private const val POST_PAUSE = 600L
-        private const val ARRIVAL_LOOKS = 10
+        /** Android takes it over in its own time. Posting again too early would ring twice. */
+        private const val ARRIVAL_WAIT = 1_100L
         private const val ARRIVAL_PAUSE = 60L
         private const val NOT_SHOWN = "Android did not show the notification"
         private val CODE = Regex("(?<![0-9])[0-9]{3,4}[ -]?[0-9]{1,4}(?![0-9])")

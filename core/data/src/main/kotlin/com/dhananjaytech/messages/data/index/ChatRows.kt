@@ -59,7 +59,7 @@ internal class ChatRows(db: MessagesDb, private val senders: Senders, private va
     private suspend fun count(ids: List<String>, placed: Boolean): List<String> {
         val groups = messages.groups(ids).groupBy { it.id }
         val old = conversations.rows(ids).groupBy { it.id }
-        val states = user.states(ids).associateBy { it.conversation }
+        val states = user.states(ids).associateByTo(HashMap()) { it.conversation }
         val drafts = user.drafts(ids).associateBy { it.conversation }
         val again = ArrayList<String>()
         val here = ids.filter { id ->
@@ -69,6 +69,7 @@ internal class ChatRows(db: MessagesDb, private val senders: Senders, private va
             // A draft that found no other place keeps its chat.
             id in drafts && heir?.draftToo != true
         }
+        for (id in here) if (id !in old && id !in states && startsMuted(id) && user.state(id) == null) ChatState(id, Senders.chatOf(id), muted = true).let { user.put(it); states[id] = it }
         val wrote = messages.senders(here).groupBy({ it.conversation }, { it.address })
         val moved = here.associateWith { id -> states[id]?.movedTo?.takeIf { categories.exists(it) } }
         val newest = newestIncoming(here.filter { id -> Senders.isOneChat(id) && moved[id] == null && groups[id].orEmpty().any { !it.binned && it.heardAt != null } }).associateBy { it.conversation }
@@ -83,7 +84,7 @@ internal class ChatRows(db: MessagesDb, private val senders: Senders, private va
             val from = wrote[id].orEmpty().take(MOST)
             val people = if (Senders.isGroup(chat)) groupPeople(chat, state) else listOfNotNull(from.firstOrNull() ?: messages.newestAddress(id) ?: stringsOf(state?.recipients).firstOrNull())
             val sent = own.any { it.sent > 0 }
-            val category = if (!Senders.isOneChat(chat)) id.substringAfterLast('/') else {
+            val category = if (!Senders.isOneChat(chat)) Senders.tabOf(id) else {
                 val last = newest[id]
                 val found = moved[id] ?: if (last == null) CategoryId.PERSONAL.value else {
                     val place = sorter().place(last)
@@ -112,6 +113,17 @@ internal class ChatRows(db: MessagesDb, private val senders: Senders, private va
         write(places)
         write(old.values.flatten(), out)
         return again
+    }
+
+    /** A new chat in Health or Food is as quiet as the chat its messages would be in without this tab. [from] = the tabs of its messages. */
+    suspend fun startsMuted(id: String, from: List<String>? = null): Boolean {
+        if (Senders.isOneChat(id) || Senders.tabOf(id) !in categories.topics()) return false
+        return (from ?: messages.fallbacksOf(id)).any { user.state(Senders.conversation(Senders.chatOf(id), it))?.muted == true }
+    }
+
+    /** Before the list of chats is made again: one that the user hears beside a muted one is not new. */
+    suspend fun keepLoud() {
+        for (id in conversations.idsIn(categories.topics())) if (user.state(id) == null && startsMuted(id)) user.put(ChatState(id, Senders.chatOf(id)))
     }
 
     /** Everything moved to another category: pin, mute, archive and draft go with it. Null = nothing to take over. */

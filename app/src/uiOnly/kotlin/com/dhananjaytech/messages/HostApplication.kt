@@ -10,4 +10,7 @@ abstract class HostApplication : Application() {
 
     @Suppress("UNUSED_PARAMETER")
     fun chatOnScreen(id: ConversationId?) = Unit
+
+    @Suppress("UNUSED_PARAMETER")
+    fun chatFollowed(id: ConversationId?) = Unit
 }

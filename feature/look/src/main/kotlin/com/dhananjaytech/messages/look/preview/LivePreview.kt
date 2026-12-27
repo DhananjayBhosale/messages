@@ -2,6 +2,7 @@ package com.dhananjaytech.messages.look.preview
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -94,25 +96,25 @@ internal fun PreviewFrame(spec: DesignSpec, paint: PreviewPaint, modifier: Modif
     }
 }
 
-/** Plays the short sideways arrival of a new sample. [key] is the sample; nothing plays the first time. */
+/** Plays the short sideways arrival of a new sample. [key] is the sample; nothing plays the first time. The sample can be seen from its first frame. */
 @Composable
 internal fun Arrive(key: Any?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val motion = AppTheme.motion
-    val place = remember { Animatable(1f) }
-    val first = remember { booleanArrayOf(true) }
-    LaunchedEffect(key) {
-        if (first[0]) {
-            first[0] = false
-            return@LaunchedEffect
-        }
-        if (motion.off) return@LaunchedEffect
-        place.snapTo(0f)
-        place.animateTo(1f, if (motion.full) motion.tween(180, easing = Curves.House) else motion.fade(100))
+    val last = remember { arrayOfNulls<Animatable<Float, AnimationVector1D>>(1) }
+    // Set while the new sample is composed, so its first frame is already the start. One that comes during an arrival goes on from there.
+    val place = remember(key) {
+        val now = last[0]?.let { Snapshot.withoutReadObservation { it.value } }
+        Animatable(if (now == null || motion.off) 1f else now.takeIf { it < 1f } ?: 0f).also { last[0] = it }
+    }
+    LaunchedEffect(place, motion.level) {
+        if (motion.off) return@LaunchedEffect place.snapTo(1f)
+        if (place.value < 1f) place.animateTo(1f, if (motion.full) motion.tween(180, easing = Curves.House) else motion.fade(100))
     }
     Box(
         modifier.graphicsLayer {
-            alpha = place.value
-            if (motion.full) translationX = 12.dp.toPx() * (1f - place.value)
+            val p = if (motion.off) 1f else place.value
+            alpha = 0.35f + 0.65f * p
+            if (motion.full) translationX = 12.dp.toPx() * (1f - p)
         },
     ) { content() }
 }

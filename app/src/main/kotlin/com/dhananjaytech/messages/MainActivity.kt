@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
             val end = SystemClock.uptimeMillis() + SPLASH_WAIT
             if (!graph.isCompleted) holdFirstFrame { graph.isCompleted || SystemClock.uptimeMillis() > end }
             val made = graph.await()
-            setContent { MessagesApp(made, link, outside, onLinkOpened = { link = null; asking = null }) }
+            setContent { MessagesApp(made, link, outside, updates = { app.updates }, onLinkOpened = { link = null; asking = null }) }
         }
     }
 
@@ -151,16 +151,20 @@ internal fun Intent.toDeepLink(context: Context): DeepLink? {
     val scheme = data?.scheme
     val shared = action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE
     if (scheme !in SMS_SCHEMES && !shared) return null
-    val part = if (scheme in SMS_SCHEMES) data?.schemeSpecificPart.orEmpty() else ""
-    val to = part.substringBefore('?').split(',', ';').map(String::trim).filter(String::isNotEmpty)
-    val query = part.substringAfter('?', "").split('&').firstOrNull { it.startsWith("body=") }?.removePrefix("body=")
+    // Cut first, then decode each piece once: an "&" in the text is written %26.
+    val part = if (scheme in SMS_SCHEMES) data?.encodedSchemeSpecificPart.orEmpty() else ""
+    val to = Uri.decode(part.substringBefore('?')).split(',', ';').map(String::trim).filter(String::isNotEmpty)
+    val query = part.substringAfter('?', "").split('&').firstOrNull { it.startsWith("body=") }?.removePrefix("body=")?.let(Uri::decode)
     val body = getStringExtra("sms_body") ?: getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: query.orEmpty()
     val files = when (action) {
         Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java))
         Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(this, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
         else -> emptyList()
     }.filter { it.isFromAnotherApp(context) }
-    return DeepLink.Compose(to, body, files.map { Attachment(it.toString(), runCatching { context.contentResolver.getType(it) }.getOrNull() ?: type ?: "*/*") }) // a provider may throw
+    return DeepLink.Compose(to, body, files.map { file ->
+        // The other app is asked only when its share does not name the type: this runs on the main thread, and it may be slow or throw.
+        Attachment(file.toString(), type?.takeIf { '*' !in it && '/' in it } ?: runCatching { context.contentResolver.getType(file) }.getOrNull() ?: type ?: "*/*")
+    })
 }
 
 /**

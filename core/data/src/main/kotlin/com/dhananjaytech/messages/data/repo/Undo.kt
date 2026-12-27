@@ -90,15 +90,15 @@ enum class Mark { READ, BIN, MOVED, NONE }
 /** What the user chose for some chats, and the rules and block list. */
 class Choices(val states: Map<String, ChatState>, val rules: Map<String, RuleRow>, val blocks: Map<String, BlockRow>)
 
-/** How things were before an action. */
-class Snapshot(val chats: Set<String>, val flags: List<FlagRow>, val mark: Mark, val choices: Choices)
+/** How things were before an action. [sim] = the action was only for the messages of this one. */
+class Snapshot(val chats: Set<String>, val flags: List<FlagRow>, val mark: Mark, val choices: Choices, val sim: Int = SimKey.ANY)
 
 /** Changes of marks on messages, in Android's store and in the index, with their way back. */
 class Marks(private val indexer: Indexer, private val store: TelephonyStore, private val syncer: Syncer, private val undo: UndoCenter, private val clock: AppClock) {
     private val messages = indexer.db.messages()
     private val user = indexer.db.user()
 
-    suspend fun before(chats: Set<String>, flags: List<FlagRow>, mark: Mark) = Snapshot(chats, flags, mark, choices(chats))
+    suspend fun before(chats: Set<String>, flags: List<FlagRow>, mark: Mark, sim: Int = SimKey.ANY) = Snapshot(chats, flags, mark, choices(chats), sim)
 
     private suspend fun choices(chats: Set<String>) = if (chats.isEmpty()) Choices(emptyMap(), emptyMap(), emptyMap()) else Choices(
         chats.chunked(500).flatMap { user.statesOfChats(it) }.associateBy { it.conversation }, user.rules().associateBy { it.id }, user.blocks().associateBy { it.id },
@@ -117,7 +117,7 @@ class Marks(private val indexer: Indexer, private val store: TelephonyStore, pri
         val read = if (was.mark != Mark.READ && was.mark != Mark.BIN) emptyList() else flags.groupBy { it.read }.flatMap { (read, rows) -> writeRead(rows, read) }
         indexer.change {
             // The rest of these chats, when a part was missing, is not deleted or read either.
-            if (was.mark == Mark.BIN || was.mark == Mark.READ) flags.mapTo(HashSet()) { it.conversation }.let { ids -> indexer.unfinished.drop { it.delete == (was.mark == Mark.BIN) && it.id in ids } }
+            if (was.mark == Mark.BIN || was.mark == Mark.READ) flags.mapTo(HashSet()) { it.conversation }.let { ids -> indexer.unfinished.drop { it.delete == (was.mark == Mark.BIN) && it.id in ids && it.sim == was.sim } }
             val now = choices(was.chats)
             back(was.choices.rules, done.rules, now.rules, { user.put(it) }, { user.removeRule(it) })
             back(was.choices.blocks, done.blocks, now.blocks, { user.put(it) }, { user.removeBlock(it) })

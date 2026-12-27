@@ -47,7 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Names of works and licences are proper names, so they are not translated. */
-private enum class Work(val title: String, val licence: String, @param:RawRes val text: Int?, val ofModel: Boolean = false) {
+private enum class Work(val title: String, val licence: String, @param:RawRes val text: Int?, val ofModel: Boolean = false, val ofGoogle: Boolean = false) {
     INTER("Inter", "SIL OFL 1.1", DesignR.raw.licence_inter),
     SORA("Sora", "SIL OFL 1.1", DesignR.raw.licence_sora),
     NUNITO("Nunito", "SIL OFL 1.1", DesignR.raw.licence_nunito),
@@ -55,7 +55,8 @@ private enum class Work(val title: String, val licence: String, @param:RawRes va
     SYMBOLS("Material Symbols", "Apache 2.0", DesignR.raw.licence_material_symbols),
     ANDROIDX("AndroidX, Jetpack Compose", "Apache 2.0", null),
     KOTLIN("Kotlin, kotlinx", "Apache 2.0", null),
-    PLAY("Google Play services", "Android SDK Licence", null),
+    PLAY("Google Play services", "Android SDK Licence", null, ofGoogle = true),
+    PLAY_UPDATE("Google Play In-App Updates", "Play Core SDK Terms", null, ofGoogle = true),
     GEMMA("Gemma 3 270M", "Gemma Terms", null, ofModel = true),
     LITERT("LiteRT", "Apache 2.0", null, ofModel = true),
 }
@@ -86,7 +87,7 @@ internal data class Addresses(
 }
 
 @Composable
-internal fun AboutPage(graph: AppGraph, back: () -> Unit, openSpendSense: () -> Unit, modifier: Modifier, addresses: Addresses = Addresses.Release, sentBytes: () -> Long? = ::bytesSent) {
+internal fun AboutPage(graph: AppGraph, back: () -> Unit, openSpendSense: () -> Unit, modifier: Modifier, addresses: Addresses = Addresses.Release, withGoogle: Boolean = BuildConfig.GOOGLE, sentBytes: () -> Long? = ::bytesSent) {
     val page = rememberPageState(graph)
     val owner = rememberOwnerGate(graph)
     val settings = graph.settingsNow()
@@ -97,21 +98,22 @@ internal fun AboutPage(graph: AppGraph, back: () -> Unit, openSpendSense: () -> 
     val resetDone = stringResource(R.string.settings_reset_done)
     val undo = stringResource(DesignR.string.common_undo)
     val problem = stringResource(R.string.settings_report)
+    val app = stringResource(DesignR.string.app_name)
 
     SettingsPage(stringResource(R.string.settings_about), back, modifier, page.toast) {
         Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
             SolidTile(LineIcons.Message.ref, Modifier.padding(bottom = 8.dp), size = 56.dp)
-            AppText(stringResource(R.string.settings_title_app), style = AppTheme.type.pageTitle)
+            AppText(app, style = AppTheme.type.pageTitle)
             if (version.isNotEmpty()) AppText(stringResource(R.string.settings_version, version), style = AppTheme.type.value, color = AppTheme.colors.inkSoft)
         }
-        PrivacyFacts(sentBytes)
+        PrivacyFacts(graph.backup.isDriveSetUp, sentBytes)
         AppCard {
             LinkRow(LineIcons.ShieldCheck.ref, stringResource(R.string.settings_policy), { sheet = AboutSheet.PRIVACY }, color = TileTint.Green, first = true)
             addresses.source?.let { LinkRow(LineIcons.Link.ref, stringResource(R.string.settings_source), { context.openPage(it) }, color = TileTint.Blue) }
             LinkRow(LineIcons.File.ref, stringResource(R.string.settings_licences), { sheet = AboutSheet.LICENCES }, color = TileTint.Orange)
         }
         if (addresses.mail != null || addresses.store != null) AppCard {
-            addresses.mail?.let { LinkRow(LineIcons.Flag.ref, problem, { context.openFirst(listOf(report(it, problem, version))) }, color = TileTint.Red, first = true) }
+            addresses.mail?.let { LinkRow(LineIcons.Flag.ref, problem, { context.openFirst(listOf(report(it, problem, "$app $version"))) }, color = TileTint.Red, first = true) }
             addresses.store?.let { LinkRow(LineIcons.Star.ref, stringResource(R.string.settings_rate), { context.openPage(it) }, color = TileTint.Gold, first = addresses.mail == null) }
         }
         AppCard {
@@ -138,8 +140,8 @@ internal fun AboutPage(graph: AppGraph, back: () -> Unit, openSpendSense: () -> 
         text = stringResource(R.string.settings_reset_what), cancel = stringResource(DesignR.string.common_cancel), danger = true,
     )
     when (sheet) {
-        AboutSheet.PRIVACY -> AppSheet({ sheet = null }, title = stringResource(R.string.settings_policy)) { Policy(addresses.policy) }
-        AboutSheet.LICENCES -> LicencesSheet { sheet = null }
+        AboutSheet.PRIVACY -> AppSheet({ sheet = null }, title = stringResource(R.string.settings_policy)) { Policy(addresses.policy, graph.backup.isDriveSetUp) }
+        AboutSheet.LICENCES -> LicencesSheet(withGoogle) { sheet = null }
         null -> Unit
     }
 }
@@ -149,12 +151,12 @@ private fun bytesSent(): Long? = TrafficStats.getUidTxBytes(Process.myUid()).tak
 
 /** The three promises, and under them the number of Android that proves the second one. */
 @Composable
-private fun PrivacyFacts(sentBytes: () -> Long?) {
+private fun PrivacyFacts(online: Boolean, sentBytes: () -> Long?) {
     val context = LocalContext.current
     var sent by remember { mutableStateOf<Long?>(null) }
     LifecycleResumeEffect(Unit) { sent = sentBytes(); onPauseOrDispose { } }
     AppCard {
-        listOf(R.string.settings_privacy_phone, R.string.settings_privacy_online, R.string.settings_privacy_tracking).forEachIndexed { i, text ->
+        listOf(R.string.settings_privacy_phone, if (online) R.string.settings_privacy_online else R.string.settings_privacy_offline, R.string.settings_privacy_tracking).forEachIndexed { i, text ->
             SettingRow(stringResource(text), leading = { Box(Modifier.size(TILE), Alignment.Center) { DrawnMark(HealthResult.OK, TileTint.Green, 28.dp, delayMillis = 60 * i) } }, divider = i > 0)
         }
         sent?.let { bytes ->
@@ -166,12 +168,16 @@ private fun PrivacyFacts(sentBytes: () -> Long?) {
     }
 }
 
+/** The item of settings_policy_text about the internet. */
+private const val POLICY_ONLINE = 2
+
 /** The whole text is in the app, so it can be read without a network. */
 @Composable
-internal fun Policy(web: String?) {
+internal fun Policy(web: String?, online: Boolean) {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        stringArrayResource(R.array.settings_policy_text).forEach { AppText(it, Modifier.padding(horizontal = 4.dp)) }
+        val offline = stringResource(R.string.settings_policy_offline)
+        stringArrayResource(R.array.settings_policy_text).forEachIndexed { i, text -> AppText(if (i == POLICY_ONLINE && !online) offline else text, Modifier.padding(horizontal = 4.dp)) }
         if (web != null) AppButton(stringResource(R.string.settings_policy_web), { context.openPage(web) }, Modifier.fillMaxWidth(), ButtonKind.Soft, LineIcons.OpenExternal)
     }
 }
@@ -179,14 +185,14 @@ internal fun Policy(web: String?) {
 private fun Context.openPage(address: String) = openFirst(listOf(Intent(Intent.ACTION_VIEW, Uri.parse(address))))
 
 /** A mail with what helps to find a problem. No message and no setting is in it. */
-internal fun report(to: String, subject: String, version: String): Intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
+internal fun report(to: String, subject: String, app: String): Intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
     putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
     putExtra(Intent.EXTRA_SUBJECT, subject)
-    putExtra(Intent.EXTRA_TEXT, "\n\nMessages $version\nAndroid ${Build.VERSION.RELEASE}\n${Build.MANUFACTURER} ${Build.MODEL}")
+    putExtra(Intent.EXTRA_TEXT, "\n\n$app\nAndroid ${Build.VERSION.RELEASE}\n${Build.MANUFACTURER} ${Build.MODEL}")
 }
 
 @Composable
-private fun LicencesSheet(onDismiss: () -> Unit) {
+private fun LicencesSheet(withGoogle: Boolean, onDismiss: () -> Unit) {
     var open by remember { mutableStateOf<Work?>(null) }
     val context = LocalContext.current
     val terms by produceState<String?>(null) {
@@ -196,8 +202,8 @@ private fun LicencesSheet(onDismiss: () -> Unit) {
         val work = open
         if (work == null) {
             AppCard {
-                SettingRow(stringResource(R.string.settings_title_app), value = "GPL-3.0")
-                Work.entries.filter { !it.ofModel || terms != null }.forEach {
+                SettingRow(stringResource(DesignR.string.app_name), value = "GPL-3.0")
+                Work.entries.filter { (!it.ofModel || terms != null) && (!it.ofGoogle || withGoogle) }.forEach {
                     SettingRow(it.title, value = it.licence, divider = true, onClick = if (it.text == null && it != Work.GEMMA) null else ({ open = it }))
                 }
             }
@@ -205,7 +211,7 @@ private fun LicencesSheet(onDismiss: () -> Unit) {
             val text by produceState("", work) {
                 value = if (work.text == null) terms.orEmpty() else withContext(Dispatchers.IO) { context.resources.openRawResource(work.text).bufferedReader().readText() }
             }
-            AppText(text, style = AppTheme.type.snippet)
+            AppText(text, style = AppTheme.type.words)
         }
     }
 }

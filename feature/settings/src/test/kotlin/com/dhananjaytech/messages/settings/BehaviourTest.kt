@@ -1,6 +1,18 @@
 package com.dhananjaytech.messages.settings
 
+import androidx.core.app.ActivityOptionsCompat
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import com.dhananjaytech.messages.design.phone.LocalOwnerCheck
+import com.dhananjaytech.messages.design.theme.AppTheme
 import androidx.compose.ui.test.click
 import com.dhananjaytech.messages.model.settings.LockScreenText
 import com.dhananjaytech.messages.model.SystemRepository
@@ -84,6 +96,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.IOException
 
@@ -181,6 +195,16 @@ internal class BehaviourTest : Stage() {
         tap("Transactions")
         tapOnTop("Silent")
         assertEquals(NotifyMode.SILENT, g.settings.settings.value.notifications.categories[CategoryId.MONEY])
+    }
+
+    @Test fun stickyCodesAreOffUntilTheUserWantsThem() {
+        val g = graph()
+        show { NotificationsScreen(g, {}) }
+        assertFalse(g.settings.settings.value.otp.sticky)
+        tap("Sticky OTPs")
+        assertTrue(g.settings.settings.value.otp.sticky)
+        tap("Sticky OTPs")
+        assertFalse(g.settings.settings.value.otp.sticky)
     }
 
     @Test fun onlyThreeNotificationButtons() {
@@ -455,6 +479,15 @@ internal class BehaviourTest : Stage() {
         rule.mainClock.advanceTimeBy(600)
         rule.onNodeWithText("Backed up").assertDoesNotExist()
         rule.onNodeWithText("Stopped at 62%").assertIsDisplayed()
+        // The older copy got ready, and the new one could not begin.
+        rule.mainClock.autoAdvance = true
+        g.backup.flow.update { it.copy(waiting = emptyList()) }
+        tap("Back up now")
+        rule.mainClock.autoAdvance = false
+        g.backup.finish(at = g.clock.now() + 1, error = BackupError.NOT_DEFAULT_APP)
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNodeWithText("Backed up").assertDoesNotExist()
+        rule.onNodeWithText("Not your default SMS app").assertIsDisplayed()
     }
 
     @Test fun anErrorThatNeedsTheUserStaysBesideAWaitingBackup() {
@@ -530,11 +563,45 @@ internal class BehaviourTest : Stage() {
 
     @Test fun restoreNeedsTheDefaultApp() {
         val g = SpiedGraph(graph())
-        var asked = 0
-        show { RestoreBody("drive:a", g.backup, rememberTimes(g.clock, null), g.clock.now(), false, { asked++ }) { error("must not restore") } }
+        var isDefault by mutableStateOf(false)
+        show { RestoreBody("drive:a", g.backup, rememberTimes(g.clock, null), g.clock.now(), isDefault, { isDefault = true }) { error("must not restore") } }
         rule.onNodeWithText("Restore").assertDoesNotExist()
-        rule.onNodeWithText("Set as default SMS app").performClick()
-        assertEquals(1, asked)
+        assertEquals(0, g.backup.prepared)
+        tapOnTop("Set as default SMS app")
+        assertEquals(1, g.backup.prepared)
+        rule.onNodeWithText("Pixel 9").assertIsDisplayed()
+        rule.onNodeWithText("Restore").assertIsDisplayed()
+    }
+
+    /** The page of this app in Android's settings, and not the question for the SMS role. */
+    private fun assertPermissionsOpened() {
+        val opened = shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, opened.action)
+        assertEquals("package:" + RuntimeEnvironment.getApplication().packageName, opened.dataString)
+    }
+
+    @Test fun aBackupWithoutSmsAccessOpensThePermissions() {
+        val g = SpiedGraph(graph(withFolder))
+        g.backup.failed(BackupTarget.LOCAL_FILE, BackupError.SMS_ACCESS_OFF)
+        show { BackupScreen(g, {}) }
+        rule.onNodeWithText("SMS access is off").assertIsDisplayed()
+        rule.onNodeWithText("Set as default SMS app").assertDoesNotExist()
+        tap("Open settings")
+        assertPermissionsOpened()
+    }
+
+    @Test fun aRestoreWithoutSmsAccessReadsAgainAfterThePermissions() {
+        val g = SpiedGraph(graph()).also { it.backup.unreadable = BackupError.SMS_ACCESS_OFF }
+        val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
+        rule.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        show { CompositionLocalProvider(LocalLifecycleOwner provides owner) { RestoreBody("content://x", g.backup, rememberTimes(g.clock, null), g.clock.now(), true, {}) {} } }
+        rule.onNodeWithText("SMS access is off").assertIsDisplayed()
+        tapOnTop("Open settings")
+        assertPermissionsOpened()
+        g.backup.unreadable = null
+        rule.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.STARTED; owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        rule.waitForIdle()
+        rule.onNodeWithText("Pixel 9").assertIsDisplayed()
     }
 
     @Test fun driveBackupIsChosenAndDeletedAfterAQuestion() {
@@ -558,6 +625,80 @@ internal class BehaviourTest : Stage() {
         bin().assertDoesNotExist()
         rule.onNodeWithText("Pixel 9", substring = true).assertExists()
         assertEquals(1, picked.size)
+    }
+
+    @Test fun driveAsksForAPasswordBeforeTheAccount() {
+        val g = SpiedGraph(graph(used.copy(backup = used.backup.copy(toDrive = false, encrypt = false))))
+        show { BackupScreen(g, {}) }
+        tap("Google Drive")
+        rule.onNodeWithText("If you lose it and the recovery key, nobody can open them.", substring = true).assertIsDisplayed()
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("long enough")
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("long enough")
+        tapOnTop("Turn on")
+        rule.onNodeWithText("It is shown only once.", substring = true).assertIsDisplayed()
+        assertEquals(0, g.backup.signIns)
+        assertFalse(g.settings.settings.value.backup.toDrive)
+        tapOnTop("Copy")
+        tapOnTop("I saved it")
+        rule.onNodeWithText("Back up to Google Drive?").assertIsDisplayed()
+        tapOnTop("Choose account")
+        assertEquals(1, g.backup.signIns)
+        g.settings.settings.value.backup.let { assertTrue(it.toDrive && it.encrypt) }
+        rule.onNodeWithText("asha@example.com").assertExists()
+    }
+
+    @Test fun driveSwitchedOffKeepsTheAccountUntilTheUserSignsOut() {
+        val g = SpiedGraph(graph(used.copy(backup = used.backup.copy(toDrive = true, encrypt = true)))).also { it.backup.signedIn() }
+        show { BackupScreen(g, {}) }
+        tap("Google Drive")
+        assertFalse(g.settings.settings.value.backup.toDrive)
+        rule.onNodeWithText("asha@example.com").assertExists()
+        rule.onNodeWithText("Backups on Google Drive").assertExists()
+        // On again: the password and the account are there, so there is one question only.
+        tap("Google Drive")
+        tapOnTop("Turn on")
+        assertEquals(0, g.backup.signIns)
+        assertTrue(g.settings.settings.value.backup.toDrive)
+        tap("Sign out")
+        assertNull(g.backup.flow.value.driveAccount)
+        rule.onNodeWithText("Backups on Google Drive").assertDoesNotExist()
+    }
+
+    @Test fun aNewPhoneRestoresFromDriveWithoutTurningABackupOn() {
+        val g = SpiedGraph(graph(AppSettings(startDone = true))).also { it.backup.twoPhones(); it.backup.flow.update { old -> old.copy(driveAccount = null) }; it.backup.locked = "right" }
+        val before = g.settings.settings.value
+        show { BackupScreen(g, {}) }
+        tap("Restore a backup")
+        tapOnTop("Google Drive")
+        assertEquals(1, g.backup.signIns)
+        rule.onNodeWithText("Galaxy A54", substring = true).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Restore this backup?").assertIsDisplayed()
+        rule.onNode(hasSetTextAction()).assertIsDisplayed() // the password of the old phone
+        assertEquals(before, g.settings.settings.value)
+    }
+
+    @Test fun withoutAPasswordNothingGoesToDrive() {
+        val g = SpiedGraph(graph(used.copy(backup = used.backup.copy(toDrive = true, encrypt = true)))).also { it.backup.signedIn() }
+        show { BackupScreen(g, {}) }
+        tap("Backup password")
+        tapOnTop("Remove password")
+        rule.onNodeWithText("Backups to Google Drive will stop.", substring = true).assertIsDisplayed()
+        tapOnTop("Remove")
+        g.settings.settings.value.backup.let { assertFalse(it.toDrive || it.encrypt) }
+    }
+
+    @Test fun allBackupsOnDriveAreDeletedAfterAQuestion() {
+        val g = SpiedGraph(graph()).also { it.backup.twoPhones() }
+        show { DriveCopies(g.backup, rememberSafeWrites(rememberToastState()), rememberTimes(g.clock, null), g.clock.now(), {}, {}) }
+        tapOnTop("Delete all backups on Google Drive")
+        rule.onNodeWithText("Pixel 9, Galaxy A54").assertIsDisplayed()
+        tapOnTop("Cancel")
+        assertEquals(2, g.backup.copies?.size)
+        tapOnTop("Delete all backups on Google Drive")
+        tapOnTop("Delete")
+        assertEquals(0, g.backup.copies?.size)
+        rule.onNodeWithText("Delete all backups on Google Drive").assertDoesNotExist()
     }
 
     @Test fun driveListOpensFromTheBackupPage() {
@@ -779,7 +920,7 @@ internal class BehaviourTest : Stage() {
         assertTrue(g.settings.settings.value.bin.on)
         tapOnTop("Turn off")
         assertFalse(g.settings.settings.value.bin.on)
-        rule.onNodeWithText("Deleted messages are gone at once. Starred messages are never deleted.").assertExists()
+        rule.onNodeWithText("Deleted messages are gone for good. Starred messages are never deleted.").assertExists()
         tap("Recycle bin")
         assertTrue(g.settings.settings.value.bin.on)
     }
@@ -875,12 +1016,54 @@ internal class BehaviourTest : Stage() {
         show { jobs = rememberBackupJobs(g, rememberPageState(g)) }
         rule.runOnUiThread { jobs!!.restore(withSettings = false); jobs.cancel(); jobs.restore() }
         rule.waitForIdle()
-        assertEquals(listOf(false, false), g.backup.withSettings)
+        // Null = the choice that the engine keeps.
+        assertEquals(listOf(false, null), g.backup.withSettings)
+    }
+
+    /** The page as Android makes it again, for example after another text size or when the app was closed behind the phone's page for files. */
+    private fun again(g: SpiedGraph, files: ActivityResultRegistryOwner) = StateRestorationTester(rule).also {
+        it.setContent {
+            AppTheme(Look.STILL.spec) { CompositionLocalProvider(LocalOwnerCheck provides SaidYes(), LocalActivityResultRegistryOwner provides files) { BackupScreen(g, {}) } }
+        }
+        rule.waitForIdle()
+    }
+
+    @Test fun theQuestionOfARestoreComesBackWithItsAnswer() {
+        val g = SpiedGraph(graph())
+        val page = again(g, Files())
+        tap("Restore a backup")
+        tapOnTop("File on this phone")
+        rule.onNodeWithText("Also restore my look and settings").performClick()
+        page.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        rule.onNodeWithText("The restore stopped").assertDoesNotExist()
+        rule.onNodeWithText("Restore this backup?").assertIsDisplayed()
+        tapOnTop("Restore")
+        assertEquals(listOf<Boolean?>(false), g.backup.withSettings)
+        g.backup.restored(ImportResult(321, 4, 0))
+        rule.waitForIdle()
+        tapOnTop("Back up every day")
+        // It was answered, so it does not come back.
+        page.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        rule.onNodeWithText("Restore this backup?").assertDoesNotExist()
+        assertEquals(1, g.backup.started)
+    }
+
+    @Test fun whatWaitedForAFolderComesAlsoAfterThePageWasMadeAgain() {
+        val g = SpiedGraph(graph()).also { it.backup.flow.value = BackupState() }
+        val folder = Files(later = true)
+        val page = again(g, folder)
+        rule.onNodeWithText("Weekly").performClick()
+        page.emulateSavedInstanceStateRestore()
+        rule.runOnUiThread { folder.answer() }
+        rule.waitForIdle()
+        assertEquals("content://files.example/1" to BackupSchedule.WEEKLY, g.settings.settings.value.backup.run { localFolder to schedule })
     }
 
     // The result of a job stays until the user has seen it
 
-    private val notDefault = "Only the default SMS app can restore messages"
+    private val notDefault = "Not your default SMS app"
     private var here by mutableStateOf(true)
     private fun leave() { rule.runOnUiThread { here = false }; rule.waitForIdle() }
     private fun comeBack() { rule.runOnUiThread { here = true }; rule.waitForIdle() }
@@ -930,6 +1113,93 @@ internal class BehaviourTest : Stage() {
         tap("Stop here")
         assertEquals(1, g.backup.dropped)
         rule.onNodeWithText(notDefault).assertDoesNotExist()
+    }
+
+    @Test fun aRestoreSheetThatReadNothingKeepsAnOlderRestore() {
+        val base = graph()
+        base.system.current.value = base.system.state.value.copy(isDefaultSmsApp = false)
+        val g = SpiedGraph(base)
+        askToRestore(g)
+        rule.onNodeWithText("Set as default SMS app").assertIsDisplayed()
+        g.backup.open.value = ImportResult(5, 1, 0)
+        closeSheet()
+        rule.onNodeWithText("Restore this backup?").assertDoesNotExist()
+        assertEquals(listOf(0, 0, 0), listOf(g.backup.prepared, g.backup.cancels, g.backup.dropped))
+        rule.onNodeWithText("The restore stopped").assertExists()
+    }
+
+    @Test fun anotherBackupWaitsUntilTheStoppedRestoreIsGivenUp() {
+        val g = SpiedGraph(graph()).also { it.backup.twoPhones(); it.backup.open.value = ImportResult(5, 1, 0) }
+        show(Look.LIGHT) { BackupScreen(g, {}) }
+        tap("Restore a backup")
+        rule.onNodeWithText("File on this phone").assertDoesNotExist()
+        tap("Stop here")
+        assertEquals(1, g.backup.dropped)
+        chooseCopy()
+    }
+
+    /** The phone's page for files. It gives one at once, after [before]. */
+    private class Files(val later: Boolean = false, val before: () -> Unit = {}) : ActivityResultRegistryOwner {
+        /** With [later]: the user chooses the file now. */
+        var answer: () -> Unit = {}
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                before()
+                @Suppress("UNCHECKED_CAST")
+                answer = { dispatchResult(requestCode, Uri.parse("content://files.example/1") as O) }
+                if (!later) answer()
+            }
+        }
+    }
+
+    @Test fun anErrorOfAnImportOpensImportAgainAndKeepsTheStoppedRestore() {
+        val g = SpiedGraph(graph()).also { it.backup.badImport = BackupError.BAD_FILE; it.backup.open.value = ImportResult(5, 1, 0) }
+        show(Look.LIGHT) { CompositionLocalProvider(LocalActivityResultRegistryOwner provides Files()) { BackupScreen(g, {}) } }
+        for (stopped in listOf(true, false)) {
+            if (!stopped) tap("Stop here")
+            rule.onNode(hasText("Import") or hasText("Import messages")).performScrollTo().performClick()
+            rule.waitForIdle()
+            tapOnTop("SMS Backup & Restore or CSV file")
+            tap("Choose a file")
+            rule.onNodeWithText("File on this phone").assertDoesNotExist()
+            rule.onNodeWithText("SMS Backup & Restore or CSV file").assertIsDisplayed()
+            closeSheet()
+            assertEquals(if (stopped) 0 else 1, g.backup.dropped)
+        }
+        // The error of a backup opens the backups.
+        g.backup.unreadable = BackupError.BAD_FILE
+        tap("Restore a backup")
+        tapOnTop("File on this phone")
+        rule.onNodeWithText("Restore this backup?").assertIsDisplayed()
+        assertEquals(1, g.backup.prepared)
+    }
+
+    @Test fun noWayToAnotherBackupReplacesTheStoppedRestore() {
+        val g = SpiedGraph(graph(used)).also { it.backup.twoPhones(); it.backup.open.value = ImportResult(5, 1, 0); it.backup.failed(BackupTarget.GOOGLE_DRIVE, BackupError.NO_SPACE) }
+        show(Look.LIGHT) { CompositionLocalProvider(LocalActivityResultRegistryOwner provides Files { g.backup.open.value = ImportResult(5, 1, 0) }) { BackupScreen(g, {}) } }
+        fun kept() {
+            rule.waitForIdle()
+            rule.onNodeWithText("Restore this backup?").assertDoesNotExist()
+            rule.onNodeWithText("The restore stopped").assertExists()
+            assertEquals(0, g.backup.prepared)
+        }
+        // From the list where old backups are deleted.
+        tap("Delete old backups")
+        rule.onNodeWithText("Galaxy A54", substring = true).performClick()
+        kept()
+        // The restore stopped while the phone's page for files was open.
+        rule.runOnUiThread { g.backup.open.value = null }
+        rule.waitForIdle()
+        tap("Restore a backup")
+        tapOnTop("File on this phone")
+        kept()
+        // What is wrong with an earlier backup is no way around it either.
+        for (error in listOf(BackupError.WRONG_PASSWORD, BackupError.BAD_FILE, BackupError.NEWER_FILE)) {
+            g.backup.restoreFails(error)
+            rule.waitForIdle()
+            for (button in listOf("Choose a file", "Try again")) rule.onNodeWithText(button).assertDoesNotExist()
+        }
+        assertEquals(0, g.backup.dropped)
     }
 
     @Test fun aRestoreThatEndsBeforeItsSheetHasClosedShowsItsNumbers() {
@@ -1119,6 +1389,26 @@ internal class BehaviourTest : Stage() {
         rule.onNodeWithText("Codes, personal messages and scam warnings still ring.").assertExists()
     }
 
+    /** The words beside the mark are true for each result; only a restriction that Android reports is called one. */
+    @Test fun theBatteryLineSaysWhatWasFound() {
+        val g = graph()
+        var found = HealthResult.OK
+        val checked = object : AppGraph by g {
+            override val system = object : SystemRepository by g.system {
+                override suspend fun healthCheck() = listOf(HealthItem(HealthCheck.BATTERY, found, HealthFix.BATTERY_SETTINGS.takeIf { found != HealthResult.OK }))
+            }
+        }
+        var page by mutableIntStateOf(0)
+        show { key(page) { HealthScreen(checked, {}) } }
+        mapOf(HealthResult.OK to "Battery not restricted", HealthResult.WARNING to "Check battery settings", HealthResult.PROBLEM to "Battery restricted").forEach { (result, words) ->
+            found = result
+            page++
+            rule.waitForIdle()
+            rule.mainClock.advanceTimeBy(2_000)
+            rule.onNodeWithText(words).assertExists()
+        }
+    }
+
     @Test fun fixAllGoesThroughEveryOpenCheck() {
         val g = graph()
         g.system.current.value = g.system.state.value.copy(batteryUnrestricted = false)
@@ -1174,6 +1464,18 @@ internal class BehaviourTest : Stage() {
         val g = graph()
         show { AboutPage(g, {}, {}, Modifier) { null } }
         rule.onNodeWithText("Sent since the phone was switched on").assertDoesNotExist()
+    }
+
+    @Test fun aBuildWithoutGooglesLibrariesDoesNotListThem() {
+        val g = graph()
+        var google by mutableStateOf(true)
+        show { AboutPage(g, {}, {}, Modifier, withGoogle = google) { null } }
+        tap("Fonts and licences")
+        val names = listOf("Google Play services", "Google Play In-App Updates")
+        names.forEach { rule.onNodeWithText(it).assertExists() }
+        google = false
+        names.forEach { rule.onNodeWithText(it).assertDoesNotExist() }
+        rule.onNodeWithText("AndroidX, Jetpack Compose").assertExists()
     }
 
     private fun hasClick() = SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)

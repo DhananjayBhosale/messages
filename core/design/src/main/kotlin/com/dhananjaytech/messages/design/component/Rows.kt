@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.stringResource
@@ -50,7 +51,6 @@ import com.dhananjaytech.messages.design.motion.Curves
 import com.dhananjaytech.messages.design.motion.DropMark
 import com.dhananjaytech.messages.design.text.oneLine
 import com.dhananjaytech.messages.design.theme.AppTheme
-import com.dhananjaytech.messages.design.theme.InterFamily
 import com.dhananjaytech.messages.design.theme.RowStyle
 import kotlinx.coroutines.delay
 
@@ -172,25 +172,43 @@ fun MessageRow(
                         if (sim != null) SimTag(sim, short = !simName || AppTheme.bigText)
                         AppText(time, soft, style = type.small, maxLines = 1)
                     }
-                    Row(
-                        Modifier.padding(top = sizes.lineGap).heightIn(min = 19.dp),
-                        Arrangement.spacedBy(8.dp),
-                        if (sizes.snippetLines > 1) Alignment.Top else Alignment.CenterVertically,
-                    ) {
-                        AppText(
-                            snippet, soft, Modifier.weight(1f), type.snippet, maxLines = sizes.snippetLines,
-                        )
+                    val words = @Composable { place: Modifier -> AppText(snippet, soft, place, type.snippet, maxLines = sizes.snippetLines) }
+                    val end = @Composable { row: RowScope ->
                         // With two lines the row's parts stand at the top, in the middle of the first one.
                         if (trailing != null && sizes.snippetLines > 1) Row(Modifier.heightIn(min = type.snippet.oneLine()), verticalAlignment = Alignment.CenterVertically) { trailing() }
-                        else trailing?.invoke(this)
+                        else trailing?.invoke(row)
                         if (sizes.snippetLines == 1) UnreadBadge(unread, badgeModifier)
                         else if (unread > 0) Box(Modifier.heightIn(min = type.snippet.oneLine()), Alignment.Center) { UnreadBadge(unread, badgeModifier) }
+                    }
+                    val across = if (sizes.snippetLines > 1) Alignment.Top else Alignment.CenterVertically
+                    val line = Modifier.padding(top = sizes.lineGap).heightIn(min = 19.dp)
+                    if (AppTheme.bigText && trailing != null) WordsAndEnd({ words(Modifier) }, { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = across) { end(this) } }, across, line)
+                    else Row(line, Arrangement.spacedBy(8.dp), across) {
+                        words(Modifier.weight(1f))
+                        end(this)
                     }
                 }
             }
         }
     }
 }
+
+/** Large text: the amount or code stands beside the words when these stay whole, or when it is small. Else it goes under them, at the same edge. */
+@Composable
+private fun WordsAndEnd(words: @Composable () -> Unit, end: @Composable () -> Unit, across: Alignment.Vertical, modifier: Modifier) =
+    Layout(listOf(words, end), modifier.fillMaxWidth()) { (texts, ends), room ->
+        val gap = 8.dp.roundToPx()
+        val loose = room.copy(minWidth = 0, minHeight = 0)
+        val right = ends.first().measure(loose)
+        val left = room.maxWidth - right.width - gap
+        val beside = left >= room.maxWidth * 3 / 5 || texts.first().maxIntrinsicWidth(room.maxHeight) <= left
+        val text = texts.first().measure(if (beside) loose.copy(maxWidth = left) else loose)
+        val height = maxOf(room.minHeight, if (beside) maxOf(text.height, right.height) else text.height + right.height)
+        layout(room.maxWidth, height) {
+            text.placeRelative(0, if (beside) across.align(text.height, height) else 0)
+            right.placeRelative(room.maxWidth - right.width, if (beside) across.align(right.height, height) else height - right.height)
+        }
+    }
 
 /** When picking starts the picture turns over and is the circle; when it ends it turns back. The row that was held goes first, then the others from the top. */
 @Composable

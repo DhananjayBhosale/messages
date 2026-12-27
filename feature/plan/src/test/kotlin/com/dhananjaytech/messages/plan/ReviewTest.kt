@@ -133,8 +133,8 @@ class ReviewTest : Stage() {
         await("Snoozed until tomorrow, 9:00 AM")
         assertEquals(dec(26, 9), graph.get("r6")!!.snoozedUntil)
         hold("Desk lamp")
-        await("Delete")
-        rule.onNodeWithText("Delete").performClick()
+        await("Ignore")
+        rule.onNodeWithText("Ignore").performClick()
         awaitGone("Desk lamp")
         assertNull(graph.get("r6"))
     }
@@ -194,6 +194,12 @@ class ReviewTest : Stage() {
         rule.onNodeWithText("To pay").performClick()
         assertEquals(listOf<Any>("reminders"), opened)
         assertTrue("₹18,044" in spoken())
+    }
+
+    @Test fun billsInOtherMoneyAreShownToo() {
+        openMoney(graph().with(open = listOf(fake("r1").copy(amount = Money(50_000)), fake("r1").copy(id = ReminderId("us"), amount = Money(1_000, "USD")))))
+        rule.onNodeWithText("To pay").assertIsDisplayed()
+        assertTrue(spoken().let { "₹500" in it && "$10" in it })
     }
 
     @Test fun nothingToPayNeedsNoRow() {

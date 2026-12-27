@@ -147,18 +147,16 @@ class SendTest {
 
     // ---- Failures and retry
 
-    @Test fun `no network - two quick tries, then the user decides`() {
+    @Test fun `no network - told at once, and nothing goes out again without a tap`() {
         val item = send()
         answer(radio.sent[0], SmsManager.RESULT_ERROR_NO_SERVICE)
-        assertEquals(DeliveryState.SENDING, item(item).state)
-        phone.time += 16_000; runBlocking { outbox.tick() }
-        answer(radio.sent[1], SmsManager.RESULT_ERROR_NO_SERVICE)
-        phone.time += 46_000; runBlocking { outbox.tick() }
-        answer(radio.sent[2], SmsManager.RESULT_ERROR_NO_SERVICE)
-        assertEquals(SendError.NO_SERVICE, item(item).error)
-        phone.time += 60 * minute; runBlocking { outbox.tick() }
-        assertEquals(3, radio.sent.size)
-        assertEquals(listOf(1, 2, 3), radio.sent.map { it.attempt })
+        assertEquals(DeliveryState.FAILED to SendError.NO_SERVICE, item(item).state to item(item).error)
+        assertEquals("Not sent to $ASHA", phone.shown.single().notification.title())
+        assertNull(phone.alarm(SystemAlarms.OUTBOX), "nothing is planned")
+        repeat(5) { phone.time += 30 * minute; phone.start(); runBlocking { outbox.tick() } }
+        assertEquals(1, radio.sent.size)
+        runBlocking { composer.retry(phone.ports.messageId(item(item).ref)) }
+        assertEquals(listOf(1, 2), radio.sent.map { it.attempt })
     }
 
     @Test fun `airplane mode - told at once, sent after the retry`() {
@@ -196,7 +194,7 @@ class SendTest {
     @Test fun `a late answer of the first try does not touch the second`() {
         val item = send()
         answer(radio.sent[0], SmsManager.RESULT_ERROR_NO_SERVICE)
-        phone.time += 16_000; runBlocking { outbox.tick() }
+        runBlocking { outbox.retry(item(item).ref) }
         answer(radio.sent[0], SmsManager.RESULT_ERROR_GENERIC_FAILURE)
         assertEquals(DeliveryState.SENDING, item(item).state)
     }
@@ -236,7 +234,7 @@ class SendTest {
         val item = send()
         answer(radio.sent[0], SmsManager.RESULT_ERROR_NO_SERVICE)
         phone.sims(2 to "Jio")
-        phone.time += 16_000; runBlocking { outbox.tick() }
+        runBlocking { outbox.retry(item(item).ref) }
         assertEquals(1, radio.sent.size)
         assertEquals(SendError.NO_SIM, item(item).error)
     }
@@ -398,18 +396,16 @@ class SendTest {
         assertEquals(1, phone.shown.size)
     }
 
-    @Test fun `scheduled without network - it waits for the network for hours`() {
+    @Test fun `scheduled without network - not sent, the user is told and decides`() {
         val item = schedule(phone.time + minute)
         phone.time += minute + 1
         runBlocking { outbox.tick() }
-        repeat(5) { round ->
-            answer(radio.sent[round], SmsManager.RESULT_ERROR_NO_SERVICE)
-            assertEquals(DeliveryState.SENDING, item(item).state)
-            phone.time += 61 * minute
-            runBlocking { outbox.tick() }
-        }
-        answer(radio.sent.last())
-        assertEquals(DeliveryState.SENT, item(item).state)
+        answer(radio.sent[0], SmsManager.RESULT_ERROR_NO_SERVICE)
+        assertEquals(SendError.NO_SERVICE, item(item).error)
+        assertEquals(1, phone.shown.size)
+        phone.time += 61 * minute
+        runBlocking { outbox.tick() }
+        assertEquals(1, radio.sent.size)
     }
 
     @Test fun `change the time, send now, delete`() = runBlocking {

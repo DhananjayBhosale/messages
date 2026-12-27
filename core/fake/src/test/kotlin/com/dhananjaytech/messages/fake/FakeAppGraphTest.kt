@@ -53,7 +53,7 @@ class FakeAppGraphTest {
     fun inboxHasThePrototypeRowsAndOneSenderInTwoCategories() = runTest {
         val g = graph()
         val all = g.conversations.top(inbox, 100).first()
-        assertEquals(16, all.size) // 18 rows, 2 of them in Spam
+        assertEquals(18, all.size) // 20 rows, 2 of them in Spam
         assertEquals("t1", all.first().id.value)
         assertEquals(listOf(CategoryId.OTP, CategoryId.MONEY), all.filter { it.groupKey == "HDFCBK" }.map { it.category })
         assertEquals(listOf("t3"), g.conversations.siblings(ConversationId("t1")).first().map { it.id.value })
@@ -177,7 +177,7 @@ class FakeAppGraphTest {
         g.categories.saveRule(rule)
         assertEquals(FakeData.SCHOOL, g.chat(ConversationId("t17")).category)
         g.conversations.move(setOf(ConversationId("t17")), CategoryId.PERSONAL, always = true)
-        assertTrue(g.categories.rules.first().any { it.conditions == listOf(RuleCondition.SenderIs("APOLLO")) })
+        assertTrue(g.categories.rules.first().any { it.conditions == listOf(RuleCondition.SenderIs("APOLLO"), RuleCondition.InTab(CategoryId.HEALTH)) })
     }
 
     @Test

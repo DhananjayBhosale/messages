@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -176,7 +177,8 @@ class RemindersModel(private val graph: AppGraph) : ViewModel() {
     /** A bill whose day passed without a payment: now it is paid. */
     fun settle(id: ReminderId) = act { graph.reminders.setDone(id, true) }
     fun reopen(id: ReminderId) = act { graph.reminders.setDone(id, false) }
-    fun delete(id: ReminderId) = act { graph.reminders.delete(id) }
+    fun remove(it: Reminder) = act { if (it.byApp) graph.ignored.ignore(it.id) else graph.reminders.delete(it.id) }
+    val ignores = graph.ignored.ignored.map { it.isNotEmpty() }.catch { emit(false) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     /** The time now. [RemindersUi.now] can be hours old, because the page wakes only when it has something new to say. */
     fun now(): Long = graph.clock.now()
     fun snooze(id: ReminderId, until: Long) = act { graph.reminders.snooze(id, until) }

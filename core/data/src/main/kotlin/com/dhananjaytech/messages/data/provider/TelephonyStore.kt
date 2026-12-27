@@ -16,7 +16,7 @@ import java.nio.charset.Charset
 import java.security.MessageDigest
 
 /** The facts that show whether our copy of a message is still right. */
-class Head(val id: Long, val at: Long, val sentAt: Long, val threadId: Long, val read: Boolean, val outgoing: Boolean, val state: DeliveryState, val waiting: String? = null)
+class Head(val id: Long, val at: Long, val sentAt: Long, val threadId: Long, val read: Boolean, val outgoing: Boolean, val state: DeliveryState, val waiting: String? = null, val sim: Int = SimKey.UNKNOWN)
 
 /** One message as Android stores it. */
 class RawMessage(
@@ -25,6 +25,8 @@ class RawMessage(
     val parts: List<MessagePart>,
     /** Not null = only the announcement of a picture message is here. */
     val waiting: String? = null,
+    /** To and Cc can include the phone itself. */
+    val recipients: List<String> = emptyList(),
 )
 
 /** Names one stored message. The time is part of it: Android gives the id of a deleted message to a new one. */
@@ -42,12 +44,12 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         val out = ArrayList<Head>()
         val groups = (ids ?: threads)?.chunked(CHUNK)?.map { "${if (ids != null) "_id" else "thread_id"} IN (${it.joinToString(",")})" } ?: listOf(null)
         for (group in groups) {
-            out += if (source == Source.SMS) query(SMS, SMS_HEAD, and("type != 3", group)).all { c ->
+            out += if (source == Source.SMS) query(SMS, SMS_HEAD + "sub_id", and("type != 3", group)).all { c ->
                 val type = c.getInt(5)
-                Head(c.getLong(0), c.getLong(1), c.getLong(2), c.getLong(3), c.getInt(4) != 0, type != 1, smsState(type, c.getIntOr(6, -1)))
-            } else query(MMS, MMS_HEAD, and(MMS_SHOWN, group)).all { c ->
+                Head(c.getLong(0), c.getLong(1), c.getLong(2), c.getLong(3), c.getInt(4) != 0, type != 1, smsState(type, c.getIntOr(6, -1)), sim = sim(c, 7))
+            } else query(MMS, MMS_HEAD + "sub_id", and(MMS_SHOWN, group)).all { c ->
                 val box = c.getInt(5)
-                Head(c.getLong(0), c.getLong(1) * 1000, c.getLong(2) * 1000, c.getLong(3), c.getInt(4) != 0, box != 1, mmsState(box), waiting(c))
+                Head(c.getLong(0), c.getLong(1) * 1000, c.getLong(2) * 1000, c.getLong(3), c.getInt(4) != 0, box != 1, mmsState(box, c.getInt(9)), waiting(c), sim(c, 10))
             }
         }
         return out
@@ -76,7 +78,7 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
 
     /** The other side of a message that cannot be read, where Android still tells it. */
     fun senderOf(source: Int, id: Long): String? = try {
-        (if (source == Source.SMS) query(SMS, arrayOf("address"), "_id = $id").all { it.getString(0) }.firstOrNull() else mmsAddress(id, outgoing = false))?.takeIf { it.isNotBlank() }
+        (if (source == Source.SMS) query(SMS, arrayOf("address"), "_id = $id").all { it.getString(0) }.firstOrNull() else addresses(id)[ADDR_FROM]?.firstOrNull())?.takeIf { it.isNotBlank() }
     } catch (_: StoreUnavailable) { null }
 
     private fun readSms(ids: List<Long>): List<RawMessage> = query(SMS, SMS_ALL, "type != 3 AND _id IN (${ids.joinToString(",")})").all { c ->
@@ -87,18 +89,31 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         )
     }
 
-    private fun readMms(ids: List<Long>): List<RawMessage> {
+    private fun readMms(ids: List<Long>, retry: Boolean = true): List<RawMessage> {
         val list = ids.joinToString(",")
+        // Completion publishes the new envelope last. Never pair it with parts read before that change.
+        val before = heads(Source.MMS, ids).associateBy { it.id }
         val parts = query(MMS_PART, PART, "mid IN ($list)").all { c -> c.getLong(1) to part(c) }.groupBy({ it.first }, { it.second })
-        return query(MMS, MMS_ALL, "$MMS_SHOWN AND _id IN ($list)").all { c ->
+        val changed = ArrayList<Long>()
+        val rows = query(MMS, MMS_ALL, "$MMS_SHOWN AND _id IN ($list)").all { c ->
             val id = c.getLong(0)
             val box = c.getInt(5)
-            val own = parts[id].orEmpty()
+            val earlier = before[id]
+            val waiting = waiting(c)
+            if (earlier == null || earlier.at != c.getLong(1) * 1000 || earlier.threadId != c.getLong(3) || earlier.waiting != waiting) {
+                changed += id
+                return@all null
+            }
+            val addresses = addresses(id)
+            val own = if (waiting == null || c.getInt(9) == DEFERRED) parts[id].orEmpty() else emptyList()
             RawMessage(
-                Source.MMS, id, c.getLong(3), mmsAddress(id, outgoing = box != 1), own.mapNotNull { it.text }.joinToString("\n"), subject(c.getString(9), c.getIntOr(10, 0)),
-                c.getLong(1) * 1000, c.getLong(2) * 1000, box != 1, mmsState(box), sim(c, 11), c.getInt(4) != 0 || box != 1, own.mapNotNull { it.file }, waiting(c),
+                Source.MMS, id, c.getLong(3), addresses[if (box == 1) ADDR_FROM else ADDR_TO]?.firstOrNull().orEmpty(),
+                own.mapNotNull { it.text }.joinToString("\n"), if (waiting == null) subject(c.getString(10), c.getIntOr(11, 0)) else null,
+                c.getLong(1) * 1000, c.getLong(2) * 1000, box != 1, mmsState(box, c.getInt(9)), sim(c, 12), c.getInt(4) != 0 || box != 1, own.mapNotNull { it.file }, waiting,
+                addresses[ADDR_TO].orEmpty() + addresses[ADDR_CC].orEmpty(),
             )
-        }
+        }.filterNotNull()
+        return if (retry && changed.isNotEmpty()) rows + readMms(changed, retry = false) else rows
     }
 
     private fun waiting(c: Rows): String? {
@@ -114,23 +129,28 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         val uri = Uri.withAppendedPath(MMS_PART, id.toString())
         return when {
             mime == "application/smil" -> Part(null, null)
-            mime == "text/plain" -> Part(c.getString(3) ?: runCatching { resolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull(), null)
+            mime == "text/plain" -> Part(c.getString(3) ?: textFile(uri), null)
             else -> Part(null, MessagePart(id.toString(), mime, uri.toString(), c.getString(4) ?: c.getString(5)))
         }
     }
 
-    /** The other side: who wrote an incoming MMS, or the first person an outgoing one went to. */
-    private fun mmsAddress(id: Long, outgoing: Boolean): String {
-        val wanted = if (outgoing) ADDR_TO else ADDR_FROM
-        return query(Uri.parse("content://mms/$id/addr"), arrayOf("address", "type"), null).all { c -> c.getString(0).takeIf { c.getInt(1) == wanted } }
-            .firstOrNull { !it.isNullOrBlank() && it != OWN_NUMBER }.orEmpty()
+    private fun textFile(uri: Uri): String? {
+        if (!access.canRead()) throw StoreUnavailable()
+        return runCatching { resolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull()
     }
+
+    private fun addresses(id: Long) = query(Uri.parse("content://mms/$id/addr"), arrayOf("address", "type"), null)
+        .all { c -> c.getInt(1) to c.getString(0).orEmpty() }.filter { it.second.isNotBlank() && it.second != OWN_NUMBER }
+        .groupBy({ it.first }, { it.second })
 
     /** Recipients of every thread, by thread id. */
     fun threads(): Map<Long, List<String>> {
         val addresses = query(Uri.parse("content://mms-sms/canonical-addresses"), arrayOf("_id", "address"), null).all { c -> c.getString(0) to c.getString(1).orEmpty() }.toMap()
         return query(Uri.parse("content://mms-sms/conversations?simple=true"), arrayOf("_id", "recipient_ids"), null)
-            .all { c -> c.getLong(0) to c.getString(1).orEmpty().split(' ').mapNotNull(addresses::get).filter { it.isNotBlank() } }.toMap()
+            .all { c ->
+                val people = c.getString(1).orEmpty().split(' ').filter { it.isNotBlank() }.map { addresses[it].orEmpty() }
+                c.getLong(0) to people.takeIf { it.none(String::isBlank) }.orEmpty()
+            }.toMap()
     }
 
     /**
@@ -139,6 +159,7 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
      */
     fun seal(files: List<MessagePart>): String = files.map { file ->
         val bytes = runCatching {
+            check(access.canRead())
             resolver.openInputStream(Uri.parse(file.uri))!!.use { input ->
                 val hash = MessageDigest.getInstance("SHA-256")
                 val buffer = ByteArray(64 * 1024)
@@ -156,6 +177,7 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         val values = ContentValues().apply { put("read", if (read) 1 else 0); if (read) put("seen", 1) }
         val done = refs.filterTo(ArrayList()) { !isStored(it) }
         each(refs) { uri, where, group ->
+            if (!access.isDefaultApp()) return done
             if (runCatching { resolver.update(uri, values, where, null) }.getOrNull() == group.size) { done += group; return@each }
             // Not all of them, or no answer: only what is there now counts.
             val now = try { heads(group.first().source, group.map { it.id }) } catch (_: StoreUnavailable) { emptyList() }.associateBy { it.id }
@@ -169,12 +191,17 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         if (refs.isEmpty()) return 0
         if (!access.isDefaultApp()) return null
         var deleted = 0
-        return runCatching { each(refs) { uri, where, _ -> deleted += resolver.delete(uri, where, null) } }.fold({ deleted }, { null })
+        return runCatching {
+            each(refs) { uri, where, _ ->
+                if (!access.isDefaultApp()) return null
+                deleted += resolver.delete(uri, where, null)
+            }
+        }.fold({ deleted }, { null })
     }
 
     private fun isStored(ref: StoreRef) = ref.source != Source.OUTBOX && ref.id > 0
 
-    private fun each(refs: List<StoreRef>, change: (Uri, String, List<StoreRef>) -> Unit) {
+    private inline fun each(refs: List<StoreRef>, change: (Uri, String, List<StoreRef>) -> Unit) {
         for ((source, own) in refs.filter(::isStored).groupBy { it.source }) {
             for (group in own.chunked(WRITE_CHUNK)) {
                 change(if (source == Source.SMS) SMS else MMS, group.joinToString(" OR ") { "(_id = ${it.id} AND date = ${if (source == Source.SMS) it.at else it.at / 1000})" }, group)
@@ -198,17 +225,19 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         return try {
             Rows(resolver.query(uri, columns, where, null, null) ?: throw StoreUnavailable(), null)
         } catch (e: RuntimeException) {
-            (if (counts) null else fewer(uri, columns, where)) ?: throw StoreUnavailable(e)
+            (if (counts) null else fewer(uri, columns, where, e.message?.contains("sub_id") == true)) ?: throw StoreUnavailable(e)
         }
     }
 
     /** Some phone makers leave columns out. Null when that was not the reason. */
-    private fun fewer(uri: Uri, columns: Array<String>, where: String?): Rows? {
-        if (uri != SMS && uri != MMS) return null
+    private fun fewer(uri: Uri, columns: Array<String>, where: String?, rejectedSim: Boolean): Rows? {
+        if (uri != SMS && uri != MMS || !access.canRead()) return null
         return try {
             val there = resolver.query(uri, null, "_id = -1", null, null)?.use { it.columnNames.toSet() } ?: return null
-            val asked = columns.filter { it in there }
+            // A provider may list sub_id in SELECT * but reject it in an explicit projection.
+            val asked = columns.filter { it in there && !(it == "sub_id" && rejectedSim) }
             if (asked.size == columns.size || NEEDED.any { it in columns && it !in there }) return null
+            if (!access.canRead()) return null
             val cursor = resolver.query(uri, asked.toTypedArray(), where, null, null) ?: return null
             Rows(cursor, IntArray(columns.size) { asked.indexOf(columns[it]) })
         } catch (_: RuntimeException) { null }
@@ -236,9 +265,9 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         else -> DeliveryState.SENDING
     }
 
-    private fun mmsState(box: Int) = when (box) {
+    private fun mmsState(box: Int, status: Int) = when (box) {
         1 -> DeliveryState.NONE
-        2 -> DeliveryState.SENT
+        2 -> if (status == RETRIEVED) DeliveryState.DELIVERED else DeliveryState.SENT
         5 -> DeliveryState.FAILED
         else -> DeliveryState.SENDING
     }
@@ -258,7 +287,7 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         val MMS_PART: Uri = Uri.parse("content://mms/part")
         private val SMS_HEAD = arrayOf("_id", "date", "date_sent", "thread_id", "read", "type", "status")
         private val SMS_ALL = SMS_HEAD + arrayOf("address", "body", "subject", "sub_id")
-        private val MMS_HEAD = arrayOf("_id", "date", "date_sent", "thread_id", "read", "msg_box", "m_type", "m_size", "exp")
+        private val MMS_HEAD = arrayOf("_id", "date", "date_sent", "thread_id", "read", "msg_box", "m_type", "m_size", "exp", "st")
         private val MMS_ALL = MMS_HEAD + arrayOf("sub", "sub_cs", "sub_id")
         private val PART = arrayOf("_id", "mid", "ct", "text", "name", "cl")
         /** `:core:backup` writes this into a message until its text and pictures are stored too. */
@@ -266,8 +295,12 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         /** Sent, received, and "waiting on the network": a message that is not downloaded yet must be visible too. */
         private const val MMS_SHOWN = "m_type IN (128, 130, 132) AND msg_box != 3 AND (tr_id IS NULL OR tr_id != '$RESTORING')"
         private const val ANNOUNCED = 130
+        /** `:core:telephony` writes it into a sent message when its delivery report has come. */
+        private const val RETRIEVED = 129
         private const val ADDR_FROM = 137
         private const val ADDR_TO = 151
+        private const val ADDR_CC = 130
+        private const val DEFERRED = 131
         private const val OWN_NUMBER = "insert-address-token"
         private val CHARSETS = mapOf(3 to "US-ASCII", 4 to "ISO-8859-1", 1000 to "UTF-16", 1013 to "UTF-16BE", 1014 to "UTF-16LE")
         /** In a [seal]: this file could not be read. */

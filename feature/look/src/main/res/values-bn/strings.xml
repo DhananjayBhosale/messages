@@ -145,6 +145,7 @@
     <string name="look_rule_words">শব্দ</string>
     <string name="look_rule_sender_hint">নাম বা প্রেরকের ID</string>
     <string name="look_rule_words_hint">মেসেজে থাকা শব্দ</string>
+    <string name="look_whole_words">শুধু পুরো শব্দ</string>
     <string name="look_add_rule">নিয়ম যোগ করুন</string>
     <string name="look_rule_on">এই নিয়মটি ব্যবহার করুন</string>
     <string name="look_remove_rule">নিয়ম বাদ দিন</string>

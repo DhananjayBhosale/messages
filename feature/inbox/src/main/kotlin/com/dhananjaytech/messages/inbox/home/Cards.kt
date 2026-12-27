@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -34,6 +33,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +44,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.design.R as DesignR
@@ -100,12 +101,13 @@ internal fun CardStrip(sections: List<CardsUi>, actions: CardActions, edge: Dp, 
     val motion = AppTheme.motion
     val glide = if (motion.full) motion.spring<androidx.compose.ui.unit.IntOffset>(Springs.Settle) else null
     val sorted = if (byTime && sections.none { it.title != null }) remember(sections) { sections.byTime() } else null
+    val strip = rememberStart((sorted?.firstOrNull()?.second ?: sections.firstOrNull()?.cards?.firstOrNull())?.key)
     @Composable
-    fun LazyItemScope.One(section: CardsUi, card: CardUi) = Leave(card, sideways = true, actions, Modifier.animateItem(null, glide, null)) { struck ->
+    fun LazyItemScope.One(section: CardsUi, card: CardUi) = Leave(card, sideways = true, actions, Modifier.animateItem(null, glide, null), hurry = { strip.isScrollInProgress }) { struck ->
         StripCard(card, section, struck, actions, Modifier.padding(end = Gap))
     }
     LazyRow(
-        modifier.fillMaxWidth(), rememberStart((sorted?.firstOrNull()?.second ?: sections.firstOrNull()?.cards?.firstOrNull())?.key), PaddingValues(horizontal = edge), verticalAlignment = Alignment.CenterVertically,
+        modifier.fillMaxWidth(), strip, PaddingValues(horizontal = edge), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (sorted != null) items(sorted, { it.second.key }, { "card" }) { (section, card) -> One(section, card) }
         else sections.forEach { section ->
@@ -157,12 +159,10 @@ private fun EditTile(onEdit: () -> Unit) {
 
 /** Stamp, strike, then fold: the end of a finished card. Undo runs it back. */
 @Composable
-private fun Leave(card: CardUi, sideways: Boolean, actions: CardActions, modifier: Modifier = Modifier, content: @Composable (struck: () -> Float) -> Unit) {
-    val haptics = AppTheme.haptics
+private fun Leave(card: CardUi, sideways: Boolean, actions: CardActions, modifier: Modifier = Modifier, hurry: () -> Boolean = { false }, content: @Composable (struck: () -> Float) -> Unit) {
     val latest by rememberUpdatedState(card)
-    LaunchedEffect(card.leaving) { if (card.leaving) haptics.confirm() }
     FileAway(
-        card.leaving, { actions.folded(latest) }, modifier, stringResource(if (card.pays) DesignR.string.common_paid else R.string.inbox_stamp_done), sideways = sideways, content = content,
+        card.leaving, { actions.folded(latest) }, modifier, stringResource(if (card.pays) DesignR.string.common_paid else R.string.inbox_stamp_done), sideways = sideways, hurry = hurry, content = content,
     )
 }
 
@@ -183,22 +183,51 @@ private fun cardFrame(card: CardUi, section: CardsUi, actions: CardActions, modi
 
 @Composable
 private fun StripCard(card: CardUi, section: CardsUi, struck: () -> Float, actions: CardActions, modifier: Modifier) {
-    Row(
-        cardFrame(card, section, actions, modifier).heightIn(min = StripHeight).widthIn(max = if (AppTheme.bigText) 330.dp else 300.dp).padding(12.dp, if (AppTheme.bigText) 10.dp else 6.dp, 14.dp, if (AppTheme.bigText) 10.dp else 6.dp),
-        Arrangement.spacedBy(11.dp), Alignment.CenterVertically,
-    ) {
-        // Large text gets two lines, and the button its own line under them.
-        val big = AppTheme.bigText
-        val end = @Composable { if (section.size != SectionSize.SMALL) CardEnd(card, struck, actions) }
+    // Large text gets more lines, and the button its own line under them.
+    val big = AppTheme.bigText
+    val end = @Composable { if (section.size != SectionSize.SMALL) CardEnd(card, struck, actions) }
+    val frame = cardFrame(card, section, actions, modifier).heightIn(min = StripHeight)
+    val words = @Composable { AppText(card.words(card.sub), style = AppTheme.type.meta, color = AppTheme.colors.inkSoft, maxLines = if (big) Int.MAX_VALUE else 1) }
+    if (big) Row(frame.widthIn(max = 330.dp).padding(12.dp, 10.dp, 14.dp, 10.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
         PictureTile(card.picture, 32.dp)
         Column(Modifier.weight(1f, fill = false).padding(end = 3.dp)) {
-            StrikeText(card.title, struck, style = AppTheme.type.cardTitle, maxLines = if (big) 2 else 1)
-            AppText(card.words(card.sub), style = AppTheme.type.meta, color = AppTheme.colors.inkSoft, maxLines = if (big) 2 else 1)
-            if (big) Box(Modifier.padding(top = 4.dp, bottom = if (card.code != null) 3.dp else 0.dp)) { end() }
+            StrikeText(card.title, struck, style = AppTheme.type.cardTitle, maxLines = 2)
+            words()
+            Box(Modifier.padding(top = 4.dp, bottom = if (card.code != null) 3.dp else 0.dp)) { end() }
         }
-        if (!big) end()
-    }
+    } else StripLine({ PictureTile(card.picture, 32.dp) }, { StrikeText(card.title, struck, style = AppTheme.type.cardTitle, maxLines = 1) }, words, end, frame.padding(12.dp, 6.dp, 14.dp, 6.dp))
 }
+
+/**
+ * Picture, title over words, and the end of a card. The words say how much and how late, so they are never cut: for them the
+ * card grows, since the strip has all the room to the side. The title gets what a card of the normal width leaves, and ends
+ * with "…" when that is too little. Every card keeps the same height, so nothing jumps while the strip moves.
+ */
+@Composable
+private fun StripLine(picture: @Composable () -> Unit, title: @Composable () -> Unit, words: @Composable () -> Unit, end: @Composable () -> Unit, modifier: Modifier) =
+    Layout(listOf(picture, title, words, end), modifier) { (pictures, titles, lines, ends), room ->
+        val free = Constraints()
+        val gap = 11.dp.roundToPx()
+        val left = pictures.map { it.measure(free) }
+        val right = ends.map { it.measure(free) }
+        val below = lines.map { it.measure(free) }
+        val start = left.maxOf { it.width } + gap
+        val after = if (right.isEmpty()) 3.dp.roundToPx() else 3.dp.roundToPx() + gap + right.maxOf { it.width }
+        val wide = maxOf(below.maxOfOrNull { it.width } ?: 0, StripRoom.roundToPx() - start - after)
+        val above = titles.map { it.measure(Constraints(maxWidth = wide)) }
+        val text = maxOf(above.maxOf { it.width }, below.maxOfOrNull { it.width } ?: 0)
+        val tall = above.sumOf { it.height } + below.sumOf { it.height }
+        val height = maxOf(room.minHeight, tall, maxOf(left.maxOf { it.height }, right.maxOfOrNull { it.height } ?: 0))
+        layout(start + text + after, height) {
+            left.forEach { it.placeRelative(0, (height - it.height) / 2) }
+            var y = (height - tall) / 2
+            (above + below).forEach { it.placeRelative(start, y); y += it.height }
+            right.forEach { it.placeRelative(start + text + after - it.width, (height - it.height) / 2) }
+        }
+    }
+
+/** What a card of the strip has for its parts, unless its words need more. */
+private val StripRoom = 274.dp
 
 /** The words under a title. "2 days late" is red, the amount beside it is not. */
 @Composable
@@ -272,7 +301,7 @@ private fun TileCard(card: CardUi, section: CardsUi, struck: () -> Float, action
             PictureTile(card.picture, 32.dp)
             Column(Modifier.weight(1f)) {
                 StrikeText(card.title, struck, style = AppTheme.type.cardTitle, maxLines = 1)
-                AppText(card.words(card.sub), style = AppTheme.type.meta, color = AppTheme.colors.inkSoft, maxLines = 2)
+                AppText(card.words(card.sub), style = AppTheme.type.meta, color = AppTheme.colors.inkSoft)
             }
         }
         if (section.size != SectionSize.SMALL) CardEnd(card, struck, actions)
@@ -292,7 +321,7 @@ private fun StackRow(card: CardUi, struck: () -> Float, actions: CardActions, di
         if (tile > 30.dp || AppTheme.bigText) {
             Column(Modifier.weight(1f)) {
                 StrikeText(card.title, struck, maxLines = 1)
-                AppText(card.words(card.sub), style = AppTheme.type.meta, color = AppTheme.colors.inkSoft, maxLines = 2)
+                AppText(card.words(card.sub), style = AppTheme.type.meta, color = AppTheme.colors.inkSoft)
             }
             if (tile > 30.dp) CardEnd(card, struck, actions)
         } else {

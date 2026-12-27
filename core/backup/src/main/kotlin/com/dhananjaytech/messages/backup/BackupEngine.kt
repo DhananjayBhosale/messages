@@ -14,7 +14,7 @@ import com.dhananjaytech.messages.backup.crypto.randomBytes
 import com.dhananjaytech.messages.backup.drive.DriveAccess
 import com.dhananjaytech.messages.backup.drive.DriveClient
 import com.dhananjaytech.messages.backup.drive.DriveFile
-import com.dhananjaytech.messages.backup.drive.GoogleAccess
+import com.dhananjaytech.messages.backup.drive.GoogleSignIn
 import com.dhananjaytech.messages.backup.drive.SignInStep
 import com.dhananjaytech.messages.backup.drive.UploadJob
 import com.dhananjaytech.messages.backup.exchange.CsvExport
@@ -157,11 +157,9 @@ class BackupEngine internal constructor(
     /** Private folder that Android's own backup does not copy. */
     private val files: File,
     private val scratch: File,
-    private val google: GoogleAccess?,
     /** Null = this build has no Google Cloud client id. */
-    private val accessFor: ((account: String) -> DriveAccess)?,
+    private val google: GoogleSignIn?,
     private val driveFor: (DriveAccess) -> DriveClient = { DriveClient(it) },
-    private val openSignIn: (email: String?) -> Unit = {},
     private val network: () -> Network,
     private val freeBytes: () -> Long,
     private val device: String,
@@ -186,28 +184,33 @@ class BackupEngine internal constructor(
     private val memory = MutableStateFlow(memoryFile.read().let { saved ->
         (saved ?: EngineMemory()).afterStart().also { if (it != saved) runCatching { memoryFile.write(it) } }
     })
+    /** [memory] as this build may use it: without Google nobody is signed in. On the disk the account stays for a build with Google. */
+    private val known get() = memory.value.let { if (google != null) it else it.withAccount(null) }
     /** Of a restore, an import or a sign-in. A failed backup is in [memory], so it is still shown tomorrow. */
     private var otherProblem: BackupProblem? = null
-    private val _state = MutableStateFlow(memory.value.toState(null, findWaiting()))
+    private val _state = MutableStateFlow(known.toState(null, findWaiting()))
     override val state: StateFlow<BackupState> = _state.asStateFlow()
 
     /** More exact than [BackupState.error]. */
     val problem: StateFlow<BackupProblem?> get() = _problem.asStateFlow()
-    private val _problem = MutableStateFlow(memory.value.localProblem ?: memory.value.driveProblem)
+    private val _problem = MutableStateFlow(known.localProblem ?: known.driveProblem)
 
-    /** Not null while a restore is prepared or was stopped: offer "Continue". */
+    /** Not null while a restore that the user has started runs, or after it was stopped: offer "Continue". */
     override val openRestore: StateFlow<ImportResult?> get() = _openRestore.asStateFlow()
-    private val _openRestore = MutableStateFlow(restoreFile.read()?.run { progress.toResult(total) })
+    private val _openRestore = MutableStateFlow(restoreFile.read()?.let { job ->
+        if (job.asked || job.begun) job.progress.toResult(job.total)
+        else { restoreFile.delete(); downloadData.delete(); null } // the app was closed while the user only looked at the file
+    })
 
     /** The numbers of the last restore or import that reached its end. */
     override val lastResult: StateFlow<ImportResult?> get() = _lastResult.asStateFlow()
     private val _lastResult = MutableStateFlow<ImportResult?>(null)
 
     /** False = this build has no Google Cloud client id: show "Not set up" and no sign-in. */
-    override val isDriveSetUp: Boolean get() = accessFor != null
+    override val isDriveSetUp: Boolean get() = google != null
     override val hasPassword: Boolean get() = lockFile.exists()
 
-    private val _lastCheck = MutableStateFlow(memory.value.check?.toModel())
+    private val _lastCheck = MutableStateFlow(known.check?.toModel())
     override val lastCheck: StateFlow<BackupCheck?> = _lastCheck.asStateFlow()
     private val _testing = MutableStateFlow<Int?>(null)
     /** A test is not [BackupState.running], because it holds up no other job. */
@@ -240,7 +243,7 @@ class BackupEngine internal constructor(
         scope.launch(Dispatchers.IO) { if (importMark.exists() || importParts.exists()) alone { cleanAfterImport() } } // killed in an import
         scope.launch {
             followSettings()
-            combine(settings.settings.map { it.backup }, memory.map { it.driveAccount != null }) { backup, signedIn -> backup to signedIn }
+            combine(settings.settings.map { it.backup }, memory.map { known.driveAccount != null }) { backup, signedIn -> backup to signedIn }
                 .distinctUntilChanged()
                 .collect { (backup, signedIn) ->
                     try {
@@ -251,6 +254,7 @@ class BackupEngine internal constructor(
                     } catch (e: Exception) { // WorkManager has a database, and the disk can be full
                         report(e.toProblem())
                     }
+                    if (!backup.toDrive) running?.takeIf { it.about == About.DRIVE }?.stop() // switched off in the middle of an upload
                     withContext(Dispatchers.IO) { removeLeftoversWhenIdle() }
                     showWaiting() // a draft without pictures is of no use after they were switched on
                 }
@@ -332,9 +336,9 @@ class BackupEngine internal constructor(
         }
     }
 
-    /** Later backups are open again. Old files keep their password. */
+    /** Later backups are open again, and there are none to Drive, which gets only locked files. Old files keep their password. */
     override suspend fun removePassword() = withContext(Dispatchers.IO) {
-        settings.save { it.copy(backup = it.backup.copy(encrypt = false)) }
+        settings.save { it.copy(backup = it.backup.copy(encrypt = false, toDrive = false)) }
         lockFile.delete()
         dropWaiting()
     }
@@ -346,6 +350,9 @@ class BackupEngine internal constructor(
         }
         dropWaiting() // those copies may have no password
     }
+
+    /** Drive never gets an open file, whatever the settings say. */
+    private fun lockForDrive(): BackupLock = lockIfWanted() ?: throw BackupException(BackupProblem.PASSWORD_NEEDED)
 
     /** Null = encryption is off. Never falls back to an open file when it is on. */
     private fun lockIfWanted(): BackupLock? {
@@ -360,7 +367,7 @@ class BackupEngine internal constructor(
     override suspend fun backUp(target: BackupTarget) {
         try {
             // The job itself would wait for the network in silence.
-            if (target == BackupTarget.GOOGLE_DRIVE) readyDrive()
+            if (target == BackupTarget.GOOGLE_DRIVE) { readyDrive(); lockForDrive() }
             jobs.backUpNow(target, settings.settings.value.backup)
         } catch (e: CancellationException) {
             throw e
@@ -374,7 +381,7 @@ class BackupEngine internal constructor(
     /** A backup has ended. [done] false = it tries again, or goes on, in the next night, also when it is a weekly one. */
     internal suspend fun planNext(target: BackupTarget, done: Boolean) = orSay(target, Unit) {
         settingsRead()
-        jobs.schedule(choice(), memory.value.driveAccount != null, after = target, soon = !done)
+        jobs.schedule(choice(), known.driveAccount != null, after = target, soon = !done)
     }
 
     /** True while each run gets a waiting backup further. Then the limit for useless tries does not count. */
@@ -397,8 +404,9 @@ class BackupEngine internal constructor(
      * Goes on with a waiting backup, or makes a new one. [askedAt] = when the user wanted it: a waiting backup that is
      * older is finished first, because it is nearly there, and then a new one is made.
      * [whyStopped] is asked when the job is stopped from outside. Null = on purpose, so it is not a problem.
+     * A build without Google ends a job for Drive that an earlier build planned, without a word.
      */
-    internal suspend fun runBackup(target: BackupTarget, askedAt: Long = 0, whyStopped: () -> BackupProblem? = { BackupProblem.STOPPED }): Outcome = run(target, restoring = false, target.about, whyStopped) {
+    internal suspend fun runBackup(target: BackupTarget, askedAt: Long = 0, whyStopped: () -> BackupProblem? = { BackupProblem.STOPPED }): Outcome = if (target == BackupTarget.GOOGLE_DRIVE && google == null) Outcome.CANCELLED else run(target, restoring = false, target.about, whyStopped) {
         suspend fun once() = if (target == BackupTarget.LOCAL_FILE) backUpToFolder() else backUpToDrive()
         if (once() < askedAt) once()
     }
@@ -408,10 +416,10 @@ class BackupEngine internal constructor(
     /** The waiting backup, when it can still become the backup that the settings ask for. */
     private fun usable(target: BackupTarget): Draft? {
         val choice = choice()
-        val place = if (target == BackupTarget.LOCAL_FILE) choice.localFolder else memory.value.driveAccount.takeIf { choice.toDrive }
+        val place = if (target == BackupTarget.LOCAL_FILE) choice.localFolder else known.driveAccount.takeIf { choice.toDrive }
         return draft(target).read()?.takeIf {
             it.written != null && it.place == place && it.lock == lockId(choice) && it.pictures == choice.includePictures && now() - it.madeAt in 0..DRAFT_KEEPS &&
-                (target == BackupTarget.LOCAL_FILE || uploadData.length() == it.written.size)
+                (target == BackupTarget.LOCAL_FILE || it.lock != null && uploadData.length() == it.written.size)
         }
     }
 
@@ -482,6 +490,8 @@ class BackupEngine internal constructor(
     /** The newest copy there was deleted by the user, or belongs to another account. */
     private fun EngineMemory.withoutDriveTest() = copy(finished = finished - BackupTarget.GOOGLE_DRIVE, check = check?.takeUnless { it.target == BackupTarget.GOOGLE_DRIVE })
 
+    private fun EngineMemory.withAccount(account: String?) = copy(driveAccount = account, lastDriveAt = null, driveProblem = null, kept = kept - BackupTarget.GOOGLE_DRIVE).withoutDriveTest()
+
     private fun countLocal(folder: BackupFolder) {
         val files = runCatching { folder.list() }.getOrNull() ?: return
         keep(BackupTarget.LOCAL_FILE, files.filter { BackupFiles.isOurs(it.name, memory.value.phone) && it.name !in memory.value.halfFiles }.map { it.size })
@@ -527,6 +537,7 @@ class BackupEngine internal constructor(
             val locked = lock?.let { LockingOutputStream(buffered, it) }
             val info = BackupInfo(FORMAT, FORMAT_VERSION, madeAt, device, appVersion, choice.includePictures)
             val manifest = BackupWriter(locked ?: buffered, info, content::marks) { progress(false, target, it, total) }.write(parts, store)
+            store.counts() // fails when the access was lost on the way: then what is missing in this file is not known
             Written(raw.count, raw.sha256(), manifest, locked?.let { sealer.seal(it.fileKey).base64() })
         }
     }
@@ -588,7 +599,7 @@ class BackupEngine internal constructor(
     }
 
     private suspend fun testNewest(asked: BackupTarget?): BackupCheck? {
-        val finished = memory.value.finished
+        val finished = known.finished
         val target = asked ?: BackupTarget.entries.firstOrNull { it in finished } ?: return null
         val backup = finished[target] ?: return null
         val written = backup.written
@@ -641,12 +652,12 @@ class BackupEngine internal constructor(
         val account = memory.value.driveAccount!!
         val choice = settings.settings.value.backup
         val lockId = lockId(choice)
-        val lock = lockIfWanted()
+        val lock = lockForDrive()
         var draft = usable(BackupTarget.GOOGLE_DRIVE) ?: run {
             forgetUpload()
             files.mkdirs()
             val madeAt = now()
-            val new = Draft(madeAt, BackupFiles.name(madeAt, memory.value.phone, lock != null), account, lockId, choice.includePictures)
+            val new = Draft(madeAt, BackupFiles.name(madeAt, memory.value.phone, locked = true), account, lockId, choice.includePictures)
             try {
                 new.copy(written = write(BackupTarget.GOOGLE_DRIVE, choice, lock, madeAt) { SyncedFileOutputStream(uploadData) }).also(driveDraft::write)
             } catch (e: Exception) {
@@ -660,7 +671,7 @@ class BackupEngine internal constructor(
             compare(written, { uploadData.inputStream() }, ::forgetUpload)
             save(draft.copy(checked = true))
         }
-        val job = UploadJob(draft.name, BackupFiles.mime(lock != null), written.size, written.sha256, draft.session, device)
+        val job = UploadJob(draft.name, BackupFiles.mime(locked = true), written.size, written.sha256, draft.session, device)
         try {
             drive.upload(uploadData, job, save = { save(draft.copy(session = it.session)) }) {
                 if (it != draft.sent) save(draft.copy(sent = it))
@@ -688,10 +699,10 @@ class BackupEngine internal constructor(
 
     /** [large] = messages are sent or loaded, so "only on Wi-Fi" counts. */
     private fun readyDrive(large: Boolean = true): DriveClient {
-        val accessFor = accessFor ?: throw BackupException(BackupProblem.DRIVE_NOT_SET_UP)
+        val google = google ?: throw BackupException(BackupProblem.DRIVE_NOT_SET_UP)
         val account = memory.value.driveAccount ?: throw BackupException(BackupProblem.SIGN_IN_NEEDED)
         networkFor(large)
-        val access = accessFor(account)
+        val access = google.forAccount(account)
         return driveFor(object : DriveAccess {
             // Every request needs a key, so the account and the network are right for each piece, not only for the first.
             override suspend fun token(): String { mustBe(account); networkFor(large); return access.token() }
@@ -770,18 +781,17 @@ class BackupEngine internal constructor(
             content.check(parts)
             if (count.pictureBytes + count.new * 1024L > freeBytes()) throw BackupException(BackupProblem.NO_SPACE)
             restoreFile.write(RestoreJob(uri, fileKey?.let { sealer.seal(it).base64() }, manifest.sha256, manifest.messages, stamp = stamp))
-            _openRestore.value = ImportResult(0, 0, 0, total = manifest.messages)
             onReady(RestorePreview(manifest.createdAt, info.device, count.messages, count.new, count.firstDate, count.lastDate, manifest.pictures, fileKey != null, picturesLeftOut = !info.pictures && manifest.mms > 0, picturesToAdd = count.fillable))
         } }
     }
 
-    /** Starts the prepared restore, or goes on with a stopped one: then the first [withSettings] holds. */
-    override suspend fun startRestore(withSettings: Boolean) {
+    /** Starts the prepared restore, or goes on with a stopped one. From the first message on, the first [withSettings] holds. */
+    override suspend fun startRestore(withSettings: Boolean?) {
         try {
-            withContext(Dispatchers.IO) {
-                // The page does not know the first choice any more when a stopped restore goes on.
-                restoreFile.update { if (it.begun) it else it.copy(asked = true, withSettings = withSettings) }
+            val job = withContext(Dispatchers.IO) {
+                restoreFile.update { if (it.begun) it else it.copy(asked = true, withSettings = withSettings ?: it.withSettings) }
             } ?: return report(BackupProblem.OTHER) // gone or unreadable: the job would end without a word
+            _openRestore.value = job.progress.toResult(job.total)
             jobs.restore()
         } catch (e: CancellationException) {
             throw e
@@ -935,7 +945,8 @@ class BackupEngine internal constructor(
     private suspend fun export(uri: String, write: suspend (OutputStream, Int) -> Unit) = inApp {
         run(BackupTarget.LOCAL_FILE, restoring = false) {
             try {
-                documents.openOut(uri).let { write(it, store.counts().total) }
+                val total = store.counts().total
+                documents.openOut(uri).let { write(it, total) }
             } catch (e: Throwable) {
                 runCatching { documents.deleteUnfinished(uri) }
                 throw e
@@ -947,7 +958,7 @@ class BackupEngine internal constructor(
     /** Settings, tabs, rules and the block list in one file. It can hold phone numbers. */
     override suspend fun exportSettings(uri: String) = inApp {
         run(BackupTarget.LOCAL_FILE, restoring = false) {
-            val parts = content.read(store).filterKeys { it in SETTINGS_PARTS }
+            val parts = content.readSettings()
             documents.openOut(uri).use { it.write(SettingsFile.encode(parts).jsonBytes()) }
         }
         Unit
@@ -974,7 +985,10 @@ class BackupEngine internal constructor(
     // ---- Google account ----
 
     /** Opens Google's own window. The result is in [state]. */
-    override fun signInToDrive(email: String?) = if (isDriveSetUp) openSignIn(email) else report(BackupProblem.DRIVE_NOT_SET_UP)
+    override fun signInToDrive(email: String?) {
+        report(null) // as for every other job: what is said from now on is about this one
+        google?.openWindow(email) ?: report(BackupProblem.DRIVE_NOT_SET_UP)
+    }
 
     /**
      * Signing out keeps the copies on Drive. It does not take back Google's permission, because Google then may
@@ -992,21 +1006,20 @@ class BackupEngine internal constructor(
     private fun useAccount(account: String?) {
         stopUpload()
         // Not saved = the old account would be back at the next start. Without the file nobody is signed in.
-        if (!remember { it.copy(driveAccount = account, lastDriveAt = null, driveProblem = null, kept = it.kept - BackupTarget.GOOGLE_DRIVE).withoutDriveTest() }) memoryFile.delete()
+        if (!remember { it.withAccount(account) }) memoryFile.delete()
         kept = null
         removeLeftoversWhenIdle()
     }
 
     internal suspend fun startSignIn(email: String?): SignInStep = try {
-        val result = google!!.authorize(email)
-        val window = result.pendingIntent
-        if (result.hasResolution() && window != null) SignInStep.Ask(window) else { finishSignIn(result.accessToken); SignInStep.Done }
+        val answer = google!!.authorize(email)
+        if (answer.window != null) SignInStep.Ask(answer.window) else { finishSignIn(answer.token); SignInStep.Done }
     } catch (e: BackupException) {
         report(e.problem)
         SignInStep.Done
     }
 
-    /** [token] null = the user said no. */
+    /** [token] null = the user said no. Signing in switches no backup on: on a new phone it is only for the restore. */
     internal fun finishSignIn(token: String?) {
         scope.launch(Dispatchers.IO) {
             if (token == null) return@launch report(BackupProblem.SIGN_IN_NEEDED)
@@ -1014,8 +1027,6 @@ class BackupEngine internal constructor(
                 val account = driveFor(OneToken(token)).account() ?: throw BackupException(BackupProblem.SIGN_IN_NEEDED)
                 if (account != memory.value.driveAccount) useAccount(account)
                 else remember { it.copy(driveProblem = it.driveProblem.takeUnless { old -> old == BackupProblem.SIGN_IN_NEEDED }) }
-                // One schedule for all places, so Drive starts with the one that is there.
-                settings.save { it.copy(backup = it.backup.copy(toDrive = true, driveSchedule = it.backup.schedule)) }
                 report(null)
             } catch (e: CancellationException) {
                 throw e
@@ -1097,12 +1108,12 @@ class BackupEngine internal constructor(
         }
     }
 
-    private fun shownProblem() = otherProblem ?: memory.value.localProblem ?: memory.value.driveProblem
+    private fun shownProblem() = otherProblem ?: known.localProblem ?: known.driveProblem
 
     private fun show() {
         _problem.value = shownProblem()
-        _lastCheck.value = memory.value.check?.toModel()
-        _state.update { memory.value.toState(it.running, it.waiting) }
+        _lastCheck.value = known.check?.toModel()
+        _state.update { known.toState(it.running, it.waiting) }
     }
 
     /** False = not on the disk, which can be full. What the screen shows never waits for that: it may be this very problem. */

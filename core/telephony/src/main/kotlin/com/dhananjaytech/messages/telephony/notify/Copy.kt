@@ -10,7 +10,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.widget.Toast
+import com.dhananjaytech.messages.design.phone.CodeCopy
 import com.dhananjaytech.messages.telephony.R
+import com.dhananjaytech.messages.telephony.TelephonyHost
+import com.dhananjaytech.messages.telephony.backgroundScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 object Copy {
     /** These makers' Android drops a copy made in the background. There the invisible [CopyActivity] does it. */
@@ -24,6 +29,7 @@ object Copy {
         clip.description.extras = PersistableBundle().apply {
             putBoolean(if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE", true)
         }
+        CodeCopy.mark(clip)
         val done = runCatching { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip) }.isSuccess
         // From Android 13 the system itself says that something was copied.
         if (done && Build.VERSION.SDK_INT < 33) runCatching { Toast.makeText(context, R.string.tel_copied, Toast.LENGTH_SHORT).show() }
@@ -54,11 +60,18 @@ class CopyActivity : Activity() {
 
     private fun copy() {
         if (done) return
-        val code = ButtonPress.read(intent)?.code ?: return
+        val press = ButtonPress.read(intent) ?: return
         done = true
-        if (Copy.code(this, code)) sendBroadcast(Intent(intent).setComponent(android.content.ComponentName(this, ButtonReceiver::class.java)).putExtra(ButtonReceiver.ALREADY_COPIED, true))
-        finish()
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
+        backgroundScope.launch(Dispatchers.Main.immediate) {
+            try {
+                if (TelephonyHost.of(this@CopyActivity).buttons.copy(this@CopyActivity, press)) {
+                    sendBroadcast(Intent(intent).setComponent(android.content.ComponentName(this@CopyActivity, ButtonReceiver::class.java)).putExtra(ButtonReceiver.ALREADY_COPIED, true))
+                }
+            } finally {
+                finish()
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            }
+        }
     }
 }

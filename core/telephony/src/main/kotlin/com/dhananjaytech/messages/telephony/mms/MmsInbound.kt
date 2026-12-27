@@ -15,6 +15,7 @@ import com.dhananjaytech.messages.telephony.receive.ReceivedTime
 import com.dhananjaytech.messages.telephony.receive.Recovery
 import com.dhananjaytech.messages.telephony.receive.SmsIntentReader
 import com.dhananjaytech.messages.telephony.receive.Step
+import com.dhananjaytech.messages.telephony.send.MmsReport
 import com.dhananjaytech.messages.telephony.send.Radio
 import com.dhananjaytech.messages.telephony.store.MmsStore
 import kotlinx.coroutines.CoroutineScope
@@ -41,9 +42,9 @@ class MmsInbound(
     private val notifier: ArrivalNotifier,
     private val index: suspend (StoredRef) -> Arrival?,
     private val changed: suspend (StoredRef) -> Unit,
-    private val delivered: suspend (storeId: Long, ok: Boolean) -> Unit,
+    private val delivered: suspend (MmsReport) -> Unit,
     /** False = the picture waits for a tap: while roaming, or because the user wants it so. */
-    private val mayDownload: suspend (sub: Int) -> Boolean,
+    private val mayDownload: suspend (sub: Int) -> Boolean?,
     private val ownNumber: suspend (sub: Int) -> String?,
     private val sameNumber: (String, String) -> Boolean,
     private val recovery: Recovery,
@@ -59,31 +60,48 @@ class MmsInbound(
     /** Picture messages whose content is not on the phone yet, for the chat. */
     val waiting: StateFlow<Map<StoredRef, MmsWaiting>> = waitingState.asStateFlow()
 
-    /** A delivery report for a picture message that we sent. */
-    suspend fun report(push: ByteArray) {
+    /** A delivery report for a picture message that we sent. It came to the SIM [sub]. */
+    suspend fun report(push: ByteArray, sub: Int) {
         val report = PduReader.read(push) as? DeliveryInd ?: return
-        store.findSent(report.messageId)?.let { delivered(it, report.delivered) }
+        delivered(MmsReport(report.messageId, report.to.orEmpty(), sub, report.delivered))
     }
 
     suspend fun receive(added: Journal.Added) = detached { advance(added.entry.id, fresh = !added.duplicate) }
 
     suspend fun resume(entry: Entry) = detached { advance(entry.id, fresh = false) }
 
+    /** Only a missing preference is reconsidered. A manual choice or an exhausted download stays put. */
+    suspend fun settingsReady() {
+        // Wait until an in-flight permission timeout has written its decision.
+        val ids = lock.withLock { journal.awaitingSettings() }
+        for (id in ids) detached { advance(id, fresh = false) }
+    }
+
     /** Our disk is full. The announcement goes into Android's store, and "Download" can start from there. */
     suspend fun receiveWithoutJournal(sms: IncomingSms, push: ByteArray, now: Long): Unit = detached {
+        val began = android.os.SystemClock.elapsedRealtime()
         val note = PduReader.read(push) as? NotificationInd ?: return@detached
         val entry = Entry(Inbound.NO_ID, IncomingKind.MMS, Step.RECEIVED, sms, ReceivedTime.alone(now, sms.sentAt), push, null, false, false, 0, 0, now)
+        var shown = false
         repeat(STORE_TRIES) { round ->
-            if (round > 0) delay(STORE_PAUSE)
-            val storeId = runCatching { store.findWaiting(note) ?: store.insertWaiting(note, sms.address, entry.receivedAt, sms.sub) }.getOrNull()
+            if (round > 0) delay(minOf(STORE_PAUSE, began + round * STORE_PAUSE - android.os.SystemClock.elapsedRealtime()))
+            val storeId = runCatching { store.findWaiting(note, sms.sub, entry.receivedAt, sms.address) ?: store.insertWaiting(note, sms.address, entry.receivedAt, sms.sub) }.getOrNull()
             if (storeId != null) {
                 tell(storeId)
                 runCatching { notifier.waiting(entry.storedAs(storeId)) }
                 return@detached
             }
-            if (round == 0) runCatching { notifier.plain(entry) }
+            if (round == 0) shown = runCatching { notifier.plain(entry) }.getOrDefault(false)
+            // As with an SMS: our disk may take it again before Android's store does.
+            val added = recovery.keep { journal.add(sms, IncomingKind.MMS, push, entry.receivedAt, shown) } ?: return@repeat
+            return@detached advance(added.entry.id, fresh = false)
         }
+        notifier.lost()
     }
+
+    /** A local retry can finish synchronously. Only a running network request needs a progress label. */
+    suspend fun downloadFromNotification(storeId: Long): Boolean =
+        download(storeId) && journal.byStoreId(IncomingKind.MMS, storeId)?.step == Step.DOWNLOADING
 
     /** The user tapped "Download". */
     suspend fun download(storeId: Long): Boolean = detached {
@@ -96,7 +114,7 @@ class MmsInbound(
             if (entry.step == Step.DOWNLOADING && !isLost(entry)) return@withLock true
             val note = note(entry) ?: return@withLock false
             // Perhaps only Android's store refused it, and the picture is here already.
-            finish(entry, note, closed = false) || start(entry, note)
+            finish(entry, note, closed = entry.step == Step.LOCAL) || entry.step != Step.LOCAL && start(entry, note)
         }
         if (found) show(id)
         found
@@ -128,12 +146,18 @@ class MmsInbound(
     private suspend fun step(id: Long, fresh: Boolean) {
         val entry = journal.entry(id) ?: return
         if (entry.step == Step.DONE) return
-        val note = note(entry) ?: return journal.done(id).let { }
+        val note = note(entry)
+        if (note == null) {
+            // A delivery report from before the first unlock. Another push cannot be here.
+            entry.push?.let { report(it, entry.sms.sub) }
+            return journal.done(id).let { }
+        }
         when (entry.step) {
             Step.RECEIVED -> {
                 if (entry.storeId == null && isKnown(entry, note)) return journal.done(id).let { }
-                val before = entry.storeId ?: if (fresh) null else runCatching { store.findWaiting(note) }.getOrNull()
-                val storeId = before ?: runCatching { store.insertWaiting(note, entry.sms.address, entry.receivedAt, entry.sms.sub) }.getOrNull()
+                val storeId = entry.storeId ?: runCatching {
+                    (if (fresh) null else store.findWaiting(note, entry.sms.sub, entry.receivedAt, entry.sms.address)) ?: store.insertWaiting(note, entry.sms.address, entry.receivedAt, entry.sms.sub)
+                }.getOrNull()
                 storeId?.let { journal.setStoreId(id, it) }
                 if (!entry.shown && runCatching { notifier.plain(storeId?.let(entry::storedAs) ?: entry) }.getOrDefault(false)) {
                     journal.shown(id)
@@ -143,25 +167,44 @@ class MmsInbound(
                 if (storeId == null) { journal.attempt(id); return }
                 tell(storeId)
                 val stored = journal.entry(id) ?: return
-                if (withTimeoutOrNull(SETTINGS_TIME) { runCatching { mayDownload(entry.sms.sub) }.getOrNull() } == true) start(stored, note) else wait(stored, note)
+                decide(stored, note)
             }
             // The file may be complete although the result never reached us.
-            Step.DOWNLOADING -> if (!finish(entry, note, closed = false) && isLost(entry)) start(entry, note)
+            Step.DOWNLOADING -> if (!finish(entry, note, closed = false) && isLost(entry)) {
+                if (entry.attempts < DOWNLOAD_ATTEMPTS) decide(entry, note) else wait(entry, note)
+            }
+            Step.SETTINGS -> decide(entry, note)
+            Step.LOCAL -> finish(entry, note, closed = true)
             // Killed before the message centre had its answer.
             Step.STORED -> files.file(name(entry)).takeIf { it.exists() }?.let { conclude(entry, note, read(entry)) }
             Step.ON_DEMAND, Step.DONE -> Unit
         }
     }
 
-    /** The message centre announces a picture again, sometimes under another number, until it is fetched. */
+    private suspend fun decide(entry: Entry, note: NotificationInd) {
+        when (withTimeoutOrNull(SETTINGS_TIME) { runCatching { mayDownload(entry.sms.sub) }.getOrNull() }) {
+            true -> start(entry, note)
+            false -> wait(entry, note)
+            null -> {
+                journal.setStep(entry.id, Step.SETTINGS)
+                runCatching { notifier.waiting(entry) }
+            }
+        }
+    }
+
+    /** The centre may change the transaction id when it repeats a waiting announcement from the same sender. */
     private fun isKnown(entry: Entry, note: NotificationInd) = runCatching {
-        journal.open().any { it.id != entry.id && it.kind == IncomingKind.MMS && it.storeId != null && it.sms.sub == entry.sms.sub && note(it)?.contentLocation == note.contentLocation }
+        journal.open().any {
+            it.id != entry.id && it.kind == IncomingKind.MMS && it.storeId != null && it.sms.sub == entry.sms.sub &&
+                it.sms.address == entry.sms.address && note(it)?.contentLocation == note.contentLocation
+        }
     }.getOrDefault(false)
 
     /** Android answers a download within minutes. After a restart of the phone the answer never comes. */
     private fun isLost(entry: Entry) = entry.boot != bootCount() || now() - entry.touchedAt !in 0..PATIENCE
 
     private suspend fun start(entry: Entry, note: NotificationInd): Boolean {
+        if (!store.isOurs()) return false
         val file = files.file(name(entry))
         file.delete()
         file.createNewFile()
@@ -170,7 +213,7 @@ class MmsInbound(
         recovery.settle()
         noteWaiting()
         val attempt = journal.entry(entry.id)?.attempts ?: return false
-        val started = runCatching { radio.download(entry.sms.sub, note.contentLocation, files.uri(file), entry.id, attempt) }.isSuccess
+        val started = runCatching { check(store.isOurs()); radio.download(entry.sms.sub, note.contentLocation, files.uri(file), entry.id, attempt) }.isSuccess
         if (!started) journal.entry(entry.id)?.let { stumbled(it) }
         return started
     }
@@ -186,41 +229,68 @@ class MmsInbound(
         // Nobody knows about this message yet, so it must not go to rest: the alarm comes back to it.
         if (!told) { journal.setStep(entry.id, Step.RECEIVED); journal.attempt(entry.id); return }
         journal.setStep(entry.id, Step.ON_DEMAND)
-        entry.storeId?.let { runCatching { store.setStatus(it, STATUS_DEFERRED) } }
+        if (note != null) entry.storeId?.let { runCatching { if (isWaiting(entry, note)) store.setStatus(it, STATUS_DEFERRED) } }
         // Else the message centre announces it again and again. Not while roaming: the answer costs data too.
-        if (note != null && !isRoaming(entry.sms.sub)) runCatching { answer(entry, PduWriter.received(note.transactionId, deferred = true)) }
+        if (note != null && entry.attempts <= DOWNLOAD_ATTEMPTS && !isRoaming(entry.sms.sub)) runCatching { answer(entry, PduWriter.received(note.transactionId, deferred = true)) }
     }
 
     /**
      * False when there is no complete message in the file. [closed] = Android says that this download is finished.
-     * Without that word the file may still grow, so every announced part must be in it.
+     * An envelope says how many parts it has, and every one must be there, whatever Android says: after our answer the
+     * message centre deletes the message. After a manual attempt keep useful fragments alongside Retry, without
+     * acknowledging them. A single file does not say how long it is.
      */
     private suspend fun finish(entry: Entry, note: NotificationInd, closed: Boolean): Boolean {
         val message = read(entry) ?: return false
-        if (message.status != null && message.status != OK && message.parts.isEmpty() || !closed && !message.whole && !isAlone(entry, message)) return false
-        val storeId = entry.storeId ?: return false
-        val twin = message.messageId?.let { runCatching { store.findRetrieved(it, storeId) }.getOrNull() }
-        if (twin != null) {
-            store.delete(storeId)
-            journal.done(entry.id)
-        } else {
-            val from = message.from ?: entry.sms.address
-            val others = others(message, entry.sms.sub)
-            // An error here leaves the file as it is. The next start tries again; after some tries it waits for a tap.
-            runCatching { store.complete(storeId, message, from, others, store.threadId(setOf(from) + others)) }
-                .onFailure { if (entry.attempts < STORE_ATTEMPTS) journal.attempt(entry.id) else wait(entry, note); return true }
-            journal.stored(entry.id, storeId)
-        }
+        if (message.status != null && message.status != OK && message.parts.isEmpty()) return false
+        val isEnvelope = message.contentType.contains("multipart", ignoreCase = true)
+        val partial = isEnvelope && !message.whole
+        if (partial && (!closed || entry.attempts <= DOWNLOAD_ATTEMPTS || message.parts.none { !it.mime.equals(SMIL, true) && it.data.isNotEmpty() })) return false
+        if (!isEnvelope && !closed) return false
+        val original = entry.storeId ?: return false
+        val subject = message.subject ?: note.subject
+        val from = message.from ?: entry.sms.address
+        var row = original
+        runCatching {
+            if (!partial && store.isFinished(original, note, entry.sms.sub, entry.receivedAt, message, from, subject)) {
+                check(journal.stored(entry.id, original))
+            } else if (!partial && store.isRepeat(message, original, entry.sms.sub, subject)) {
+                if (isWaiting(entry, note, from)) check(store.delete(original) || store.isRead(original) == null)
+                journal.done(entry.id)
+                runCatching { notifier.repeated(entry) }
+            } else {
+                val others = others(message, entry.sms.sub)
+                val thread = store.threadId(setOf(from) + others)
+                if (!isWaiting(entry, note, from)) {
+                    // Android can give our old row number to a different message while the download runs.
+                    row = store.findWaiting(note, entry.sms.sub, entry.receivedAt, entry.sms.address, from)
+                        ?: store.insertWaiting(note, entry.sms.address, entry.receivedAt, entry.sms.sub)
+                    check(journal.setStoreId(entry.id, row, previous = original))
+                }
+                store.complete(row, message, from, others, thread, partial, subject)
+                if (partial) {
+                    wait(entry.storedAs(row), null)
+                    tell(row)
+                    return true
+                }
+                check(journal.stored(entry.id, row))
+            }
+        }.onFailure { if (partial) wait(entry.storedAs(row), null) else later(entry); return true }
         conclude(entry, note, message)
         return true
     }
 
+    private fun isWaiting(entry: Entry, note: NotificationInd, downloaded: String? = null) =
+        store.findWaiting(note, entry.sms.sub, entry.receivedAt, entry.sms.address, downloaded, id = entry.storeId!!) != null
+
+    private suspend fun later(entry: Entry) {
+        journal.setStep(entry.id, Step.LOCAL)
+        journal.attempt(entry.id)
+        if (entry.attempts + 1 == Journal.STORE_ATTEMPTS) runCatching { notifier.waiting(entry) }
+    }
+
     private fun read(entry: Entry): RetrieveConf? =
         files.file(name(entry)).takeIf { it.length() in 1..MAX_FILE }?.let { runCatching { it.readBytes() }.getOrNull() }?.let(PduReader::read) as? RetrieveConf
-
-    /** One picture without an envelope does not say how long it is. When nothing was added for a while, it is complete. */
-    private fun isAlone(entry: Entry, message: RetrieveConf) =
-        !message.contentType.contains("multipart", ignoreCase = true) && System.currentTimeMillis() - files.file(name(entry)).lastModified() > QUIET
 
     /** Android's store has the message: the message centre may forget it, and so may we. */
     private fun conclude(entry: Entry, note: NotificationInd, message: RetrieveConf?) {
@@ -259,7 +329,7 @@ class MmsInbound(
         return all.filter { (own == null || !sameNumber(it, own)) && (message.from == null || !sameNumber(it, message.from)) }
     }
 
-    private fun answer(entry: Entry, pdu: ByteArray) = radio.sendMmsAnswer(entry.sms.sub, files.uri(files.write("answer-${entry.id}-${now()}.pdu", pdu)))
+    private fun answer(entry: Entry, pdu: ByteArray) = if (!store.isOurs()) Unit else radio.sendMmsAnswer(entry.sms.sub, files.uri(files.write("answer-${entry.id}-${now()}.pdu", pdu)))
 
     private suspend fun tell(storeId: Long) { withTimeoutOrNull(3_000) { runCatching { changed(StoredRef(Store.MMS, storeId)) } } }
 
@@ -276,10 +346,11 @@ class MmsInbound(
             val note = note(entry)
             StoredRef(Store.MMS, entry.storeId!!) to MmsWaiting(
                 sizeBytes = note?.sizeBytes?.takeIf { it > 0 },
-                expiresAt = note?.expiry?.let { if (note.expiryIsRelative) entry.receivedAt + it * 1_000 else it * 1_000 },
+                expiresAt = note?.expiry?.takeUnless { entry.step == Step.LOCAL }?.let { if (note.expiryIsRelative) entry.receivedAt + it * 1_000 else it * 1_000 },
                 // Between two tries it goes on by itself, so it is still "downloading" for the user.
-                downloading = entry.step != Step.ON_DEMAND,
-                failed = entry.step == Step.ON_DEMAND && entry.attempts > 0,
+                downloading = entry.step == Step.DOWNLOADING || entry.step == Step.RECEIVED,
+                failed = entry.step == Step.LOCAL || entry.step == Step.ON_DEMAND && entry.attempts > 0,
+                local = entry.step == Step.LOCAL,
             )
         }
     }
@@ -290,9 +361,13 @@ class MmsInbound(
             val note = PduReader.read(push) as? NotificationInd ?: return null
             return IncomingSms(
                 identity = identity(note, sub), address = note.from ?: unknown,
-                body = note.subject.orEmpty(), sentAt = now, sub = sub, subject = note.subject,
+                body = "", sentAt = now, sub = sub,
             )
         }
+
+        /** A delivery report, as the journal keeps it until the first unlock. Null = the push is something else. */
+        fun heldReport(push: ByteArray, sub: Int, now: Long): IncomingSms? =
+            if (PduReader.type(push) == MessageType.DELIVERY_IND) IncomingSms(SmsIntentReader.identity(listOf(push), sub), "", "", sentAt = now, sub = sub) else null
 
         /** An announcement that cannot be read. Null = the push is something else, such as a delivery report. */
         fun unreadable(push: ByteArray, sub: Int, now: Long, text: String, unknown: String): IncomingSms? {
@@ -303,8 +378,6 @@ class MmsInbound(
 
         private const val OK = 128
         private const val MAX_FILE = 16L * 1024 * 1024
-        private const val QUIET = 30_000L
-        private const val STORE_ATTEMPTS = 8
         private const val STORE_TRIES = 3
         private const val STORE_PAUSE = 2_000L
         private const val STATUS_DEFERRED = 131

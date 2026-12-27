@@ -188,20 +188,6 @@ class Films : Stage() {
     @Test fun deletedLastDark() = gone("deleted_last", MovingDark, ConversationAction.DELETE, "t7")
     @Test fun pinned() = gone("pinned", Moving, ConversationAction.PIN, "t5")
 
-    /** The first visit: the rows sort themselves. */
-    private fun sortsIn(spec: DesignSpec) {
-        rule.mainClock.autoAdvance = false
-        rule.setContent { AppTheme(spec) { InboxScreen(graph(), nav, contentPadding = bars) } }
-        var frames = 0
-        while (rule.onAllNodesWithText("Rohan Kulkarni", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
-            frame()
-            assertTrue("no rows", frames++ < 300)
-        }
-        film("sort_in" + if (spec.mode == ThemeMode.Dark) "_dark" else "", 230, 800, listOf(16, 120, 200, 300, 420, 1_000)) {}
-    }
-    @Test fun sortsIn() = sortsIn(Moving)
-    @Test fun sortsInDark() = sortsIn(MovingDark)
-
     /** 9.7: the time of the code is over, and the ticket is punched. */
     @Test fun punched() {
         val graph = graph()

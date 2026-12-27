@@ -4,6 +4,7 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -27,16 +28,21 @@ fun AppMotion.tabTravel(toRight: Boolean): ContentTransform = with(of(MotionPart
 }
 
 /**
- * Opening a conversation or a detail page. The shared avatar or icon travels. The old page is gone before the words of
- * the new one can be read, so no text lies over text; the new page rises 12 dp. [back] is the way home: the page sinks.
+ * Opening a conversation or a detail page. The shared avatar or icon travels. Only one of the two pages fades, the one
+ * that comes or goes, over 180 ms; the other stands whole behind it, so the ground never shines through and no moment
+ * is empty. The new page rises 12 dp. [back] is the way home: the page sinks.
  */
 fun AppMotion.openTravel(back: Boolean = false): ContentTransform {
     // A phone's page is about 75 times 12 dp high; the transition only knows the height of the page.
     fun low(height: Int) = height / 75
-    val comes = fadeIn(fade(150, delay = 40))
-    val goes = fadeOut(fade(90))
-    return if (back) travel(comes, goes + slideOutVertically(tween(AppMotion.Standard)) { low(it) })
-    else travel(comes + slideInVertically(tween(AppMotion.Standard)) { low(it) }, goes)
+    val fades = if (full) tween<Float>(AppMotion.Quick) else fade()
+    val size = SizeTransform(clip = false) { _, _ -> tween(AppMotion.Slow) }
+    return when {
+        off -> ContentTransform(EnterTransition.None, ExitTransition.None, 1f, size)
+        back -> ContentTransform(EnterTransition.None, fadeOut(fades) + slideOutVertically(tween(AppMotion.Standard)) { low(it) }, -1f, size)
+        // The old page stays as it is until the new one covers it.
+        else -> ContentTransform(fadeIn(fades) + slideInVertically(tween(AppMotion.Standard)) { low(it) }, fadeOut(snap(millis(AppMotion.Standard))), 1f, size)
+    }
 }
 
 /** A small change inside a page, such as Upcoming to Done: 16 dp worth of travel and a fade. */

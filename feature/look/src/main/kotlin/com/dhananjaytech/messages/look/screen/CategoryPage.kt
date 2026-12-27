@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -48,6 +51,7 @@ import com.dhananjaytech.messages.design.icon.label
 import com.dhananjaytech.messages.design.phone.TellWhenFull
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.toSpec
+import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.look.R
 import com.dhananjaytech.messages.look.common.CategoryColours
@@ -64,11 +68,18 @@ import com.dhananjaytech.messages.look.preview.previewOptions
 import com.dhananjaytech.messages.look.preview.railTab
 import com.dhananjaytech.messages.look.preview.style
 import com.dhananjaytech.messages.model.AppGraph
+import com.dhananjaytech.messages.model.Category
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.CategoryOrigin
+import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.RuleCondition
 import com.dhananjaytech.messages.model.Sim
+import com.dhananjaytech.messages.model.hasCode
+import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.ListDensity
+import com.dhananjaytech.messages.model.withCovered
+import com.dhananjaytech.messages.model.withCoveredCode
+import com.dhananjaytech.messages.model.withoutAmounts
 
 @Composable
 internal fun CategoryPage(graph: AppGraph, categoryId: CategoryId?, back: () -> Unit, modifier: Modifier) {
@@ -119,7 +130,8 @@ private fun Form(graph: AppGraph, model: CategoryModel, sims: List<Sim>, back: (
     }
     if (category.id != CategoryId.ALL) {
         GroupHead(stringResource(R.string.look_rules))
-        for (rule in model.rules) key(rule.id) { RuleCard(model, rule, sims) { model.rules.remove(rule) } }
+        val settings by graph.settings.settings.collectAsStateWithLifecycle()
+        for (rule in model.rules) key(rule.id) { RuleCard(model, rule, sims, settings) { model.rules.remove(rule) } }
         AppButton(stringResource(R.string.look_add_rule), { model.addRule(sims.firstOrNull()?.id) }, Modifier.fillMaxWidth().padding(bottom = 16.dp), ButtonKind.Outline, LineIcons.Plus)
     }
     AppButton(stringResource(DesignR.string.common_save), { model.save(back) }, Modifier.fillMaxWidth(), enabled = model.canSave && !taken)
@@ -168,7 +180,7 @@ private fun IconCard(model: CategoryModel) {
 }
 
 @Composable
-private fun RuleCard(model: CategoryModel, rule: RuleDraft, sims: List<Sim>, onRemove: () -> Unit) {
+private fun RuleCard(model: CategoryModel, rule: RuleDraft, sims: List<Sim>, settings: AppSettings, onRemove: () -> Unit) {
     val preview by remember(model, rule) { model.preview(rule) }.collectAsStateWithLifecycle(null)
     val colors = AppTheme.colors
     ControlCard(null) {
@@ -179,8 +191,8 @@ private fun RuleCard(model: CategoryModel, rule: RuleDraft, sims: List<Sim>, onR
                     add(RuleKind.WORDS to stringResource(R.string.look_rule_words))
                     if (sims.size > 1 || rule.kind == RuleKind.SIM) add(RuleKind.SIM to stringResource(DesignR.string.common_sim))
                 }
-                Choice(kinds, rule.kind, { rule.kind = it }, Modifier.weight(1f))
-            } else AppText(rule.fixed.map { it.words(sims) }.joinToString(" · "), Modifier.weight(1f), AppTheme.type.bodyStrong)
+                Choice(kinds, rule.kind, { rule.kind = it; if (rule.sim == null) rule.sim = sims.firstOrNull()?.id }, Modifier.weight(1f))
+            } else AppText(rule.fixed.map { it.words(sims, model.others + model.category) }.joinToString(" · "), Modifier.weight(1f), AppTheme.type.bodyStrong)
             val use = stringResource(R.string.look_rule_on)
             AppToggle(rule.enabled, { rule.enabled = it }, Modifier.semantics { contentDescription = use })
             RoundButton(LineIcons.Close, stringResource(R.string.look_remove_rule), onRemove, filled = false)
@@ -190,7 +202,14 @@ private fun RuleCard(model: CategoryModel, rule: RuleDraft, sims: List<Sim>, onR
             else -> AppTextField(
                 rule.text, { rule.text = it.take(60) },
                 stringResource(if (rule.kind == RuleKind.SENDER) R.string.look_rule_sender_hint else R.string.look_rule_words_hint), Modifier.fillMaxWidth(),
+                error = rule.isBroken(model.id),
             )
+        }
+        if (rule.fixed == null && rule.kind == RuleKind.WORDS) Row(
+            Modifier.fillMaxWidth().toggleable(rule.whole, role = Role.Switch) { rule.whole = it }.heightIn(min = 48.dp).padding(horizontal = 2.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+        ) {
+            AppText(stringResource(R.string.look_whole_words), Modifier.weight(1f))
+            AppToggle(rule.whole, null)
         }
         val found = preview ?: return@ControlCard
         Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
@@ -202,21 +221,29 @@ private fun RuleCard(model: CategoryModel, rule: RuleDraft, sims: List<Sim>, onR
             for (message in found.samples.take(3)) key(message.id) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppText(message.senderName ?: message.address, Modifier.weight(0.34f), AppTheme.type.section, maxLines = 1)
-                    AppText(message.body, Modifier.weight(0.66f), AppTheme.type.section.copy(fontWeight = AppTheme.type.meta.fontWeight), colors.inkSoft, maxLines = 1)
+                    AppText(message.sample(settings), Modifier.weight(0.66f), AppTheme.type.meta, colors.inkSoft, maxLines = 1)
                 }
             }
         }
     }
 }
 
+/** As in the message list: without the codes and amounts that the user hides there. */
+private fun Message.sample(settings: AppSettings): String {
+    val code = (insight?.detail as? Detail.Otp)?.code ?: (insight?.detail as? Detail.Parcel)?.deliveryCode
+    val text = if (!settings.otp.hideInList || !hasCode) body else (if (code.isNullOrEmpty()) body else body.withCovered(code, "•".repeat(code.length))).withCoveredCode()
+    return if (settings.money.hideAmounts) text.withoutAmounts("₹ ••••", insight?.detail) else text
+}
+
 /** A condition that was made elsewhere, in short words. */
 @Composable
-private fun RuleCondition.words(sims: List<Sim>): String = when (this) {
+private fun RuleCondition.words(sims: List<Sim>, tabs: List<Category>): String = when (this) {
     is RuleCondition.SenderContains -> text
     is RuleCondition.SenderIs -> key
     is RuleCondition.BodyContains -> "“$text”"
     is RuleCondition.KindIs -> stringResource(kind.label)
     is RuleCondition.OnSim -> sims.firstOrNull { it.id == simId }?.style?.name ?: stringResource(DesignR.string.common_sim)
+    is RuleCondition.InTab -> tabs.firstOrNull { it.id == category }?.label() ?: category.value
 }
 
 /** The same words as the tabs, where a tab holds this kind of message. */

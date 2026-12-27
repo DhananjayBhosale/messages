@@ -51,11 +51,11 @@ abstract class HostApplication : Application(), TelephonyHost, BackupHost, DataO
     /** The rows of the first page are on the screen: what waited for them may begin. */
     fun firstRowsDrawn() { made?.firstRowsDrawn() }
 
-    /** The chat that is open in front of the user needs no notification. Null = none, or the app was left. */
-    fun chatOnScreen(id: ConversationId?) {
-        made?.telephony?.conversationOnScreen = id
-        made?.data?.modelRead?.chatOnScreen = id?.value
-    }
+    /** The chat that is open in front of the user keeps its look: the AI model waits with it. Null = none, or the app was left. */
+    fun chatOnScreen(id: ConversationId?) { made?.data?.modelRead?.chatOnScreen = id?.value }
+
+    /** The same chat once the user is at its newest messages: then it needs no notification. */
+    fun chatFollowed(id: ConversationId?) { made?.telephony?.conversationOnScreen = id }
 
     /** Each touch: the AI model stops reading old messages for a moment. */
     fun userActs() { made?.data?.modelRead?.userActs() }

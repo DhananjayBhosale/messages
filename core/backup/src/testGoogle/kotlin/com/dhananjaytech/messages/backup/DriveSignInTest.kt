@@ -37,10 +37,9 @@ class DriveSignInTest {
             override suspend fun schedule(settings: com.dhananjaytech.messages.model.settings.BackupSettings, signedIn: Boolean, after: com.dhananjaytech.messages.model.BackupTarget?, soon: Boolean) = Unit
             override fun cancelRunning() = Unit
         }
-        val google = GoogleAccess(app)
         app.backupEngine = BackupEngine(
             store = phone.store, content = phone.content, settings = phone.settings, documents = DiskDocuments(), sealer = TestSealer, jobs = jobs, scope = scope,
-            files = temp.newFolder("private"), scratch = temp.newFolder("scratch"), google = google, accessFor = google::forAccount,
+            files = temp.newFolder("private"), scratch = temp.newFolder("scratch"), google = GoogleAccess(app),
             network = { Network.FREE }, freeBytes = { Long.MAX_VALUE }, device = "Test phone", appVersion = "1",
         )
     }

@@ -110,7 +110,7 @@ internal fun NotRecognisedCard(
             }
             if (onAll != null && AppTheme.bigText) AppText(from, style = AppTheme.type.meta, color = colors.inkSoft)
             // The message holds the amount too.
-            AppText(if (hidden) masked(item.message.body) else item.message.body, style = AppTheme.type.snippet, maxLines = 6)
+            AppText(if (hidden) masked(item.message.body) else item.message.body, style = AppTheme.type.words, maxLines = 6)
             Chips {
                 if (guess != null && !hidden) AnswerButton(stringResource(if (guess.incoming) R.string.plan_yes_received else R.string.plan_yes_paid, guess.amount.text())) {
                     onCorrect(Correction(amount = guess.amount, incoming = guess.incoming), false)

@@ -1,6 +1,8 @@
 package com.dhananjaytech.messages.ai
 
+import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.intel.ModelDirection
+import com.dhananjaytech.messages.intel.ModelMoney
 import com.dhananjaytech.messages.intel.ModelReading
 import com.dhananjaytech.messages.intel.ModelRole
 import kotlinx.serialization.json.Json
@@ -52,6 +54,29 @@ class Case(private val json: JsonObject) {
         return (heads + spans.zip(got.values).map { (want, have) -> want.conf - have.confidence }).maxOf(::abs)
     }
 
+    /**
+     * What an app would read in another way: a label or a value that is over its limit ("alone" in labels.json) on one side and
+     * missing or under the limit on the other, or a confidence of these more than 0.1 away. An answer under its limit is not used.
+     * Within 0.02 of a limit the rounding of the processor decides (seen on one phone: 2 values of 87 cases), no test can ask more.
+     */
+    internal fun usedOtherwise(got: ModelReading, limits: PackFile.Limits): List<String> {
+        val answer = json.getValue("answer").jsonObject
+        fun same(a: Float, b: Float, limit: Float) = maxOf(a, b) < limit + 0.02f || minOf(a, b) >= limit - 0.02f && abs(a - b) <= 0.1f
+        fun head(name: String, labels: List<String>, of: FloatArray, label: String, conf: Float): String? {
+            val want = answer.getValue(name).jsonPrimitive.content; val sure = answer.getValue("${name}_conf").jsonPrimitive.float
+            val (mine, other) = labels.indexOf(want) to labels.indexOf(label)
+            return if (if (mine == other) same(sure, conf, of[2 * mine]) else sure < of[2 * mine] + 0.02f && conf < of[2 * other] + 0.02f) null else "$name $want $sure -> $label $conf"
+        }
+        fun key(role: ModelRole, start: Int, end: Int) = "${role.name.lowercase()} $start-$end"
+        val want = spans.associate { key(it.role, it.start, it.end) to it.conf }; val have = got.values.associate { key(it.role, it.start, it.end) to it.confidence }
+        fun direction(it: ModelDirection) = if (it == ModelDirection.NONE) "-" else it.name.lowercase()
+        return listOfNotNull(
+            head("kind", MessageKind.entries.map { it.name }, limits.kind, got.kind.value.name, got.kind.confidence),
+            head("money", ModelMoney.entries.map { it.name.lowercase() }, limits.money, got.money.value.name.lowercase(), got.money.confidence),
+            head("direction", ModelDirection.entries.map(::direction), limits.direction, direction(got.direction.value), got.direction.confidence),
+        ) + (want.keys + have.keys).filterNot { same(want[it] ?: 0f, have[it] ?: 0f, limits.roles[2 * ModelRole.valueOf(it.substringBefore(' ').uppercase()).ordinal]) }.map { "$it ${want[it]} -> ${have[it]}" }
+    }
+
     fun checkReading(got: ModelReading) {
         val name = "\"$sender\" / \"${body.take(40)}\""
         val answer = json.getValue("answer").jsonObject
@@ -76,10 +101,11 @@ class Case(private val json: JsonObject) {
         fun all(file: String) = Json.parseToJsonElement(file).jsonArray.map { Case(it.jsonObject) }.also { assertTrue(it.size >= 20) }
 
         /** How far a phone's readings are from the Mac's, for the log. Never a text. */
-        fun onPhone(cases: List<Case>, got: List<ModelReading>): String {
+        internal fun onPhone(cases: List<Case>, got: List<ModelReading>, limits: PackFile.Limits): String {
             val far = cases.zip(got).map { (case, reading) -> case.distance(reading) }
             return "cases ${cases.size}: another label or span in ${far.count { it == null }}, a confidence more than 0.01 away in ${far.count { it != null && it > 0.01f }}, " +
-                "more than 0.05 away in ${far.count { it != null && it > 0.05f }}, largest distance ${far.filterNotNull().maxOrNull()}"
+                "more than 0.05 away in ${far.count { it != null && it > 0.05f }}, largest distance ${far.filterNotNull().maxOrNull()}, " +
+                "answers that an app could use and that differ: ${cases.zip(got).flatMapIndexed { i, (case, reading) -> case.usedOtherwise(reading, limits).map { "case $i $it" } }}"
         }
 
         /**
@@ -90,11 +116,13 @@ class Case(private val json: JsonObject) {
          * passes with the same labels and spans in nine of ten cases and, in those, no confidence more than 0.15 away.
          * Pieces, offsets and cuts depend on no processor and stay exact (`checkPieces`).
          */
-        fun checkOnPhone(cases: List<Case>, got: List<ModelReading>) {
+        internal fun checkOnPhone(cases: List<Case>, got: List<ModelReading>, limits: PackFile.Limits) {
             val far = cases.zip(got).map { (case, reading) -> case.distance(reading) }
             val same = far.count { it != null }
             assertTrue(same * 10 >= cases.size * 9, "the same labels and spans in only $same of ${cases.size} cases")
             assertTrue(far.filterNotNull().all { it <= 0.15f }, "a confidence is ${far.filterNotNull().maxOrNull()} away from the Mac's")
+            val other = cases.zip(got).flatMap { (case, reading) -> case.usedOtherwise(reading, limits) }
+            assertTrue(other.isEmpty(), "an app would read this in another way: $other")
         }
     }
 }

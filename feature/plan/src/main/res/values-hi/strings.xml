@@ -39,7 +39,6 @@
     <string name="plan_not_paid_named">%1$s नहीं चुकाया</string>
     <string name="plan_mark_done">पूरा मार्क करें</string>
     <string name="plan_mark_done_named">%1$s को पूरा मार्क करें</string>
-    <string name="plan_mark_received_named">%1$s मिल गया</string>
     <string name="plan_snooze_hour">1 घंटे के लिए स्नूज़ करें</string>
     <string name="plan_snooze_tomorrow">कल तक स्नूज़ करें</string>
     <string name="plan_snoozed_until">%1$s तक स्नूज़ है</string>
@@ -51,6 +50,9 @@
     <string name="plan_returned_on">वापस गया, %1$s</string>
     <string name="plan_expected_on">आना था, %1$s</string>
     <string name="plan_done_on">पूरा हुआ, %1$s</string>
+    <string name="plan_show_all">पूरा दिखाएं</string>
+    <string name="plan_older_message">इससे पहले का मैसेज</string>
+    <string name="plan_newer_message">इसके बाद का मैसेज</string>
     <string name="plan_open_message">मैसेज खोलें</string>
     <string name="plan_card_bill">कार्ड का बिल</string>
     <string name="plan_call_back">वापस कॉल करें</string>

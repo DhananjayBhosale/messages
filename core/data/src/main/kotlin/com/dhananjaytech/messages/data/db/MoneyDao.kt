@@ -45,6 +45,8 @@ interface MoneyDao {
             "COALESCE((SELECT a.sim FROM account a WHERE a.id = money_entry.account AND a.brand != ''), ${SimKey.UNKNOWN})) ORDER BY money_entry.at DESC, money_entry.`row` DESC LIMIT :limit",
     )
     fun recent(limit: Int, sim: Int, locked: String): Flow<List<MoneyWithMessage>>
+    /** Every name that a payment has in the lists. */
+    @Query("SELECT DISTINCT counterparty FROM money_entry WHERE counterparty IS NOT NULL") suspend fun names(): List<String>
     @Query("$ENTRY AND money_entry.`row` = :row") suspend fun entry(row: Long, locked: String): MoneyWithMessage?
     @Query("$ENTRY AND money_entry.`row` IN (:rows)") suspend fun entries(rows: List<Long>, locked: String): List<MoneyWithMessage>
     @Query(
@@ -68,6 +70,9 @@ interface MoneyDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(row: AccountRow)
     @Query("SELECT * FROM account WHERE id = :id") suspend fun account(id: String): AccountRow?
+    /** Narrow by the indexed sender first. The book checks the exact account, including wallets and closure notices. */
+    @Query("SELECT * FROM message WHERE chat = :chat AND at <= :at AND (at < :at OR `row` < :row) AND outgoing = 0 AND instr(insight, :ending) > 0 ORDER BY at DESC, `row` DESC LIMIT 500")
+    suspend fun accountMessages(chat: String, ending: String, at: Long, row: Long): List<MessageRow>
     /** The accounts whose payments, balance or bill come from this chat. */
     @Query(
         "SELECT account FROM message m JOIN money_entry e ON e.`row` = m.`row` WHERE m.conversation = :conversation AND account IS NOT NULL " +
@@ -82,16 +87,16 @@ interface MoneyDao {
     @Query("SELECT * FROM account WHERE brand != ''") suspend fun accountsNow(): List<AccountRow>
     /** Everything the messages said. An account that the user named, hid or gave a kind waits without a brand until a message speaks of it again. */
     @Transaction
-    suspend fun clearFacts() {
-        dropAccounts()
-        clearAccounts()
+    suspend fun clearFacts(id: String? = null) {
+        dropAccounts(id)
+        clearAccounts(id)
     }
-    @Query("DELETE FROM account WHERE hidden = 0 AND userName IS NULL AND userKind IS NULL") suspend fun dropAccounts()
+    @Query("DELETE FROM account WHERE (:id IS NULL OR id = :id) AND hidden = 0 AND userName IS NULL AND userKind IS NULL") suspend fun dropAccounts(id: String?)
     @Query(
         "UPDATE account SET brand = '', kind = 'OTHER', balance = NULL, balanceCurrency = NULL, balanceAt = NULL, due = NULL, dueCurrency = NULL, dueAt = NULL, closedAt = NULL, lastAt = NULL, " +
-            "paidOut = 0, paidAt = NULL, available = NULL, availableCurrency = NULL, availableAt = NULL",
+            "paidOut = 0, paidAt = NULL, available = NULL, availableCurrency = NULL, availableAt = NULL WHERE :id IS NULL OR id = :id",
     )
-    suspend fun clearAccounts()
+    suspend fun clearAccounts(id: String?)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(row: CorrectionRow)
     @Query("SELECT * FROM correction WHERE fingerprint = :fingerprint") suspend fun correction(fingerprint: Long): CorrectionRow?
@@ -112,16 +117,23 @@ interface ReminderDao {
     @Query("SELECT * FROM reminder WHERE id = :id") suspend fun byId(id: String): ReminderRow?
     @Query("SELECT * FROM reminder WHERE id = :id AND deleted = 0") fun watch(id: String): Flow<ReminderRow?>
     @Query("SELECT * FROM reminder WHERE deleted = 0") suspend fun now(): List<ReminderRow>
-    /** The payments that belong to a reminder. */
-    @Query("SELECT id, paidByFingerprint FROM reminder WHERE paidByFingerprint IS NOT NULL") suspend fun links(): List<PaidLink>
+    /** The payments that belong to a reminder. One that was wrong takes no payment away from the real bill. */
+    @Query("SELECT id, paidByFingerprint FROM reminder WHERE paidByFingerprint IS NOT NULL AND (deleted = 0 OR doneByUser = 1)") suspend fun links(): List<PaidLink>
     /** Open, or closed by a payment. What the user answered is final. */
     @Query("SELECT * FROM reminder WHERE kind IN ('BILL', 'CARD', 'INSURANCE') AND doneByUser = 0 AND deleted = 0") suspend fun billsNotAnswered(): List<ReminderRow>
-    @Query("SELECT * FROM reminder WHERE deleted = 0 AND (sourceFingerprint IS NULL OR edited = 1 OR doneByUser = 1 OR snoozedUntil IS NOT NULL)") suspend fun ofUser(): List<ReminderRow>
+    @Query("SELECT * FROM reminder WHERE (deleted = 0 AND sourceFingerprint IS NULL) OR edited = 1 OR doneByUser = 1 OR snoozedUntil IS NOT NULL OR repeat != 'NONE'") suspend fun ofUser(): List<ReminderRow>
     /** Also the ones that ended or were removed, and those that the user made something else. */
     @Query("SELECT * FROM reminder WHERE (kind = 'PARCEL' OR id LIKE 'parcel:%') AND senderKey = :chat AND sourceAt >= :since") suspend fun parcels(chat: String, since: Long): List<ReminderRow>
+    /** Who wrote about the parcel with this number, in capitals. */
+    @Query("SELECT DISTINCT senderKey FROM reminder WHERE (kind = 'PARCEL' OR id LIKE 'parcel:%') AND senderKey IS NOT NULL AND instr(upper(parts), :number) > 0") suspend fun parcelSenders(number: String): List<String>
+    /** All journeys of a booking (`bookingId`), also the removed ones. */
+    @Query("SELECT * FROM reminder WHERE id = :booking OR substr(id, 1, length(:booking) + 1) = :booking || ':'") suspend fun journeys(booking: String): List<ReminderRow>
     @Query("SELECT * FROM reminder WHERE (kind IN ('BILL', 'CARD', 'INSURANCE') OR id LIKE 'bill:%') AND sourceAt >= :since") suspend fun billsSince(since: Long): List<ReminderRow>
     @Query("SELECT * FROM reminder WHERE kind IN ('BILL', 'CARD', 'INSURANCE') AND senderKey = :chat AND at BETWEEN :from AND :until AND done = 0 AND deleted = 0") suspend fun billsBetween(chat: String, from: Long, until: Long): List<ReminderRow>
-    /** The reminder that was made from this message, by its fingerprint. */
-    @Query("SELECT * FROM reminder WHERE id NOT LIKE 'own:%' AND instr(parts, :fingerprint) > 0 LIMIT 1") suspend fun withMessage(fingerprint: String): ReminderRow?
+    /** Candidates only. A substring or a cancellation shared by several journeys is not enough. */
+    @Query("SELECT * FROM reminder WHERE id NOT LIKE 'own:%' AND (:deleted IS NULL OR deleted = :deleted) AND (sourceFingerprint = :fingerprint OR instr(parts, CAST(:fingerprint AS TEXT)) > 0)")
+    suspend fun withMessage(fingerprint: Long, deleted: Boolean?): List<ReminderRow>
+    /** What the user took away of the app's own reminders. */
+    @Query("SELECT * FROM reminder WHERE deleted = 1 AND id NOT LIKE 'own:%'") suspend fun removed(): List<ReminderRow>
     @Query("DELETE FROM reminder WHERE id = :id") suspend fun remove(id: String)
 }

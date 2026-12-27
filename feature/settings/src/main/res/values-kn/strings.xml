@@ -66,6 +66,7 @@
     <string name="settings_buttons">ಬಟನ್‌ಗಳು</string>
     <string name="settings_buttons_title">ಹೆಚ್ಚೆಂದರೆ ಮೂರು ಬಟನ್‌ಗಳು</string>
     <string name="settings_preview">ಮೆಸೇಜ್ ತೋರಿಸಿ</string>
+    <string name="settings_sticky">OTP ಹಾಗೇ ಇರಿಸಿ</string>
     <string name="settings_quiet">ರಾತ್ರಿ ಸೈಲೆಂಟ್</string>
     <string name="settings_quiet_hours">%1$s ರಿಂದ %2$s ವರೆಗೆ</string>
     <string name="settings_quiet_note">ಕೋಡ್‌ಗಳು, ವೈಯಕ್ತಿಕ ಮೆಸೇಜ್‌ಗಳು ಮತ್ತು ವಂಚನೆ ಎಚ್ಚರಿಕೆಗಳಿಗೆ ಆಗಲೂ ಸೌಂಡ್ ಬರುತ್ತದೆ.</string>
@@ -90,6 +91,8 @@
     <string name="settings_check_notifications">ನೋಟಿಫಿಕೇಶನ್ ಅನುಮತಿ</string>
     <string name="settings_check_sound">ನೋಟಿಫಿಕೇಶನ್ ಸೌಂಡ್</string>
     <string name="settings_check_battery">ಬ್ಯಾಟರಿ ನಿರ್ಬಂಧ ಇಲ್ಲ</string>
+    <string name="settings_check_battery_bad">ಬ್ಯಾಟರಿ ನಿರ್ಬಂಧ ಇದೆ</string>
+    <string name="settings_check_battery_look">ಬ್ಯಾಟರಿ ಸೆಟ್ಟಿಂಗ್ಸ್ ನೋಡಿ</string>
     <string name="settings_check_autostart">ಹಿನ್ನೆಲೆಯಲ್ಲಿ ಕೆಲಸ ಮಾಡುವುದು</string>
     <string name="settings_check_alarms">ಸಮಯಕ್ಕೆ ಸರಿಯಾಗಿ ರಿಮೈಂಡರ್‌ಗಳು</string>
     <string name="settings_check_sim">SIM ಕಾರ್ಡ್</string>
@@ -207,7 +210,6 @@
     <string name="settings_folder">ಫೋಲ್ಡರ್</string>
     <string name="settings_place_card">ಮೆಮೊರಿ ಕಾರ್ಡ್</string>
     <string name="settings_place_other">ಬೇರೊಂದು ಆ್ಯಪ್</string>
-    <string name="settings_drive">Google Drive</string>
     <string name="settings_last_backup">ಕೊನೆಯ ಬ್ಯಾಕಪ್</string>
     <string name="settings_not_yet">ಇನ್ನೂ ಇಲ್ಲ</string>
     <string name="settings_just_now">ಈಗಷ್ಟೇ</string>
@@ -248,8 +250,8 @@
     <string name="settings_restored_of">%2$s ರಲ್ಲಿ %1$s ಮರಳಿ ಬಂದಿವೆ</string>
     <string name="settings_restored_so_far">%1$s ಮರಳಿ ಬಂದಿವೆ</string>
     <string name="settings_progress">%1$s, %3$s ರಲ್ಲಿ %2$s</string>
-    <string name="settings_backup_note">ಮೆಸೇಜ್‌ಗಳು ಈ ಫೋನ್‌ನಲ್ಲೇ ಇರುತ್ತವೆ. Google Drive ಬ್ಯಾಕಪ್ ಮಾತ್ರ ಅವುಗಳನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡುತ್ತದೆ, ಅದೂ ಆನ್ ಇರುವಾಗ ಮಾತ್ರ.</string>
-    <string name="settings_backup_note_card">ಬ್ಯಾಕಪ್‌ಗಳು ಮೆಮೊರಿ ಕಾರ್ಡ್‌ಗೆ ಹೋಗುತ್ತವೆ. Google Drive ಬ್ಯಾಕಪ್ ಮಾತ್ರ ಮೆಸೇಜ್‌ಗಳನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡುತ್ತದೆ, ಅದೂ ಆನ್ ಇರುವಾಗ ಮಾತ್ರ.</string>
+    <string name="settings_backup_note">ಈ ಬ್ಯಾಕಪ್‌ಗಳು ಈ ಫೋನ್‌ನಲ್ಲೇ ಇರುತ್ತವೆ.</string>
+    <string name="settings_backup_note_card">ಈ ಬ್ಯಾಕಪ್‌ಗಳು ಮೆಮೊರಿ ಕಾರ್ಡ್‌ಗೆ ಹೋಗುತ್ತವೆ.</string>
     <string name="settings_backup_note_app">ಈ ಬ್ಯಾಕಪ್‌ಗಳು %1$s ಆ್ಯಪ್‌ನಲ್ಲಿ ಇರುತ್ತವೆ, ಅದು ಅವುಗಳನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಬಹುದು.</string>
     <string name="settings_more">ಇನ್ನಷ್ಟು ಆಯ್ಕೆಗಳು</string>
     <string name="settings_schedule">ತಾನಾಗಿಯೇ ಬ್ಯಾಕಪ್</string>
@@ -266,12 +268,14 @@
     <string name="settings_export">ಎಕ್ಸ್‌ಪೋರ್ಟ್</string>
     <string name="settings_exported">ಫೈಲ್ ಸೇವ್ ಆಗಿದೆ</string>
     <string name="settings_drive_ask">Google Drive ಗೆ ಬ್ಯಾಕಪ್ ಮಾಡಬೇಕೆ?</string>
-    <string name="settings_drive_what">ನಿಮ್ಮ ಮೆಸೇಜ್‌ಗಳು ನಿಮ್ಮದೇ Google Drive ಗೆ ಅಪ್‌ಲೋಡ್ ಆಗುತ್ತವೆ.</string>
+    <string name="settings_drive_what">ನಿಮ್ಮ ಮೆಸೇಜ್‌ಗಳು ಈ ಫೋನ್‌ನಲ್ಲೇ ಎನ್‌ಕ್ರಿಪ್ಟ್ ಆಗಿ, ನಿಮ್ಮದೇ Google Drive ಗೆ ಅಪ್‌ಲೋಡ್ ಆಗುತ್ತವೆ.</string>
+    <string name="settings_drive_password_why">Google Drive ನಲ್ಲಿರುವ ಬ್ಯಾಕಪ್‌ಗಳು ಈ ಪಾಸ್‌ವರ್ಡ್‌ನಿಂದ ಎನ್‌ಕ್ರಿಪ್ಟ್ ಆಗುತ್ತವೆ. ಪಾಸ್‌ವರ್ಡ್ ಮತ್ತು ರಿಕವರಿ ಕೀ ಎರಡೂ ಕಳೆದುಹೋದರೆ, ಯಾರಿಗೂ ಅವನ್ನು ತೆರೆಯಲು ಆಗುವುದಿಲ್ಲ.</string>
+    <string name="settings_password_remove_drive">Google Drive ಗೆ ಬ್ಯಾಕಪ್ ನಿಲ್ಲುತ್ತದೆ.</string>
+    <string name="settings_drive_copies">Google Drive ಬ್ಯಾಕಪ್‌ಗಳು</string>
+    <string name="settings_drive_delete_all">Google Drive ನಲ್ಲಿರುವ ಎಲ್ಲಾ ಬ್ಯಾಕಪ್‌ಗಳನ್ನು ಅಳಿಸಿ</string>
+    <string name="settings_sign_out">ಸೈನ್ ಔಟ್ ಮಾಡಿ</string>
     <string name="settings_choose_account">ಖಾತೆ ಆರಿಸಿ</string>
     <string name="settings_choose_folder">ಫೋಲ್ಡರ್ ಆರಿಸಿ</string>
-    <string name="settings_error_network">ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕ ಇಲ್ಲ</string>
-    <string name="settings_error_wifi">Wi-Fi ಸಂಪರ್ಕ ಇಲ್ಲ</string>
-    <string name="settings_error_sign_in">Google Drive ಗೆ ಮತ್ತೆ ಸೈನ್ ಇನ್ ಮಾಡಿ</string>
     <string name="settings_error_space">ಬ್ಯಾಕಪ್‌ಗೆ ಸಾಕಷ್ಟು ಜಾಗ ಇಲ್ಲ</string>
     <string name="settings_error_phone_space">ಫೋನ್‌ನಲ್ಲಿ ಸಾಕಷ್ಟು ಜಾಗ ಇಲ್ಲ</string>
     <string name="settings_free_up">ಜಾಗ ಮಾಡಿ</string>
@@ -285,8 +289,6 @@
     <string name="settings_error_not_set_up">ಈ ಆವೃತ್ತಿಯಲ್ಲಿ Google Drive ಸೆಟಪ್ ಆಗಿಲ್ಲ</string>
     <string name="settings_error_password_needed">ಬ್ಯಾಕಪ್‌ಗಳಿಗೆ ಪಾಸ್‌ವರ್ಡ್ ಬೇಕು</string>
     <string name="settings_error_newer">ಈ ಬ್ಯಾಕಪ್ ಆ್ಯಪ್‌ನ ಹೊಸ ಆವೃತ್ತಿಯದ್ದು</string>
-    <string name="settings_error_default">ಡೀಫಾಲ್ಟ್ SMS ಆ್ಯಪ್ ಮಾತ್ರ ಮೆಸೇಜ್‌ಗಳನ್ನು ಮರಳಿ ತರಬಲ್ಲದು</string>
-    <string name="settings_error_no_drive_backup">Google Drive ನಲ್ಲಿ ಬ್ಯಾಕಪ್ ಸಿಗಲಿಲ್ಲ</string>
     <string name="settings_password">ಪಾಸ್‌ವರ್ಡ್</string>
     <string name="settings_new_password">ಹೊಸ ಪಾಸ್‌ವರ್ಡ್</string>
     <string name="settings_password_again">ಅದೇ ಪಾಸ್‌ವರ್ಡ್ ಮತ್ತೊಮ್ಮೆ</string>
@@ -317,7 +319,6 @@
     <string name="settings_fact_pictures">ಸೇರಿಸಬೇಕಾದ ಫೋಟೋಗಳು</string>
     <string name="settings_not_in_backup">ಈ ಬ್ಯಾಕಪ್‌ನಲ್ಲಿ ಇಲ್ಲ</string>
     <string name="settings_import_pictures">ಸೇರಿಸಿದ ಫೋಟೋಗಳು</string>
-    <string name="settings_reading_drive">Google Drive ನಲ್ಲಿ ಹುಡುಕಲಾಗುತ್ತಿದೆ</string>
     <string name="settings_delete_backup">ಈ ಬ್ಯಾಕಪ್ ಅಳಿಸಬೇಕೆ?</string>
     <string name="settings_delete_named">%1$s ಅಳಿಸಿ</string>
     <string name="settings_fact_dates">ದಿನಾಂಕಗಳು</string>
@@ -335,13 +336,15 @@
     <string name="settings_policy">ಗೌಪ್ಯತೆ ನೀತಿ</string>
     <string name="settings_policy_web">ವೆಬ್‌ನಲ್ಲಿ ತೆರೆಯಿರಿ</string>
     <string-array name="settings_policy_text">
-        <item>ನಿಮ್ಮ ಮೆಸೇಜ್‌ಗಳು ಈ ಫೋನ್‌ನಲ್ಲೇ ಇರುತ್ತವೆ. ಅವುಗಳನ್ನು ವಿಂಗಡಿಸಲು, ಕೋಡ್, ಬಿಲ್ ಮತ್ತು ಪ್ರಯಾಣಗಳನ್ನು ಹುಡುಕಲು ಹಾಗೂ ವಂಚನೆಯ ಬಗ್ಗೆ ನಿಮ್ಮನ್ನು ಎಚ್ಚರಿಸಲು ಆ್ಯಪ್ ಅವುಗಳನ್ನು ಇಲ್ಲೇ ಓದುತ್ತದೆ. ಅವುಗಳನ್ನು ಯಾರಿಗೂ ಕಳುಹಿಸುವುದಿಲ್ಲ, ಈ ಆ್ಯಪ್ ತಯಾರಿಸುವವರಿಗೂ ಕಳುಹಿಸುವುದಿಲ್ಲ.</item>
+        <item>ಆ್ಯಪ್ ನಿಮ್ಮ ಮೆಸೇಜ್‌ಗಳನ್ನು ಈ ಫೋನ್‌ನಲ್ಲೇ ಓದಿ ವಿಂಗಡಿಸುತ್ತದೆ. ಕೋಡ್‌ಗಳು, ಬಿಲ್‌ಗಳು ಮತ್ತು ಪ್ರಯಾಣಗಳನ್ನು ಹುಡುಕಲು ಹಾಗೂ ವಂಚನೆಯ ಬಗ್ಗೆ ಎಚ್ಚರಿಸಲು ಇದು ಬೇಕು. ಆ್ಯಪ್ ತಯಾರಿಸುವವರಿಗೆ ಅವು ಸಿಗುವುದಿಲ್ಲ.</item>
         <item>ಖಾತೆ ಇಲ್ಲ, ಜಾಹೀರಾತು ಇಲ್ಲ, ಟ್ರ್ಯಾಕಿಂಗ್ ಇಲ್ಲ. ನೀವು ಆ್ಯಪ್ ಅನ್ನು ಹೇಗೆ ಬಳಸುತ್ತೀರಿ ಎಂಬ ಮಾಹಿತಿಯನ್ನು ಅದು ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ.</item>
-        <item>Google Drive ಬ್ಯಾಕಪ್‌ಗಾಗಿ ಮಾತ್ರ ಆ್ಯಪ್ ಇಂಟರ್ನೆಟ್ ಬಳಸುತ್ತದೆ, ಅದೂ ನೀವು ಅದನ್ನು ಆನ್ ಮಾಡಿದರೆ ಮಾತ್ರ. ಬ್ಯಾಕಪ್ ನಿಮ್ಮದೇ Google ಖಾತೆಗೆ ಹೋಗುತ್ತದೆ. ಪಾಸ್‌ವರ್ಡ್ ಹಾಕಿದರೆ, ಬೇರೆ ಯಾರಿಗೂ ಅದನ್ನು ಓದಲು ಆಗುವುದಿಲ್ಲ.</item>
-        <item>ಎಲ್ಲಾ SMS ಆ್ಯಪ್‌ಗಳಂತೆಯೇ, SMS ಮತ್ತು ಫೋಟೋ ಮೆಸೇಜ್‌ಗಳು ನಿಮ್ಮ ಮೊಬೈಲ್ ಆಪರೇಟರ್ ಮೂಲಕ ಹೋಗುತ್ತವೆ.</item>
-        <item>ಹೆಸರುಗಳನ್ನು ತೋರಿಸಲು ಸಂಪರ್ಕಗಳನ್ನು ಬಳಸಲಾಗುತ್ತದೆ. ಅವುಗಳನ್ನು ಕಾಪಿ ಮಾಡುವುದಿಲ್ಲ, ಕಳುಹಿಸುವುದೂ ಇಲ್ಲ.</item>
-        <item>ನೀವು ಎಲ್ಲವನ್ನೂ ಅಳಿಸಬಹುದು: ಮೆಸೇಜ್‌ಗಳನ್ನು ಆ್ಯಪ್‌ನಲ್ಲಿ ಅಳಿಸಿ, ಬ್ಯಾಕಪ್‌ಗಳನ್ನು “ಬ್ಯಾಕಪ್” ಪುಟದಲ್ಲಿ ಅಳಿಸಿ, ಮತ್ತು ಎಲ್ಲಾ ಸೆಟ್ಟಿಂಗ್ಸ್ ಅಳಿಸಲು ಆ್ಯಪ್ ಅನ್ನು ಫೋನ್‌ನಿಂದ ತೆಗೆದುಹಾಕಿ.</item>
+        <item>Google Drive ಬ್ಯಾಕಪ್‌ಗಾಗಿ ಮಾತ್ರ ಆ್ಯಪ್ ಇಂಟರ್ನೆಟ್ ಬಳಸುತ್ತದೆ, ಅದೂ ನೀವು ಅದನ್ನು ಆನ್ ಮಾಡಿದರೆ ಮಾತ್ರ. ಬ್ಯಾಕಪ್ ನಿಮ್ಮದೇ Google ಖಾತೆಗೆ ಹೋಗುತ್ತದೆ. ಅದು ಯಾವಾಗಲೂ ನಿಮ್ಮ ಪಾಸ್‌ವರ್ಡ್‌ನಿಂದ ಎನ್‌ಕ್ರಿಪ್ಟ್ ಆಗಿರುತ್ತದೆ, ಆದ್ದರಿಂದ ಬೇರೆ ಯಾರಿಗೂ ಅದನ್ನು ಓದಲು ಆಗುವುದಿಲ್ಲ.</item>
+        <item>ಬ್ಯಾಕಪ್‌ಗಳು ಮತ್ತು ಎಕ್ಸ್‌ಪೋರ್ಟ್‌ಗಳು ನೀವು ಆಯ್ಕೆ ಮಾಡಿದ ಜಾಗಕ್ಕೆ ಹೋಗುತ್ತವೆ. ಆ ಜಾಗ ಕ್ಲೌಡ್ ಆ್ಯಪ್‌ನಂತಹ ಬೇರೆ ಆ್ಯಪ್‌ನದ್ದಾಗಿದ್ದರೆ, ಅದು ಅವುಗಳನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಬಹುದು. ಪಾಸ್‌ವರ್ಡ್ ಇಲ್ಲದಿದ್ದರೆ, ಫೈಲ್ ಸಿಕ್ಕ ಯಾರಾದರೂ ಅದನ್ನು ಓದಬಹುದು. ಎಕ್ಸ್‌ಪೋರ್ಟ್‌ಗಳಿಗೆ ಎಂದಿಗೂ ಪಾಸ್‌ವರ್ಡ್ ಇರುವುದಿಲ್ಲ.</item>
+        <item>ಎಲ್ಲ SMS ಆ್ಯಪ್‌ಗಳಂತೆ, SMS ಮತ್ತು ಫೋಟೋ ಮೆಸೇಜ್‌ಗಳು ನಿಮ್ಮ ಮೊಬೈಲ್ ಕಂಪನಿಯ ಮೂಲಕ ಹೋಗುತ್ತವೆ. ನೀವು ಕಳುಹಿಸುವ, ಹಂಚಿಕೊಳ್ಳುವ ಅಥವಾ ವರದಿ ಮಾಡುವ ವಿಷಯ ಫೋನ್‌ನಿಂದ ಹೊರಗೆ ಹೋಗುತ್ತದೆ.</item>
+        <item>ಹೆಸರು ಮತ್ತು ಫೋಟೋಗಳನ್ನು ತೋರಿಸಲು ಸಂಪರ್ಕಗಳನ್ನು ಬಳಸಲಾಗುತ್ತದೆ. ಆ್ಯಪ್ ಅವುಗಳ ಪ್ರತಿಯನ್ನು ಈ ಫೋನ್‌ನಲ್ಲಿ ಇಡುತ್ತದೆ. ನೀವು ಮೆಸೇಜ್‌ಗೆ ಸೇರಿಸಿದಾಗ ಮಾತ್ರ ಸಂಪರ್ಕ ಕಳುಹಿಸಲಾಗುತ್ತದೆ.</item>
+        <item>ಮೆಸೇಜ್‌ಗಳನ್ನು ಆ್ಯಪ್‌ನಲ್ಲಿ ಮತ್ತು ಬ್ಯಾಕಪ್‌ಗಳನ್ನು ಅವುಗಳ ಫೋಲ್ಡರ್‌ನಲ್ಲಿ ಅಳಿಸಬಹುದು. ಆ್ಯಪ್ ತೆಗೆದರೆ ಅದರ ಸೆಟ್ಟಿಂಗ್‌ಗಳು ಮತ್ತು ಅದು ಕಂಡುಕೊಂಡ ಮಾಹಿತಿ ಅಳಿಸಿಹೋಗುತ್ತವೆ.</item>
     </string-array>
+    <string name="settings_policy_offline">ಈ ಆವೃತ್ತಿಗೆ ಇಂಟರ್ನೆಟ್ ಅನುಮತಿ ಇಲ್ಲ.</string>
     <string name="settings_source">ಸೋರ್ಸ್ ಕೋಡ್</string>
     <string name="settings_report">ಸಮಸ್ಯೆ ತಿಳಿಸಿ</string>
     <string name="settings_rate">ಆ್ಯಪ್‌ಗೆ ರೇಟಿಂಗ್ ನೀಡಿ</string>
@@ -351,8 +354,9 @@
     <string name="settings_reset_ask">ಎಲ್ಲಾ ಸೆಟ್ಟಿಂಗ್ಸ್ ರೀಸೆಟ್ ಮಾಡಬೇಕೆ?</string>
     <string name="settings_reset_what">ನಿಮ್ಮ ಮೆಸೇಜ್‌ಗಳು ಹಾಗೆಯೇ ಇರುತ್ತವೆ. ಲುಕ್, ಟ್ಯಾಬ್‌ಗಳು, ಸಹಿ, ತ್ವರಿತ ಉತ್ತರಗಳು ಮತ್ತು ಆ್ಯಪ್ ಲಾಕ್ ಮೊದಲಿನ ಸ್ಥಿತಿಗೆ ಹೋಗುತ್ತವೆ.</string>
     <string name="settings_reset_done">ಸೆಟ್ಟಿಂಗ್ಸ್ ರೀಸೆಟ್ ಆಗಿದೆ</string>
-    <string name="settings_privacy_phone">ಮೆಸೇಜ್‌ಗಳು ಈ ಫೋನ್‌ನಲ್ಲೇ ಇರುತ್ತವೆ</string>
-    <string name="settings_privacy_online">Google Drive ಬ್ಯಾಕಪ್‌ಗಾಗಿ ಮಾತ್ರ ಆ್ಯಪ್ ಇಂಟರ್ನೆಟ್ ಬಳಸುತ್ತದೆ, ಅದೂ ನೀವು ಅದನ್ನು ಆನ್ ಮಾಡಿದರೆ ಮಾತ್ರ</string>
+    <string name="settings_privacy_phone">ಮೆಸೇಜ್‌ಗಳನ್ನು ಈ ಫೋನ್‌ನಲ್ಲೇ ವಿಂಗಡಿಸಲಾಗುತ್ತದೆ</string>
+    <string name="settings_privacy_online">ನಿಮ್ಮದೇ Google Drive ಗೆ ಎನ್‌ಕ್ರಿಪ್ಟ್ ಮಾಡಿದ ಬ್ಯಾಕಪ್‌ಗಾಗಿ ಮಾತ್ರ ಆ್ಯಪ್ ಇಂಟರ್ನೆಟ್ ಬಳಸುತ್ತದೆ, ಅದೂ ನೀವು ಅದನ್ನು ಆನ್ ಮಾಡಿದರೆ ಮಾತ್ರ</string>
+    <string name="settings_privacy_offline">ಆ್ಯಪ್‌ಗೆ ಇಂಟರ್ನೆಟ್ ಅನುಮತಿ ಇಲ್ಲ</string>
     <string name="settings_privacy_tracking">ಜಾಹೀರಾತು ಇಲ್ಲ, ಟ್ರ್ಯಾಕಿಂಗ್ ಇಲ್ಲ</string>
     <string name="settings_licences">ಫಾಂಟ್‌ಗಳು ಮತ್ತು ಲೈಸೆನ್ಸ್‌ಗಳು</string>
     <string name="settings_show_developer">ಡೆವಲಪರ್ ಆಯ್ಕೆಗಳನ್ನು ತೋರಿಸಿ</string>

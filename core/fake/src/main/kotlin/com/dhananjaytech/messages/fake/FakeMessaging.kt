@@ -5,6 +5,7 @@ import androidx.paging.LoadStates
 import androidx.paging.PagingData
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.ComposerRepository
+import com.dhananjaytech.messages.model.ChatName
 import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.ConversationAction
 import com.dhananjaytech.messages.model.ConversationFilter
@@ -23,6 +24,7 @@ import com.dhananjaytech.messages.model.RuleCondition
 import com.dhananjaytech.messages.model.RuleSource
 import com.dhananjaytech.messages.model.SendCost
 import com.dhananjaytech.messages.model.SendRequest
+import com.dhananjaytech.messages.model.SimFilter
 import com.dhananjaytech.messages.model.SortRule
 import com.dhananjaytech.messages.model.UndoKind
 import com.dhananjaytech.messages.model.defaultCategory
@@ -44,6 +46,11 @@ internal fun <T : Any> onePage(list: List<T>): PagingData<T> = PagingData.from(l
 internal class FakeConversations(private val graph: FakeAppGraph) : ConversationRepository {
     private val db get() = graph.db
 
+    override fun lockChoices(first: Set<ConversationId>): Flow<PagingData<ChatName>> = db.map { d ->
+        val locked = d.conversations.filter { it.id in first }.map { d.view(it) }.sortedByDescending { it.last?.at ?: 0 }
+        (locked + d.list(ConversationFilter()).filter { it.id !in first }).map { ChatName(it.id, it.title, it.kind == ConversationKind.GROUP) }
+    }.distinctUntilChanged().map { onePage(it) }
+
     override fun paged(filter: ConversationFilter): Flow<PagingData<Conversation>> =
         db.map { it.list(filter) }.distinctUntilChanged().map { onePage(it) }
 
@@ -53,24 +60,26 @@ internal class FakeConversations(private val graph: FakeAppGraph) : Conversation
     override fun count(filter: ConversationFilter): Flow<Int> = db.map { it.list(filter).size }.distinctUntilChanged()
 
     override fun conversation(id: ConversationId): Flow<Conversation?> =
-        db.map { d -> d.conversations.firstOrNull { it.id == id }?.let { d.view(it) } }.distinctUntilChanged()
+        db.map { d -> d.conversations.firstOrNull { it.id == id }?.let { d.view(it).copy(readThrough = d.messages.size.toLong()) } }.distinctUntilChanged()
 
     override fun siblings(id: ConversationId): Flow<List<Conversation>> = db.map { d ->
         val key = d.conversations.firstOrNull { it.id == id }?.groupKey
         if (key == null) emptyList() else d.conversations.filter { it.groupKey == key && it.id != id }.map { d.view(it) }
     }.distinctUntilChanged()
 
-    override suspend fun apply(ids: Set<ConversationId>, action: ConversationAction) {
+    override suspend fun apply(ids: Set<ConversationId>, action: ConversationAction) = apply(ids, action, SimFilter.All)
+
+    override suspend fun apply(ids: Set<ConversationId>, action: ConversationAction, sim: SimFilter) {
         val now = graph.clock.now()
         val binOn = graph.settings.settings.value.bin.on
         fun FakeDb.chats(change: (Conversation) -> Conversation) = copy(conversations = conversations.map { if (it.id in ids) change(it) else it })
         fun FakeDb.texts(live: Boolean, change: (Message) -> Message?) =
-            copy(messages = messages.mapNotNull { if (it.conversationId in ids && (it.binnedAt == null) == live) change(it) else it })
+            copy(messages = messages.mapNotNull { if (it.conversationId in ids && (it.binnedAt == null) == live && sim.matches(it)) change(it) else it })
         val next: (FakeDb) -> FakeDb = { d ->
             when (action) {
                 ConversationAction.MARK_READ -> d.texts(true) { it.copy(read = true) }
                 ConversationAction.MARK_UNREAD -> {
-                    val newest = ids.mapNotNull { id -> d.messages.filter { it.conversationId == id && !it.outgoing && it.binnedAt == null }.maxByOrNull { it.at }?.id }
+                    val newest = ids.mapNotNull { id -> d.messages.filter { it.conversationId == id && !it.outgoing && it.binnedAt == null && sim.matches(it) }.maxByOrNull { it.at }?.id }
                     d.copy(messages = d.messages.map { if (it.id in newest) it.copy(read = false) else it })
                 }
                 ConversationAction.PIN -> d.chats { it.copy(pinned = true) }
@@ -86,7 +95,7 @@ internal class FakeConversations(private val graph: FakeAppGraph) : Conversation
                     beforeSpam = d.beforeSpam + d.conversations.filter { it.id in ids && it.category != CategoryId.SPAM }.map { it.id to it.category },
                 ).chats { it.copy(category = CategoryId.SPAM, blocked = it.blocked || action == ConversationAction.BLOCK) }
                 ConversationAction.NOT_SPAM, ConversationAction.UNBLOCK -> d.chats { c ->
-                    val back = d.beforeSpam[c.id] ?: d.view(c).last?.insight?.kind?.defaultCategory()?.takeIf { it != CategoryId.SPAM } ?: CategoryId.PERSONAL
+                    val back = d.beforeSpam[c.id] ?: d.view(c).last?.insight?.defaultCategory()?.takeIf { it != CategoryId.SPAM } ?: CategoryId.PERSONAL
                     c.copy(category = if (c.category == CategoryId.SPAM) back else c.category, blocked = false)
                 }
             }
@@ -108,7 +117,8 @@ internal class FakeConversations(private val graph: FakeAppGraph) : Conversation
     override suspend fun move(ids: Set<ConversationId>, to: CategoryId, always: Boolean) = graph.change(UndoKind.MOVE, ids.size) { d ->
         val moved = d.conversations.filter { it.id in ids }
         val newRules = if (!always) emptyList() else moved.map { c ->
-            SortRule("rule-${c.id.value}", to, listOf(RuleCondition.SenderIs(c.groupKey ?: c.senderIds.first())), source = RuleSource.CORRECTION)
+            val tab = if (c.kind != ConversationKind.COMPANY) null else RuleCondition.InTab(d.view(c).last?.tab() ?: c.category)
+            SortRule("rule-${c.id.value}", to, listOfNotNull(RuleCondition.SenderIs(c.groupKey ?: c.senderIds.first()), tab), source = RuleSource.CORRECTION)
         }
         d.copy(
             conversations = d.conversations.map { if (it.id in ids) it.copy(category = to) else it },
@@ -116,12 +126,18 @@ internal class FakeConversations(private val graph: FakeAppGraph) : Conversation
         )
     }
 
-    override suspend fun markRead(id: ConversationId) =
-        db.update { d -> d.copy(messages = d.messages.map { if (it.conversationId == id && it.binnedAt == null && !it.read) it.copy(read = true) else it }) }
+    /** The dummy companies have one message in each chat. */
+    override suspend fun moveMessage(id: MessageId, to: CategoryId) { db.value.messages.firstOrNull { it.id == id }?.let { move(setOf(it.conversationId), to, always = false) } }
+
+    override suspend fun markRead(id: ConversationId, through: Conversation?) = db.update { d ->
+        d.copy(messages = d.messages.mapIndexed { index, message ->
+            if ((through == null || index < requireNotNull(through.readThrough)) && message.conversationId == id && message.binnedAt == null && !message.read) message.copy(read = true) else message
+        })
+    }
 
     override fun ids(filter: ConversationFilter): Flow<Set<ConversationId>> = db.map { d -> d.list(filter).mapTo(HashSet()) { it.id } }.distinctUntilChanged()
 
-    override suspend fun markAllRead(filter: ConversationFilter) = apply(db.value.list(filter).map { it.id }.toSet(), ConversationAction.MARK_READ)
+    override suspend fun markAllRead(filter: ConversationFilter) = apply(db.value.list(filter).map { it.id }.toSet(), ConversationAction.MARK_READ, filter.sim)
 
     override suspend fun findOrCreate(recipients: List<String>): ConversationId {
         val wanted = recipients.map { it.filter(Char::isLetterOrDigit) }.toSet()
@@ -179,6 +195,8 @@ internal class FakeMessages(private val graph: FakeAppGraph) : MessageRepository
         }
     }
 
+    override fun isSending(): Flow<Boolean> = db.map { d -> d.messages.any { it.state == DeliveryState.HELD || it.state == DeliveryState.SENDING } }.distinctUntilChanged()
+
     override suspend fun emptyBin() = db.update { d -> d.copy(messages = d.messages.filter { it.binnedAt == null }) }
 }
 
@@ -220,7 +238,7 @@ internal class FakeComposer(private val graph: FakeAppGraph) : ComposerRepositor
         }
         val id = MessageId("sent-${nextId++}")
         val message = Message(
-            id = id, conversationId = chat.id, address = chat.participants.first().address, body = request.body.signed(signature),
+            id = id, conversationId = chat.id, address = chat.participants.first().address, body = if (request.unsigned) request.body else request.body.signed(signature),
             at = now + nextId, outgoing = true, state = state, simId = request.simId,
             sendAt = request.sendAt ?: (now + delayMs).takeIf { state == DeliveryState.HELD },
         )

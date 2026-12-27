@@ -1,6 +1,7 @@
 package com.dhananjaytech.messages.design.component
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -15,18 +16,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.design.icon.LineIcons
+import com.dhananjaytech.messages.design.motion.AppMotion
 import com.dhananjaytech.messages.design.motion.Springs
 import com.dhananjaytech.messages.design.theme.AppTheme
 
@@ -109,21 +110,53 @@ fun ComposeButton(expanded: Boolean, label: String, onClick: () -> Unit, modifie
 @Composable
 fun composeExpandsOn(list: LazyListState): State<Boolean> {
     val expanded = remember(list) { mutableStateOf(true) }
-    LaunchedEffect(list) {
-        var lastIndex = list.firstVisibleItemIndex
-        var lastOffset = list.firstVisibleItemScrollOffset
-        snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.collect { (index, offset) ->
-            val moved = if (index == lastIndex) offset - lastOffset else (index - lastIndex) * 1000
-            when {
-                index == 0 && offset < 24 -> expanded.value = true
-                moved > 6 -> expanded.value = false
-                moved < -10 -> expanded.value = true
+    val threshold = with(LocalDensity.current) { 12.dp.toPx() }
+    LaunchedEffect(list, threshold) {
+        var distance = 0
+        var previousKey: Any? = null
+        var previousOffset = 0
+        snapshotFlow { list.layoutInfo to list.isScrollInProgress }.collect { (info, scrolling) ->
+            // Save the offset itself. Compose can mutate a visible item's coordinates in place.
+            val current = info.visibleItemsInfo.firstOrNull { it.key == previousKey }
+            val delta = if (current == null) 0 else previousOffset - current.offset
+            val anchor = info.visibleItemsInfo.let { it.getOrNull(it.size / 2) }
+            previousKey = anchor?.key
+            previousOffset = anchor?.offset ?: 0
+            if (!list.canScrollBackward) expanded.value = true
+            if (!scrolling) {
+                distance = 0
+                return@collect
             }
-            if (kotlin.math.abs(moved) > 5) {
-                lastIndex = index
-                lastOffset = offset
-            }
+            if (delta > 0 && distance < 0 || delta < 0 && distance > 0) distance = 0
+            distance += delta
+            if (distance >= threshold && list.canScrollBackward) expanded.value = false
+            if (distance <= -threshold) expanded.value = true
         }
     }
     return expanded
+}
+
+/** Remember just the first viewport. A reselect can glide the exact distance back even
+ * when item zero is a tiny header that has already scrolled out of sight. */
+@Composable
+fun rememberScrollToStart(list: LazyListState): suspend (AppMotion) -> Unit {
+    val starts = remember(list) { mutableMapOf<Any, Int>() }
+    LaunchedEffect(list) {
+        snapshotFlow { if (list.canScrollBackward) null else list.layoutInfo }.collect { info ->
+            if (info != null) {
+                starts.clear()
+                for (row in info.visibleItemsInfo) starts[row.key] = row.offset
+            }
+        }
+    }
+    return { motion ->
+        val info = list.layoutInfo
+        val row = info.visibleItemsInfo.firstOrNull()
+        val distance = row?.let { starts[it.key]?.minus(it.offset) }
+        if (motion.full && distance != null && distance in 1..info.viewportSize.height) {
+            list.animateScrollBy(-distance.toFloat(), motion.tween(AppMotion.Standard))
+        }
+        // New data, restored position or a longer distance: go straight to the start.
+        if (list.canScrollBackward) list.scrollToItem(0)
+    }
 }

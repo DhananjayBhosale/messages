@@ -3,6 +3,7 @@ package com.dhananjaytech.messages.plan
 import com.dhananjaytech.messages.fake.FakeAppGraph
 import com.dhananjaytech.messages.fake.FakeData
 import com.dhananjaytech.messages.intel.Detail
+import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.model.AccountId
 import com.dhananjaytech.messages.model.MessageId
@@ -204,6 +205,12 @@ class LogicTest {
     }
 
     @Test fun draftReadsTheMessage() {
+        // A code, or an amount that is hidden, never becomes the title.
+        val code = message("m2").let { it.copy(body = "Your OTP is 482916 or 730154", insight = it.insight?.copy(kind = MessageKind.OTP, detail = null)) }
+        assertEquals("Sample Bank", draftFrom(code, FakeData.NOW, zone, "Sample Bank").title)
+        val balance = code.copy(body = "Balance INR 2450", insight = null)
+        assertEquals("Sample Bank", draftFrom(balance, FakeData.NOW, zone, "Sample Bank", hidesAmounts = true).title)
+        assertEquals("Balance INR 2450", draftFrom(balance, FakeData.NOW, zone, "Sample Bank").title)
         assertEquals(ReminderKind.FILM, draftFrom(message("m16"), FakeData.NOW, zone).kind)
         assertEquals(ReminderKind.DOCTOR, draftFrom(message("m17"), FakeData.NOW, zone).kind)
         fun typed(type: Detail.Event.Type) = message("m17").let { m -> draftFrom(m.copy(insight = m.insight!!.copy(detail = (m.insight!!.detail as Detail.Event).copy(type = type))), FakeData.NOW, zone).kind }

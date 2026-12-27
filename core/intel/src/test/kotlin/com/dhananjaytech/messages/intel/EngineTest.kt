@@ -64,6 +64,44 @@ class EngineTest {
         assertTrue(payment("Rs 700 debited from A/c XX5520 on 24 Dec.").directionSure)
     }
 
+    @Test fun the_seat_of_a_train_is_read_with_the_word_berth() {
+        fun seats(body: String) = (read("JM-IRCTCI-S", body).detail as? Detail.Trip)?.seats
+        assertEquals(listOf("B2 34"), seats("PNR 4418820917, Train 12627 Karnataka Express, 28 Dec, NDLS to SBC, Coach B2 Berth 34, CNF. Fare Rs 2140"))
+        assertEquals(listOf("B2 34"), seats("PNR 4418820917, Train 12627, 28 Dec, NDLS to SBC, Coach: B2, Berth No: 34, CNF"))
+        assertEquals(listOf("B2 34"), seats("PNR 4418820917, Train 12627, 28 Dec, NDLS to SBC, Coach B2 Seat 34, CNF"))
+        assertEquals(listOf("S4 22"), seats("PNR 4418820917: train 12627 NDLS to SBC, coach S4, berth 22. Leaves at 6:10 am on 28 Dec."))
+        assertEquals(listOf("S7 33", "S7 36"), seats("PNR 4418820917, train 12627, 28 Dec, NDLS to SBC. Coach S7 berth no 33, S7 berth 36. Confirmed"))
+        assertEquals(listOf("B2 34", "B2 35"), seats("PNR 4418820917, Train 12627, 28 Dec, NDLS to SBC, Coach B2 Seats 34, 35. CNF"))
+        assertEquals(listOf("B2 34", "B2 35"), seats("PNR 4418820917, Train 12627, 28 Dec, NDLS to SBC, Coach B2 berths 34 and 35, 2 passengers"))
+        assertEquals(listOf("E1 34A"), seats("PNR 4418820917, Train 12627, 28 Dec, NDLS to SBC, Coach E1 Seat 34A, CNF"))
+        assertEquals(listOf("B2 34"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach B2 Berth 34, 28 Dec, CNF"))
+        assertEquals(listOf("B2 34", "B2 35LB", "B2 36UB"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach B2 Seats 34, 35LB, 36UB"))
+        assertEquals(listOf("C1 34", "C1 35WS", "C1 36AS"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach C1 Seats 34, 35WS, 36AS"))
+        assertEquals(listOf("B2 34", "B2 35"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach B2 Berths 34,35,6 p.m."))
+        assertEquals(listOf("B2 34", "B2 35L", "B2 36U"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach B2 Seats 34, 35L, 36U"))
+        assertEquals((34..43).map { "B2 $it" }, seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach B2 Seats ${(34..43).joinToString()}"))
+        // The same list behind the coach alone, without the word berth or seat.
+        assertEquals(listOf("S5 23", "S5 24", "S5 25"), seats("PNR 4418820917, Train 12627, NDLS to SBC, S5 23,24,25 DOJ 02-01"))
+        assertEquals(listOf("B2 45", "B2 46"), seats("PNR 4418820917, Train 12627, NDLS to SBC, B2-45,46/LB"))
+        assertEquals(listOf("B2 34A", "B2 35B"), seats("PNR 4418820917, Train 12627, NDLS to SBC, B2 34A,35B"))
+        for (end in listOf(", 28 Dec", ", 28-12", " 500 paid", ", 2 adults", ", 3A", ", 06:10", ", 2 days left")) assertEquals(listOf("B2 34"), seats("PNR 4418820917, Train 12627, NDLS to SBC, B2 34$end"), end)
+        assertEquals(listOf("B2 34", "B2 35"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach B2 Seats 34, 35, 2 days left"))
+        for (end in listOf("6 p.m.", "450/-", "450 INR", "2 passengers")) assertEquals(listOf("B2 34", "B2 35"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach B2 Berths 34, 35, $end"), end)
+        for (end in listOf("3A class, DOJ 28 Dec, CNF", "28/12 06:00 hrs, CNF", "3 tier AC, CNF")) assertEquals(listOf("B2 34"), seats("PNR 4418820917, Train 12627, 1 passenger, Coach B2 Berth 34, $end"), end)
+        assertEquals(listOf("B2 34", "B2 35"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach B2 Berths 34/35, 28/12 06:00 hrs"))
+        for (end in listOf("2S, 28/12 06:00 hrs", "28-12 06:00 hrs", "3-tier AC", "3E class", "2 children", "3 AC", "3-AC", "2S, 2 adults")) assertEquals(listOf("B2 34"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach B2 Berth 34, $end"), end)
+        assertEquals(listOf("B2 34", "B2 35"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach B2 Berths 34/35/3A class"))
+        assertEquals(listOf("B2 34", "B2 35"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach B2 Seats 34, 35, 2 children"))
+        assertEquals(listOf("B2 34", "B2 35", "B2 36"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach B2 Berths 34,35/36"))
+        assertEquals(listOf("34", "35"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Seats 34, 35, 2 passengers"))
+        assertEquals(listOf("34"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Seat 34, 2S, 28/12 06:00 hrs"))
+        for (end in listOf(" Class 3A", " Passenger Asha", " AC 3 tier")) assertEquals(listOf("B2 34"), seats("PNR 4418820917, Train 12627, NDLS to SBC, Coach B2 Berth 34$end"), end)
+        for (body in listOf("Coach B2 Seat 6:10 pm known.", "Coach B2 Seat 28 Dec chart.")) assertEquals(emptyList<String>(), seats("PNR 4418820917, Train 12627, NDLS to SBC, $body"), body)
+        // A number of a train, a day, a price or a time gives no seat, in a message that is read as a trip.
+        for (body in listOf("PNR 4418820917, Train 12627, 28 Dec, NDLS to SBC, class 3A, fare 2140. Berth after the chart.", "PNR 4418820917, Train 12627 NDLS to SBC. Coach B2, berth 28 Dec chart.", "PNR 4418820917, Train 12627 on 28 Dec, NDLS to SBC. Coach S4 berth 6:10 pm known."))
+            assertEquals(emptyList<String>(), seats(body), body)
+    }
+
     @Test fun a_day_without_a_time_is_marked() {
         fun payment(body: String) = read("VM-HDFCBK-S", body).detail as Detail.Transaction
         assertTrue(payment("Rs 700 debited from A/c XX5520 on 24 Dec.").dayOnly)

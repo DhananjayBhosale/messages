@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.util.LruCache
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.IconCompat
+import com.dhananjaytech.messages.design.phone.mayOpenFile
 import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.MessagePart
 import java.io.File
@@ -40,10 +41,12 @@ class Pictures(private val context: Context) {
         folder.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DAY }?.forEach { it.delete() }
         val file = File(folder, part.uri.hashCode().toUInt().toString(16) + ".jpg")
         if (!file.exists()) {
+            if (!context.mayOpenFile(part.uri)) return null
             val source = Uri.parse(part.uri)
             val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, size) }
             if (size.outWidth <= 0) return null
+            if (!context.mayOpenFile(part.uri)) return null
             val options = BitmapFactory.Options().apply { inSampleSize = (maxOf(size.outWidth, size.outHeight) / LONG_SIDE).coerceAtLeast(1) }
             val picture = context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, options) } ?: return null
             // A kill in the middle must not leave half a picture under the final name.

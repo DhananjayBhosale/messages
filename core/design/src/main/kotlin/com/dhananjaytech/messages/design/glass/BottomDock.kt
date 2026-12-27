@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -143,7 +144,7 @@ internal class DockRoom(width: Dp, button: Dp?) {
  * Place it at the bottom of the screen, over the pages that carry `Modifier.glassBackdrop(backdrop)`. Pages speak to it
  * with [DockContent], or, where there is only one page, through [tucked]. Without [button] the bar takes the full
  * width. [buttonAtStart] puts it on the other side of the bar, for the left hand. [hidden] slides everything out of the
- * screen.
+ * screen. [gone] moves it there by hand, 0 in its place and 1 out of the screen, so it can go with a change of the page.
  *
  * With [steady] the bar has one width on every page: when a page has no button, the button shrinks away and the bar
  * slides to the middle with a soft spring (at once with calm or reduced motion), and back when a button returns. So a
@@ -160,6 +161,7 @@ fun BottomDock(
     dock: DockState? = LocalDock.current,
     labels: Boolean = true,
     hidden: Boolean = false,
+    gone: () -> Float = { 0f },
     tucked: () -> Boolean = { false },
     onReselect: () -> Unit = {},
     buttonAtStart: Boolean = false,
@@ -183,7 +185,10 @@ fun BottomDock(
     // 0 beside the button, 1 in the middle of the screen.
     val middle = animateFloatAsState(if (steady && round == null) 1f else 0f, motion.spring(Springs.Card), label = "dockMiddle")
     val lens = rememberBarLens()
-    val gone = animateFloatAsState(if (hidden) 1f else 0f, motion.tween(AppMotion.Standard), label = "dockGone")
+    val hides = animateFloatAsState(if (hidden) 1f else 0f, motion.tween(AppMotion.Standard), label = "dockGone")
+    val latestGone by rememberUpdatedState(gone)
+    val outside = { maxOf(hides.value, latestGone()).coerceIn(0f, 1f) }
+    val seen by remember { derivedStateOf { outside() < 1f } }
     // 0 with the tabs, 1 with the actions of a selection.
     val open = animateFloatAsState(if (actions != null) 1f else 0f, motion.tween(AppMotion.Quick), label = "dockActions")
     val showsTabs by remember { derivedStateOf { open.value < 1f } }
@@ -191,8 +196,11 @@ fun BottomDock(
     val lastActions = remember { mutableStateOf<List<BarAction>>(emptyList()) }
     if (actions != null) lastActions.value = actions
 
+    TellBackdrop(backdrop, Headroom + height + bottom) { seen }
     BoxWithConstraints(
-        modifier.fillMaxWidth().height(Headroom + height + bottom).graphicsLayer { translationY = size.height * gone.value },
+        modifier.fillMaxWidth().height(Headroom + height + bottom).graphicsLayer { translationY = size.height * outside() }
+            // Out of the screen nothing is drawn: the blur would work for every frame of a chat that scrolls.
+            .drawWithContent { if (seen) drawContent() },
     ) {
         val hasButton = round != null || steady
         val room = remember(maxWidth, height, hasButton) { DockRoom(maxWidth, if (hasButton) height else null) }
@@ -248,7 +256,8 @@ fun BottomDock(
                     }
                     if (showsActions) {
                         Actions(
-                            lastActions.value, room.full,
+                            // While they fade they are only a picture: the tabs under them have the touches.
+                            lastActions.value, room.full, live = actions != null, modifier =
                             Modifier.wrapContentWidth(outer, unbounded = true).requiredWidth(room.full)
                                 .graphicsLayer { alpha = (2f * open.value - 1f).coerceIn(0f, 1f) },
                         )
@@ -262,6 +271,18 @@ fun BottomDock(
                 .padding(start = room.start + behind, top = Headroom).width(room.bar).height(height)
                 .graphicsLayer { alpha = (1f - 2f * open.value).coerceIn(0f, 1f) },
         )
+    }
+}
+
+/** The page then records only what the bar covers, and nothing while it is out of the screen. */
+@Composable
+internal fun TellBackdrop(backdrop: GlassBackdrop?, height: Dp, seen: () -> Boolean = { true }) {
+    if (backdrop == null) return
+    val depth = with(LocalDensity.current) { height.toPx() }
+    val now = seen()
+    SideEffect {
+        backdrop.depth = depth
+        backdrop.seen = now
     }
 }
 

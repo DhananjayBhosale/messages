@@ -14,6 +14,7 @@
     <string name="tel_category_spam">స్పామ్</string>
     <string name="tel_category_other">ఇతరం</string>
     <string name="tel_channel_new">కొత్త మెసేజ్‌లు</string>
+    <string name="tel_channel_sticky">OTP అలాగే ఉంచండి</string>
     <string name="tel_channel_scam">మోసం హెచ్చరికలు</string>
     <string name="tel_channel_reminders">రిమైండర్‌లు</string>
     <string name="tel_channel_failed">పంపబడలేదు</string>

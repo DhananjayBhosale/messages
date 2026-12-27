@@ -57,11 +57,12 @@ class RuleIntel : SmsIntel {
             scamReasons = if (flagged) scam.reasons else emptyList(), scamSpans = if (flagged) scam.spans else emptyList(),
             links = m.links.map { it.url }, reminderHint = if (personal) chats.reminder(m) else null,
             quickReplies = if (personal) chats.replies(m) else emptyList(), why = choice.why, engineVersion = VERSION,
-            account = AccountHints.read(m, detail),
+            account = AccountHints.read(m, detail), topic = SpendRules.topic(m, choice.kind, detail),
         )
     }
 
-    override fun join(input: SmsInput, rules: SmsInsight, model: ModelReading?): SmsInsight = Join.join(input, rules, model)
+    override fun join(input: SmsInput, rules: SmsInsight, model: ModelReading?): SmsInsight =
+        Join.join(input, rules, model).let { if (it.kind == rules.kind && it.detail == rules.detail) it else SpendRules.again(input, it) }
 
     /**
      * "Rs 4,300 credited to A/c XX4821. Your loan EMI is due on 5 January": the bank tells about a payment first. The
@@ -358,7 +359,7 @@ class RuleIntel : SmsIntel {
     }
 
     companion object {
-        const val VERSION = 16
+        const val VERSION = 22
         private const val SURE = 0.6f
         /** Where a refund arrives. "Order returned" alone brings no money. */
         private val moneyPlace = Rx("""\b(?:to|in|into|on|aapke|apke|your)\b[^.!?\n]{0,40}\b(?:card|khat[ae]|account|a/c|wallet|balance|bank|source)\b""")

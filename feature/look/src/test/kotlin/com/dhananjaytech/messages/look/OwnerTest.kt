@@ -14,15 +14,14 @@ import androidx.core.app.ActivityOptionsCompat
 import com.dhananjaytech.messages.design.phone.LocalOwnerCheck
 import com.dhananjaytech.messages.design.phone.OwnerCheck
 import com.dhananjaytech.messages.fake.FakeAppGraph
-import com.dhananjaytech.messages.model.settings.AppSettings
+import com.dhananjaytech.messages.model.AppGraph
+import com.dhananjaytech.messages.model.BackupRepository
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockSettings
-import com.dhananjaytech.messages.model.settings.SettingsCodec
 import com.dhananjaytech.messages.testing.intoView
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -51,10 +50,23 @@ internal class OwnerTest : Stage() {
     private val locked = LockSettings(scope = LockScope.WHOLE_APP, also = setOf(LockScope.MONEY))
     private val files by lazy { Files(folder.newFile("settings.json")) }
 
+    /** Files go through the backup, which leaves out what belongs to another phone, such as its SIMs. */
+    private class Backup(base: BackupRepository) : BackupRepository by base {
+        val written = mutableListOf<String>()
+        val read = mutableListOf<String>()
+        /** Null = the file is no settings file. */
+        var brings: (suspend () -> Unit)? = {}
+        override suspend fun exportSettings(uri: String) { written += uri }
+        override suspend fun importSettings(uri: String): Boolean { read += uri; brings?.invoke(); return brings != null }
+    }
+    private lateinit var backup: Backup
+
     private fun open(phone: Phone, lock: LockSettings = locked): FakeAppGraph {
         val graph = graph { it.copy(lock = lock) }
-        show(graph) {
-            CompositionLocalProvider(LocalOwnerCheck provides phone, LocalActivityResultRegistryOwner provides files) { DeveloperOptionsScreen(graph, {}, {}) }
+        backup = Backup(graph.backup)
+        val held = object : AppGraph by graph { override val backup = this@OwnerTest.backup }
+        show(held) {
+            CompositionLocalProvider(LocalOwnerCheck provides phone, LocalActivityResultRegistryOwner provides files) { DeveloperOptionsScreen(held, {}, {}) }
         }
         return graph
     }
@@ -75,7 +87,7 @@ internal class OwnerTest : Stage() {
         open(phone)
         tap("Export settings")
         assertEquals(1, phone.asked)
-        assertEquals(locked, SettingsCodec.decode(files.file.readText())!!.lock)
+        assertEquals(listOf(Uri.fromFile(files.file).toString()), backup.written)
     }
 
     @Test fun aCancelledExportWritesNothing() {
@@ -84,21 +96,30 @@ internal class OwnerTest : Stage() {
         tap("Export settings")
         assertEquals(1, phone.asked)
         assertEquals(0, files.opened)
-        assertEquals("", files.file.readText())
+        assertEquals(emptyList<String>(), backup.written)
     }
 
     @Test fun importAsksTheOwner() {
         val phone = Phone()
-        files.file.writeText(SettingsCodec.encode(AppSettings(look = still, startDone = true)))
         val graph = open(phone)
         tap("Import settings")
         assertEquals(1, phone.asked)
-        assertEquals(LockScope.OFF, graph.now.lock.scope)
+        assertEquals(listOf(Uri.fromFile(files.file).toString()), backup.read)
+        rule.onNodeWithText("Settings imported").assertExists()
+        // Nothing went past the backup into the settings.
+        assertEquals(locked, graph.now.lock)
+    }
+
+    @Test fun aWrongFileSaysSo() {
+        open(Phone())
+        backup.brings = null
+        tap("Import settings")
+        rule.onNodeWithText("This is not a settings file").assertExists()
+        rule.onNodeWithText("Undo").assertDoesNotExist()
     }
 
     @Test fun aCancelledImportKeepsTheLock() {
         val phone = Phone(passes = false)
-        files.file.writeText(SettingsCodec.encode(AppSettings(look = still, startDone = true)))
         val graph = open(phone)
         tap("Import settings")
         assertEquals(1, phone.asked)
@@ -130,8 +151,8 @@ internal class OwnerTest : Stage() {
     /** An import that brings a lock can be undone only by the owner. */
     @Test fun undoCannotTakeALockAway() {
         val phone = Phone(passes = false)
-        files.file.writeText(SettingsCodec.encode(AppSettings(look = still, startDone = true, lock = locked)))
         val graph = open(phone, LockSettings())
+        backup.brings = { graph.settings.update { it.copy(lock = locked) } }
         tap("Import settings")
         assertEquals("no lock is on, so there is nothing to protect", 0, phone.asked)
         assertEquals(locked, graph.now.lock)
@@ -144,7 +165,7 @@ internal class OwnerTest : Stage() {
         val phone = Phone(passes = false)
         val graph = open(phone, LockSettings())
         tap("Export settings")
-        assertTrue(files.file.length() > 0)
+        assertEquals(1, backup.written.size)
         // "Settings saved" lies over the last row for three seconds.
         rule.mainClock.advanceTimeBy(4_000)
         reset()

@@ -7,12 +7,17 @@ import androidx.compose.ui.res.stringResource
 import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.design.component.ToastState
 import com.dhananjaytech.messages.design.phone.isPhoneFull
+import com.dhananjaytech.messages.model.TooLargeToSendException
 import kotlinx.coroutines.CancellationException
 import com.dhananjaytech.messages.design.R as DesignR
 
 /** What to say when a change failed. On a full phone every change fails, and the user must know why. */
 @StringRes
-internal fun Exception.words(@StringRes other: Int = R.string.chat_did_not_work): Int = if (isPhoneFull(this)) DesignR.string.design_phone_full else other
+internal fun Exception.words(@StringRes other: Int = R.string.chat_did_not_work): Int = when {
+    isPhoneFull(this) -> DesignR.string.design_phone_full
+    this is TooLargeToSendException -> R.string.chat_error_too_large
+    else -> other
+}
 
 /** Says what went wrong, once. */
 @Composable

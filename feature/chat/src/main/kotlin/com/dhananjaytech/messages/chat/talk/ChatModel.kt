@@ -2,6 +2,7 @@ package com.dhananjaytech.messages.chat.talk
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -21,7 +22,6 @@ import com.dhananjaytech.messages.chat.common.moneyClosed
 import com.dhananjaytech.messages.chat.common.quietly
 import com.dhananjaytech.messages.chat.common.words
 import com.dhananjaytech.messages.chat.write.Composer
-import com.dhananjaytech.messages.chat.write.swapGroupMms
 import com.dhananjaytech.messages.design.phone.isPhoneFull
 import com.dhananjaytech.messages.design.text.Times
 import com.dhananjaytech.messages.model.AppGraph
@@ -42,6 +42,7 @@ import com.dhananjaytech.messages.model.SendCost
 import com.dhananjaytech.messages.model.SendRequest
 import com.dhananjaytech.messages.model.Sim
 import com.dhananjaytech.messages.model.SimId
+import com.dhananjaytech.messages.model.reminderTitle
 import com.dhananjaytech.messages.model.settings.ChatLook
 import com.dhananjaytech.messages.model.settings.ChatOverrides
 import com.dhananjaytech.messages.model.updateChat
@@ -65,6 +66,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -75,6 +77,7 @@ import kotlinx.coroutines.withContext
 internal class ChatModel(private val graph: AppGraph, val id: ConversationId) : ViewModel(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) {
     /** Without the draft: the box has it, and each stored letter would draw the page again. */
     val conversation: StateFlow<Loaded<Conversation?>?> = graph.conversations.conversation(id).map { it?.copy(draft = null) }.distinctUntilChanged().map { Loaded(it) }.state(null)
+    val categories = graph.categories.categories.flowOn(Dispatchers.Default).state(emptyList())
     val siblings: StateFlow<List<Conversation>> = graph.conversations.siblings(id).state(emptyList())
     val messages: Flow<PagingData<Message>> = graph.messages.paged(id).cachedIn(viewModelScope)
     val replySim: StateFlow<Loaded<Sim?>?> = graph.sims.replySim(id).map { Loaded(it) }.state(null)
@@ -86,6 +89,9 @@ internal class ChatModel(private val graph: AppGraph, val id: ConversationId) : 
     private var photos: Any? = null
 
     val composer = Composer()
+
+    /** The taps on Send of this chat, oldest first. Only for what the page draws. */
+    val taps = mutableStateListOf<Sent>()
 
     /** Words for the user about something that did not work. */
     var problem by mutableStateOf<Int?>(null)
@@ -107,6 +113,8 @@ internal class ChatModel(private val graph: AppGraph, val id: ConversationId) : 
     private var draftReady by mutableStateOf(false)
     private var saving: Job? = null
     private var sending: Job? = null
+    /** How often a text came back because it could not be sent. */
+    private var fails = 0
 
     init {
         viewModelScope.launch {
@@ -122,11 +130,12 @@ internal class ChatModel(private val graph: AppGraph, val id: ConversationId) : 
 
     /** Reads what the page asks for first, also the photos with [read]. [until]: how long it is wanted. The whole job ends with it. */
     fun ahead(read: suspend (Conversation) -> Any?, until: suspend () -> Unit): Job = viewModelScope.launch {
-        listOf(conversation, siblings, replySim).forEach { it.launchIn(this) }
+        listOf(conversation, categories, replySim).forEach { it.launchIn(this) }
         val page = object : PagingDataPresenter<Message>() { override suspend fun presentPagingDataEvent(event: PagingDataEvent<Message>) = Unit }
         launch { messages.collectLatest(page::collectFrom) }
         launch {
             val chat = conversation.first { it != null }?.value ?: return@launch
+            if (chat.kind == ConversationKind.COMPANY) siblings.launchIn(this)
             launch { photos = read(chat) }
             page.loadStateFlow.first { it?.refresh is LoadState.NotLoading }
             around = graph.around(asked(page.snapshot(), 0, chat.kind == ConversationKind.COMPANY, graph.moneyClosed())).first()
@@ -188,12 +197,17 @@ internal class ChatModel(private val graph: AppGraph, val id: ConversationId) : 
         draftSaved = draft
         draft?.let(own::add)
         val sending = sending
+        val failsBefore = fails
         saving = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
                 // Until the outbox has a text that was sent, its draft is the only copy.
                 sending?.join()
+                // The text came back while this waited. Its only copy is in the box, also when the page is closed by now.
+                val kept = if (fails == failsBefore || draft in leaving) draft else composer.draft().also { draftSaved = it }
+                // Again: a text that went out in the meantime took its words along.
+                kept?.let(own::add)
                 // A draft that did not fit is not "saved": the next change or leaving the chat tries again.
-                if (!quietly { graph.composer.saveDraft(id, draft) } && draftSaved == draft) draftSaved = before
+                if (!quietly { graph.composer.saveDraft(id, kept) } && draftSaved == kept) draftSaved = before
             }
         }
     }
@@ -203,17 +217,19 @@ internal class ChatModel(private val graph: AppGraph, val id: ConversationId) : 
     /** The repository learns with the draft how this group talks, so the answer can change when the draft is there. */
     fun cost(text: String, people: Int): SendCost {
         draftReady
-        return graph.composer.cost(text, composer.files.size, people, id)
+        return composer.chosen(graph.composer.cost(text, composer.files.size, people, id), people)
     }
 
     /**
      * Sends what is in the box with [sim]. The box is empty at once; a failure puts everything back. The text is stored as
      * the draft before the outbox gets it, so it is not lost when Android ends the app in between.
      */
-    fun send(sim: Sim, at: Long? = composer.sendAt, onFail: () -> Unit = {}) {
+    fun send(sim: Sim, at: Long? = composer.sendAt, tap: Sent? = null, onFail: () -> Unit = {}) {
         if (!composer.hasContent) return
         val text = composer.text.trimEnd()
         val files = composer.files.toList()
+        val people = conversation.value?.value?.participants?.size ?: 1
+        val asGroup = if (people > 1 && files.isEmpty()) composer.saysMms ?: cost(text, people).asMms else null
         saveDraft()
         // Null: an older draft is not in the box yet. It is no part of this text and stays.
         val sent = if (draftReady) composer.draft() else null
@@ -223,16 +239,23 @@ internal class ChatModel(private val graph: AppGraph, val id: ConversationId) : 
         draftSaved = null
         composer.clear()
         composer.sends++
+        tap?.let(taps::add)
         sending = act(onFail = {
+            fails++
+            taps.remove(tap)
             leaving.remove(sent)
-            if (draftSaved == null) draftSaved = sent
+            val covered = leaving.isNotEmpty()
+            if (draftSaved == null && !covered) draftSaved = sent
             composer.take(Draft(text, files, sim.id))
+            // The next text is on its way too, and its draft lies over this one in the store. The page may be closed by now.
+            if (covered) saveDraft()
             composer.sendAt = at
-            if (isPhoneFull(it)) composer.didNotFit() else problem = R.string.chat_not_sent
+            if (isPhoneFull(it)) composer.didNotFit() else problem = it.words(R.string.chat_not_sent)
             onFail()
         }) {
             pending?.join()
-            graph.composer.send(SendRequest(id, text, sim.id, files, at, fromDraft = sent != null))
+            val message = graph.composer.send(SendRequest(id, text, sim.id, files, at, fromDraft = sent != null, asGroup = asGroup))
+            tap?.id = message
             leaving.remove(sent)
             // It is sent, so nothing here may fail. From now on the same words in the store are an Undo.
             quietly { draftSent = graph.composer.draft(id).first()?.takeIf { it == sent } }
@@ -270,9 +293,6 @@ internal class ChatModel(private val graph: AppGraph, val id: ConversationId) : 
     /** Changes this chat's own choices. */
     fun change(change: (ChatOverrides) -> ChatOverrides) = act { graph.settings.updateChat(id, change) }
 
-    /** A message to several people: one group MMS, or one SMS to each. */
-    fun swapGroupMms() = act { graph.swapGroupMms() }
-
     // ---------- choosing several messages ----------
 
     /** The chosen messages; null while nothing is being chosen. It survives a rotation. */
@@ -290,21 +310,67 @@ internal class ChatModel(private val graph: AppGraph, val id: ConversationId) : 
 
     private val asked = HashSet<MessageId>()
 
-    /** Marks the messages that are on the screen as read, without an undo bar. A payment that is covered stays unread. */
-    fun read(shown: List<Message>, moneyClosed: Boolean) {
-        val new = shown.filter { !it.read && !it.outgoing && !(moneyClosed && it.isPayment) && asked.add(it.id) }.map { it.id }
-        if (new.isEmpty()) return
+    private var opened = false
+    private var covered = emptySet<MessageId>()
+
+    /**
+     * Freeze the opening snapshot before waiting for RESUMED. An off-screen arrival can never extend it.
+     * [atNewest] false = the chat opened at an older message, such as one that was searched for: then only what is seen is read.
+     */
+    fun readOpening(chat: Conversation, loaded: List<Message>, moneyClosed: Boolean, atNewest: Boolean) {
+        if (opened) {
+            if (!moneyClosed && covered.isNotEmpty()) {
+                readVisible(loaded.filter { it.id in covered }, false)
+                covered = emptySet()
+            }
+            return
+        }
+        opened = true
+        if (!atNewest) return
+        if (!moneyClosed && chat.readThrough != null && chat.unreadCount > 0) {
+            // The first page may already have changed by the time the navigation finishes.
+            val start = loaded.indexOfFirst { it.id == chat.last?.id }
+            if (start >= 0) for (i in start..loaded.lastIndex) {
+                val message = loaded[i]
+                if (message.isNew) asked.add(message.id)
+            }
+            writeRead(asked.toSet(), chat)
+        } else if (moneyClosed) {
+            val start = loaded.indexOfFirst { it.id == chat.last?.id }
+            if (start < 0) return
+            val opening = loaded.subList(start, loaded.size)
+            covered = opening.filter { !it.read && it.isPayment }.mapTo(HashSet()) { it.id }
+            readVisible(opening, true)
+        }
+    }
+
+    /** A picture message that waits for its download is not seen yet. */
+    private val Message.isNew get() = !read && !outgoing && waiting == null
+
+    fun readVisible(shown: List<Message>, moneyClosed: Boolean) {
+        if (shown.isEmpty()) return
+        val new = buildSet {
+            for (message in shown) {
+                if (message.isNew && !(moneyClosed && message.isPayment) && asked.add(message.id)) add(message.id)
+            }
+        }
+        if (new.isNotEmpty()) writeRead(new, null)
+    }
+
+    private fun writeRead(new: Set<MessageId>, opening: Conversation?) {
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var refused = new
             val stored = withContext(NonCancellable) {
                 quietly {
-                    graph.messages.apply(new.toSet(), MessageAction.MARK_READ)
-                    if (moneyClosed) return@quietly
-                    // Older unread messages that are not loaded yet are read as well once the chat was opened.
-                    val left = graph.conversations.conversation(id).first()?.unreadCount ?: 0
-                    if (left > 0) graph.conversations.markRead(id)
+                    if (opening != null) graph.conversations.markRead(id, opening)
+                    else graph.messages.apply(new, MessageAction.MARK_READ)
+                    // Android can refuse without an error. Then the messages are still unread, and the next look asks again.
+                    refused = if (opening != null && graph.conversations.conversation(id).first()?.unreadCount == 0) emptySet()
+                    else new.filterTo(HashSet()) { graph.messages.message(it).first()?.read == false }
                 }
             }
-            if (!stored) asked -= new.toSet()
+            asked -= refused
+            if (opening != null && (!stored || refused.isNotEmpty())) opened = false
         }
     }
 
@@ -312,7 +378,8 @@ internal class ChatModel(private val graph: AppGraph, val id: ConversationId) : 
     fun remind(message: Message, at: Long, time: Times, onSet: () -> Unit) = act {
         val clock = time.dateTime(at).toLocalTime()
         val old = graph.reminders.forMessage(message.id).first()
-        val title = message.body.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(80) ?: graph.conversations.conversation(id).first()?.title.orEmpty()
+        val chat = graph.conversations.conversation(id).first()
+        val title = message.reminderTitle(80, graph.settings.settings.value.money.hideAmounts && chat?.kind == ConversationKind.COMPANY) ?: chat?.title.orEmpty()
         val alert = listOf(ReminderAlert(0, clock.hour * 60 + clock.minute))
         graph.reminders.save(
             old?.copy(at = at, allDay = false, alerts = alert, done = false)

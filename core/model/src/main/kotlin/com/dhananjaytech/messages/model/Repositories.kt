@@ -32,7 +32,12 @@ data class ChatMark(
     val code: Boolean,
 )
 
+/** The lock picker never needs message text. */
+data class ChatName(val id: ConversationId, val title: String, val group: Boolean)
+
 interface ConversationRepository {
+    /** Locked chats first (including archived ones), then the ordinary inbox. */
+    fun lockChoices(first: Set<ConversationId>): Flow<PagingData<ChatName>>
     /** The inbox list, newest first. */
     fun paged(filter: ConversationFilter): Flow<PagingData<Conversation>>
     /** A short list without paging (pinned chats, unread on Home), newest first. */
@@ -43,11 +48,21 @@ interface ConversationRepository {
     /** Other categories of the same sender ("HDFC Bank: Transactions" next to "HDFC Bank: OTP"). */
     fun siblings(id: ConversationId): Flow<List<Conversation>>
     suspend fun apply(ids: Set<ConversationId>, action: ConversationAction)
-    /** [always] = "Always put this sender here": saved as a visible [SortRule]. */
+    /**
+     * The same from a list that shows one SIM: MARK_READ, MARK_UNREAD, DELETE, RESTORE and DELETE_FOREVER take only the messages of [sim].
+     * The other actions are about the whole chat.
+     */
+    suspend fun apply(ids: Set<ConversationId>, action: ConversationAction, sim: SimFilter) = apply(ids, action)
+    /**
+     * The messages that are in these chats now. [always] = later ones too, saved as a visible [SortRule]; of a company only
+     * those that would come to the same tab. A person, a group and a short number have one chat, and it stays where it is put.
+     */
     suspend fun move(ids: Set<ConversationId>, to: CategoryId, always: Boolean)
+    /** Only this message of a company. Of a person the whole chat goes, as with [move]. */
+    suspend fun moveMessage(id: MessageId, to: CategoryId)
     suspend fun markAllRead(filter: ConversationFilter)
-    /** The chat is open on the screen: marks it read without an Undo offer. */
-    suspend fun markRead(id: ConversationId) = apply(setOf(id), ConversationAction.MARK_READ)
+    /** No undo. [through] is the conversation snapshot at opening, before the write can race an arrival. */
+    suspend fun markRead(id: ConversationId, through: Conversation? = null)
     /** Every chat of [filter], for "Select all". */
     fun ids(filter: ConversationFilter): Flow<Set<ConversationId>> = top(filter, Int.MAX_VALUE).map { list -> list.mapTo(HashSet()) { it.id } }
     /** Every chat of [filter] in the order of the list, for picking several. */
@@ -67,11 +82,16 @@ interface MessageRepository {
     suspend fun indexOf(conversationId: ConversationId, id: MessageId): Int?
     suspend fun apply(ids: Set<MessageId>, action: MessageAction)
     suspend fun emptyBin()
+    /** True while any message of this app is held for its undo or on its way, in whatever chat, also a locked one. A scheduled one does not count. */
+    fun isSending(): Flow<Boolean>
     /** Fetches a picture message that waits at the network: see [Message.waiting]. */
     suspend fun download(id: MessageId) {}
 }
 
 /** Writing and sending. [cost] and [send] put the user's signature under the text themselves: give it without, see [signed]. */
+/** The files or the text do not fit into one picture message. */
+class TooLargeToSendException(cause: Throwable? = null) : Exception("too large to send", cause)
+
 interface ComposerRepository {
     fun draft(conversationId: ConversationId): Flow<Draft?>
     /** Null or blank removes the draft. Not undoable. */
@@ -83,7 +103,8 @@ interface ComposerRepository {
     fun cost(body: String, attachments: Int, recipients: Int, conversationId: ConversationId? = null): SendCost
     /**
      * Returns at once with the new message's id. With a send delay the message is HELD first and [UndoRepository]
-     * offers the undo; with [SendRequest.sendAt] it is SCHEDULED. Watch [Message.state] for the result.
+     * offers the undo; with [SendRequest.sendAt] it is SCHEDULED. Watch [Message.state] for the result. An error, such as
+     * [TooLargeToSendException] or a file that cannot be read, means that nothing was sent and the draft is still there.
      */
     suspend fun send(request: SendRequest): MessageId
     /** Stops a HELD or SCHEDULED message and puts its text back as the draft. */
@@ -164,7 +185,10 @@ interface MoneyRepository {
         if (ids.isEmpty()) flowOf(emptyMap()) else combine(ids.map { id -> combine(entry(id), correction(id), spendCategory(id), ::MoneyFacts).map { id to it } }) { all -> all.filter { it.second != MoneyFacts() }.toMap() }
     fun summary(from: Long, until: Long): Flow<MoneySummary>
     val notRecognised: Flow<List<NotRecognised>>
-    /** Fixes one message. [remember] = use it for later messages of this sender too. Offers an Undo. */
+    /**
+     * Fixes one message. [remember] = use it for the other payments too, earlier and later: the spending category for every
+     * payment to this shop, whichever bank writes, the rest for this sender and payee. Offers an Undo.
+     */
     suspend fun correct(messageId: MessageId, correction: Correction, remember: Boolean)
     val corrections: Flow<List<SavedCorrection>>
     /** Offers an Undo. */
@@ -184,6 +208,8 @@ interface SearchRepository {
     /** Newest first. An empty query gives an empty list. */
     fun search(query: SearchQuery): Flow<PagingData<SearchHit>>
     fun count(query: SearchQuery): Flow<Int>
+    /** Every hit of [search] with its chat, newest first. For "All". */
+    suspend fun all(query: SearchQuery): Map<MessageId, ConversationId>
     /** The hit at this place of [search], 0 = the newest. Null = there is none. Reads only this one. */
     suspend fun hit(query: SearchQuery, place: Int): SearchHit?
     val recent: Flow<List<String>>
@@ -226,9 +252,9 @@ interface SettingsRepository {
     suspend fun save(change: (AppSettings) -> AppSettings) = update(change)
     /** For the one place of the app that tells the user. Comes once, and again only after there was room in between. */
     val unsaved: Flow<Unsaved> get() = emptyFlow()
-    /** The settings file, to move everything to a new phone. */
+    /** Everything as it is stored, for an undo on this phone. A file for the user comes from [BackupRepository.exportSettings]. */
     suspend fun export(): String
-    /** False = the file could not be read; nothing changed. Throws as [save] does. */
+    /** Takes [json] as it is, with the ids of SIMs and photos. For a file of the user: [BackupRepository.importSettings]. False = it could not be read; nothing changed. Throws as [save] does. */
     suspend fun import(json: String): Boolean
     /** Throws as [save] does. */
     suspend fun reset()
@@ -262,21 +288,21 @@ interface BackupRepository {
     /** Stops what runs now. A restore can go on later with [startRestore]. */
     fun cancel()
 
-    /** Not null while a restore is prepared or was stopped: offer "Continue". */
+    /** Not null while a restore that the user has started runs, or after it was stopped: offer "Continue". Null while a file is only looked at. */
     val openRestore: StateFlow<ImportResult?>
     /** The numbers of the last restore or import that reached its end. */
     val lastResult: StateFlow<ImportResult?>
     /** Checks the file and counts what is new. [uri] = a local file, a [DriveCopy.uri], or null for the newest backup on Google Drive. [secret] = password or recovery key. */
     suspend fun prepareRestore(uri: String?, secret: String? = null): RestorePreview?
-    /** Starts the prepared restore, or goes on with a stopped one. One that has written messages keeps its first [withSettings]. */
-    suspend fun startRestore(withSettings: Boolean = true)
+    /** Starts the prepared restore, or goes on with a stopped one. Null = as the user chose before. One that has written messages keeps its first [withSettings]. */
+    suspend fun startRestore(withSettings: Boolean? = null)
     /** Gives up a stopped restore. Messages that are already on the phone stay. */
     suspend fun dropRestore()
 
     val hasPassword: Boolean
     /** Turns encryption on. The password itself is not kept. */
     suspend fun setPassword(password: String, again: String): PasswordResult
-    /** Later backups are open again. Old files keep their password. */
+    /** Later backups are open again, and those to Google Drive are off, because they need a password. Old files keep theirs. */
     suspend fun removePassword()
 
     /** Not encrypted: warn the user before. */

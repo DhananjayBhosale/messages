@@ -8,6 +8,7 @@ import com.dhananjaytech.messages.model.ComposerRepository
 import com.dhananjaytech.messages.model.SimRepository
 import com.dhananjaytech.messages.model.CategoryRepository
 import com.dhananjaytech.messages.model.HomeRepository
+import com.dhananjaytech.messages.model.IgnoredRepository
 import com.dhananjaytech.messages.model.ReminderRepository
 import com.dhananjaytech.messages.model.MoneyRepository
 import com.dhananjaytech.messages.model.SearchRepository
@@ -71,6 +72,7 @@ class FakeAppGraph(
     override val contacts: ContactRepository = FakeContacts(this)
     override val backup: BackupRepository = FakeBackup(this)
     override val lock: LockRepository = FakeLock(this)
+    override val ignored: IgnoredRepository = FakeIgnored(this)
     override val system = FakeSystem()
 }
 

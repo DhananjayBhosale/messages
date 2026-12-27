@@ -27,7 +27,8 @@ internal fun cardActions(reminder: Reminder, world: CardWorld): List<CardAction>
         if (send != null) add(CardAction(stringResource(if (reminder.detail is Detail.Parcel) R.string.plan_send_to else R.string.plan_send_ticket), LineIcons.Send, run = send))
         add(CardAction(stringResource(R.string.plan_snooze_hour), LineIcons.Clock) { world.onSnooze(reminder, world.clock() + 3_600_000) })
         add(CardAction(stringResource(R.string.plan_snooze_tomorrow), LineIcons.Clock) { world.onSnooze(reminder, tomorrowMorning(world.clock(), world.dates)) })
-        add(CardAction(stringResource(DesignR.string.common_delete), LineIcons.Trash, danger = true) { world.onDelete(reminder) })
+        if (reminder.byApp) add(CardAction(stringResource(DesignR.string.common_ignore), LineIcons.Close) { world.onRemove(reminder) })
+        else add(CardAction(stringResource(DesignR.string.common_delete), LineIcons.Trash, danger = true) { world.onRemove(reminder) })
     }
 }
 
@@ -55,7 +56,7 @@ private fun ticketText(trip: Detail.Trip, context: Context, dates: Dates): Strin
         if (dates.localTime(at) == LocalTime.MIDNIGHT) day else context.getString(DesignR.string.common_pair, day, dates.time(at)),
         listOfNotNull(
             coach?.let { context.getString(R.string.plan_fact, context.getString(R.string.plan_coach), it) },
-            seat?.let { context.getString(R.string.plan_fact, context.getString(DesignR.string.common_seat), it) },
+            seat?.let { context.getString(R.string.plan_fact, context.getString(if (trip.seats.size > 1) DesignR.string.common_seats else DesignR.string.common_seat), it) },
         ).joinToString(", ").ifEmpty { null },
     ).joinToString("\n")
 }

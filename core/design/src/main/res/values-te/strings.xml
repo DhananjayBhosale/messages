@@ -90,6 +90,7 @@
     <string name="common_film">సినిమా</string>
     <string name="common_fix">సరిచేయండి</string>
     <string name="common_flight">విమానం</string>
+    <string name="common_google_drive">Google Drive</string>
     <string name="common_hide_codes_in_list">లిస్ట్‌లో కోడ్‌లు దాచండి</string>
     <string name="common_home_layout">హోమ్ లేఅవుట్</string>
     <plurals name="common_hours">
@@ -101,9 +102,13 @@
     <string name="common_last_day">చివరి రోజు</string>
     <string name="common_locked">లాక్‌లో ఉంది</string>
     <string name="common_look">లుక్</string>
+    <string name="common_looking_on_drive">Google Driveలో వెతుకుతోంది</string>
     <string name="common_mark_all_read">అన్నీ చదివాను</string>
     <string name="common_mark_done">పూర్తయింది</string>
+    <string name="common_ignore">విస్మరించండి</string>
+    <string name="common_ignored">విస్మరించినవి</string>
     <string name="common_mark_paid">చెల్లించాను</string>
+    <string name="common_mark_delivered">డెలివరీ అయినట్లు గుర్తు పెట్టండి</string>
     <string name="common_message">మెసేజ్</string>
     <string name="common_messages">మెసేజ్‌లు</string>
     <plurals name="common_minutes">
@@ -133,9 +138,12 @@
     <string name="common_new_message">కొత్త మెసేజ్</string>
     <string name="common_new_reminder">కొత్త రిమైండర్</string>
     <string name="common_no">లేదు</string>
+    <string name="common_no_backup_on_drive">Google Driveలో బ్యాకప్ ఏదీ దొరకలేదు</string>
     <string name="common_no_balance_yet">బ్యాలెన్స్ ఇంకా లేదు</string>
     <string name="common_no_date">తేదీ లేదు</string>
+    <string name="common_no_internet_connection">ఇంటర్నెట్ కనెక్షన్ లేదు</string>
     <string name="common_no_messages_yet">ఇంకా మెసేజ్‌లు లేవు</string>
+    <string name="common_no_wifi_connection">Wi-Fi కనెక్షన్ లేదు</string>
     <string name="common_not_default_app">ఇది మీ డిఫాల్ట్ SMS యాప్ కాదు</string>
     <string name="common_not_now">ఇప్పుడు వద్దు</string>
     <string name="common_not_spam">స్పామ్ కాదు</string>
@@ -190,6 +198,7 @@
     <string name="common_scheduled_list">షెడ్యూల్ చేసినవి</string>
     <string name="common_search">వెతకండి</string>
     <string name="common_seat">సీట్</string>
+    <string name="common_seats">సీట్లు</string>
     <string name="common_select">ఎంచుకోండి</string>
     <string name="common_sender">పంపినవారు</string>
     <string name="common_set_default_app">SMS యాప్‌గా పెట్టండి</string>
@@ -198,6 +207,7 @@
     <string name="common_settings_imported">సెట్టింగ్‌లు ఇంపోర్ట్ అయ్యాయి</string>
     <string name="common_shortcuts">షార్ట్‌కట్‌లు</string>
     <string name="common_show">చూపించండి</string>
+    <string name="common_sign_in_to_drive_again">Google Driveలో మళ్లీ సైన్ ఇన్ చేయండి</string>
     <string name="common_sim">SIM</string>
     <string name="common_sim_slot">SIM %1$d</string>
     <string name="common_sms_access_is_off">SMS యాక్సెస్ ఆఫ్‌లో ఉంది</string>
@@ -239,30 +249,30 @@
     <string name="common_weekly">ప్రతి వారం</string>
     <string name="common_yesterday">నిన్న</string>
     <string-array name="common_steps_xiaomi">
-        <item>DT Messages యాప్‌కు ఆటోస్టార్ట్ ఆన్ చేయండి</item>
+        <item>%1$s యాప్‌కు ఆటోస్టార్ట్ ఆన్ చేయండి</item>
         <item>యాప్ సమాచారం, బ్యాటరీ సేవర్ తెరిచి, “పరిమితులు లేవు” ఎంచుకోండి</item>
-        <item>ఇటీవలి యాప్‌లు తెరిచి, DT Messages యాప్‌ను నొక్కి పట్టి లాక్ చేయండి</item>
+        <item>ఇటీవలి యాప్‌లు తెరిచి, %1$s యాప్‌ను నొక్కి పట్టి లాక్ చేయండి</item>
     </string-array>
     <string-array name="common_steps_samsung">
         <item>యాప్ సమాచారం, బ్యాటరీ తెరిచి, “అపరిమితం” ఎంచుకోండి</item>
-        <item>బ్యాటరీ, బ్యాక్‌గ్రౌండ్ వినియోగ పరిమితులు తెరిచి, “ఎప్పుడూ నిద్రించని యాప్‌లు” లిస్ట్‌లో DT Messages యాప్‌ను జోడించండి</item>
+        <item>బ్యాటరీ, బ్యాక్‌గ్రౌండ్ వినియోగ పరిమితులు తెరిచి, “ఎప్పుడూ నిద్రించని యాప్‌లు” లిస్ట్‌లో %1$s యాప్‌ను జోడించండి</item>
     </string-array>
     <string-array name="common_steps_vivo">
-        <item>DT Messages యాప్‌కు ఆటోస్టార్ట్ ఆన్ చేయండి</item>
-        <item>బ్యాటరీ, బ్యాక్‌గ్రౌండ్ పవర్ వినియోగం తెరిచి, DT Messages యాప్‌ను అనుమతించండి</item>
-        <item>ఇటీవలి యాప్‌లు తెరిచి, DT Messages యాప్‌ను లాక్ చేయండి</item>
+        <item>%1$s యాప్‌కు ఆటోస్టార్ట్ ఆన్ చేయండి</item>
+        <item>బ్యాటరీ, బ్యాక్‌గ్రౌండ్ పవర్ వినియోగం తెరిచి, %1$s యాప్‌ను అనుమతించండి</item>
+        <item>ఇటీవలి యాప్‌లు తెరిచి, %1$s యాప్‌ను లాక్ చేయండి</item>
     </string-array>
     <string-array name="common_steps_oppo">
-        <item>DT Messages యాప్‌కు ఆటో లాంచ్ ఆన్ చేయండి</item>
+        <item>%1$s యాప్‌కు ఆటో లాంచ్ ఆన్ చేయండి</item>
         <item>యాప్ సమాచారం, బ్యాటరీ వినియోగం తెరిచి, బ్యాక్‌గ్రౌండ్ యాక్టివిటీని అనుమతించండి</item>
-        <item>ఇటీవలి యాప్‌లు తెరిచి, DT Messages యాప్‌ను లాక్ చేయండి</item>
+        <item>ఇటీవలి యాప్‌లు తెరిచి, %1$s యాప్‌ను లాక్ చేయండి</item>
     </string-array>
     <string-array name="common_steps_huawei">
-        <item>యాప్ లాంచ్ తెరిచి, DT Messages యాప్‌కు ఆటోమేటిక్ కంట్రోల్ ఆఫ్ చేయండి</item>
+        <item>యాప్ లాంచ్ తెరిచి, %1$s యాప్‌కు ఆటోమేటిక్ కంట్రోల్ ఆఫ్ చేయండి</item>
         <item>ఆటో-లాంచ్, సెకండరీ లాంచ్, బ్యాక్‌గ్రౌండ్‌లో రన్ అవ్వడాన్ని అనుమతించండి</item>
     </string-array>
     <string-array name="common_steps_transsion">
-        <item>ఫోన్ మాస్టర్ తెరిచి, DT Messages యాప్‌కు ఆటోస్టార్ట్ ఆన్ చేయండి</item>
+        <item>ఫోన్ మాస్టర్ తెరిచి, %1$s యాప్‌కు ఆటోస్టార్ట్ ఆన్ చేయండి</item>
         <item>యాప్ సమాచారం, బ్యాటరీ తెరిచి, “అపరిమితం” ఎంచుకోండి</item>
     </string-array>
     <string-array name="common_steps_other">

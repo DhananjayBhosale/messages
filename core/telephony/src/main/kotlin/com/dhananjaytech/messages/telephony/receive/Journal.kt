@@ -19,6 +19,10 @@ enum class Step {
     DOWNLOADING,
     /** MMS only: waits for the user's tap, or the download failed. */
     ON_DEMAND,
+    /** No verified download preference yet. A manual tap still works. */
+    SETTINGS,
+    /** The complete file is here. Only Android's store needs another try. */
+    LOCAL,
     /** In Android's store. */
     STORED,
     /** Stored, sorted and shown. Kept without its text, to recognise a second delivery. */
@@ -54,19 +58,24 @@ class Journal(private val helper: TelephonyDb, private val now: () -> Long, priv
 
     class Added(val entry: Entry, val duplicate: Boolean)
 
-    fun add(sms: IncomingSms, kind: IncomingKind = IncomingKind.SMS, push: ByteArray? = null, at: Long? = null): Added = helper.writableDatabase.atomic {
+    /**
+     * [at] = the time under which it was worked on before, in this process or an earlier one: it goes the careful way.
+     * [shown] = its notification is on the screen already.
+     */
+    fun add(sms: IncomingSms, kind: IncomingKind = IncomingKind.SMS, push: ByteArray? = null, at: Long? = null, shown: Boolean = false): Added = helper.writableDatabase.atomic {
         val now = now()
-        val known = rows("SELECT * FROM incoming WHERE identity=? ORDER BY id DESC LIMIT 1", sms.identity) { it.entry() }.firstOrNull()
-        if (known != null && isSecondDelivery(known, sms, now)) return@atomic Added(known, duplicate = true)
         var receivedAt = at ?: ReceivedTime.choose(now, sms.sentAt)
+        // A centre can reuse the location and transaction id for a different sender.
+        val known = rows("SELECT * FROM incoming WHERE identity=? AND (kind!='MMS' OR address=?) ORDER BY id DESC LIMIT 1", sms.identity, sms.address) { it.entry() }.firstOrNull()
+        if (known != null && isSecondDelivery(known, sms, receivedAt, now)) return@atomic Added(known, duplicate = true)
         while (rows("SELECT 1 FROM incoming WHERE received_at=?", receivedAt) { true }.isNotEmpty()) receivedAt++
         val id = compileStatement(
             """INSERT INTO incoming(identity, kind, step, address, body, subject, sent_at, received_at, sub, flash, service_center,
-            protocol, reply_path, push, boot, touched_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            protocol, reply_path, push, shown, boot, touched_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         ).use { insert ->
             val values = listOf(
                 sms.identity, kind, Step.RECEIVED, sms.address, sms.body, sms.subject, sms.sentAt, receivedAt, sms.sub, sms.flash,
-                sms.serviceCenter, sms.protocol, sms.replyPath, push, bootCount(), now,
+                sms.serviceCenter, sms.protocol, sms.replyPath, push, shown, bootCount(), now,
             )
             values.forEachIndexed { i, value ->
                 when (value) {
@@ -80,7 +89,8 @@ class Journal(private val helper: TelephonyDb, private val now: () -> Long, priv
             insert.executeInsert()
         }
         // Before the message can be seen in the journal: the start of the app may find it at once.
-        if (kind == IncomingKind.SMS) helper.untouched += id
+        // The other way also takes away the mark of an insert that the disk refused at its end: its number comes again.
+        if (kind == IncomingKind.SMS && at == null) helper.untouched += id else helper.untouched -= id
         Added(rows("SELECT * FROM incoming WHERE id=?", id) { it.entry() }.first(), duplicate = false)
     }
 
@@ -90,14 +100,23 @@ class Journal(private val helper: TelephonyDb, private val now: () -> Long, priv
     /**
      * Android sends a message again when the phone process restarted before it was marked as delivered. The PDU, with
      * the message centre's second, is then identical. Where that clock is missing or wrong, two real messages can look
-     * the same, so only a repeat within a minute counts.
+     * the same, so only a repeat within a minute counts, also while the first one is unfinished.
      */
-    private fun isSecondDelivery(known: Entry, sms: IncomingSms, now: Long): Boolean =
-        known.step != Step.DONE || ReceivedTime.plausible(now, sms.sentAt) || now - known.receivedAt in 0..60_000
+    private fun isSecondDelivery(known: Entry, sms: IncomingSms, receivedAt: Long, now: Long): Boolean =
+        ReceivedTime.plausible(now, sms.sentAt) || receivedAt - known.receivedAt in -60_000..60_000
 
     fun entry(id: Long): Entry? = helper.readableDatabase.rows("SELECT * FROM incoming WHERE id=?", id) { it.entry() }.firstOrNull()
 
     fun open(): List<Entry> = helper.readableDatabase.rows("SELECT * FROM incoming WHERE step<>'DONE' ORDER BY id") { it.entry() }
+
+    /** Alarm scheduling needs no message bodies, push data or pictures waiting for a tap. */
+    fun recovery() = helper.readableDatabase.rows("SELECT MIN(id) AS id, kind, MIN(attempts) AS attempts FROM incoming WHERE step NOT IN ('DONE','ON_DEMAND','SETTINGS') AND (step!='LOCAL' OR attempts<$STORE_ATTEMPTS) GROUP BY kind") {
+        val attempts = it.int("attempts")
+        it.long("id") to if (it.text("kind") == IncomingKind.SMS.name) Recovery.FIRST shl attempts.coerceIn(0, 8)
+        else 60_000L * attempts.coerceIn(1, 10)
+    }
+
+    fun awaitingSettings() = helper.readableDatabase.rows("SELECT id FROM incoming WHERE step='SETTINGS'") { it.long("id") }
 
     fun byStoreId(kind: IncomingKind, storeId: Long): Entry? =
         helper.readableDatabase.rows("SELECT * FROM incoming WHERE kind=? AND store_id=? ORDER BY id DESC LIMIT 1", kind, storeId) { it.entry() }.firstOrNull()
@@ -109,8 +128,8 @@ class Journal(private val helper: TelephonyDb, private val now: () -> Long, priv
         helper.writableDatabase.change("UPDATE incoming SET step='STORED', store_id=?, touched_at=? WHERE id=? AND (store_id IS NULL OR store_id=?)", storeId, now(), id, storeId) == 1
 
     /** False as in [stored]. */
-    fun setStoreId(id: Long, storeId: Long): Boolean =
-        helper.writableDatabase.change("UPDATE incoming SET store_id=? WHERE id=? AND (store_id IS NULL OR store_id=?)", storeId, id, storeId) == 1
+    fun setStoreId(id: Long, storeId: Long, previous: Long = storeId): Boolean =
+        helper.writableDatabase.change("UPDATE incoming SET store_id=? WHERE id=? AND (store_id IS NULL OR store_id=?)", storeId, id, previous) == 1
 
     fun downloading(id: Long) = helper.writableDatabase.change(
         "UPDATE incoming SET step='DOWNLOADING', attempts=attempts+1, boot=?, touched_at=? WHERE id=?", bootCount(), now(), id,
@@ -156,9 +175,10 @@ class Journal(private val helper: TelephonyDb, private val now: () -> Long, priv
         touchedAt = long("touched_at"),
     )
 
-    private companion object {
-        const val KEEP = 14L * 86_400_000
+    companion object {
+        internal const val STORE_ATTEMPTS = 8
+        private const val KEEP = 14L * 86_400_000
         /** In the column `shown`. */
-        const val SORTED = 2
+        private const val SORTED = 2
     }
 }

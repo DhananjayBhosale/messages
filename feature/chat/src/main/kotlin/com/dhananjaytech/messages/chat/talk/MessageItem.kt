@@ -51,7 +51,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.common.PersonAvatar
@@ -106,7 +105,7 @@ internal fun Separator(message: Message, ui: ChatUi, modifier: Modifier = Modifi
                 .padding(horizontal = 10.dp, vertical = 4.dp).semantics(mergeDescendants = true) { heading() },
             Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
         ) {
-            AppText(time.separator(message.at, ui.today), style = AppTheme.type.meta.copy(fontWeight = FontWeight.Medium), color = colors.inkSoft, maxLines = 1)
+            AppText(time.separator(message.at, ui.today), style = AppTheme.type.meta, color = colors.inkSoft, maxLines = 1)
             if (sim != null) SimTag(sim)
         }
     }
@@ -122,22 +121,21 @@ internal fun MessageItem(
     val motion = AppTheme.motion
     val mine = message.outgoing
     val group = ui.chat.kind == ConversationKind.GROUP && !mine
-    val starts = startsBlock(message, older, ui, time::date)
+    val starts = remember(time, message.at, message.state, message.simId, older, ui.options.simOnBubble, ui.sims.size) { startsBlock(message, older, ui, time::date) }
     val sameSide = older != null && older.outgoing == mine && (!group || older.address == message.address && older.senderName == message.senderName)
     val firstOfRun = starts || !sameSide
     val lastOfRun = newer == null || newer.outgoing != mine || startsBlock(newer, message, ui, time::date) || (group && newer.senderName != message.senderName)
     var open by rememberSaveable(message.id.value) { mutableStateOf(false) }
-    val enter = remember(message.id) { Animatable(if (arrives && motion.full) 0f else 1f) }
-    LaunchedEffect(message.id) { enter.animateTo(1f, motion.tween(if (mine) 220 else 180)) }
-
+    // Only a new arrival needs an animation, a coroutine and a layer.
+    val enter = remember(message.id) { if (arrives && motion.full) Animatable(0f) else null }
+    if (enter != null) LaunchedEffect(enter) { enter.animateTo(1f, motion.tween(if (mine) 220 else 180)) }
+    val row = modifier.fillMaxWidth()
     Column(
-        modifier.fillMaxWidth().graphicsLayer {
+        if (enter == null) row else row.graphicsLayer {
             val left = 1f - enter.value
-            if (left > 0f) {
-                if (!mine) translationX = -8.dp.toPx() * left
-                translationY = 6.dp.toPx() * left
-                alpha = 0.75f + 0.25f * enter.value
-            }
+            if (!mine) translationX = -8.dp.toPx() * left
+            translationY = 6.dp.toPx() * left
+            alpha = 0.75f + 0.25f * enter.value
         },
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
     ) {
@@ -169,7 +167,8 @@ private fun Bubble(
     val parts = remember(message.parts) { message.parts.visible() }
     val spoken = listOfNotNull(message.senderName, time.nearTime(message.shownAt, ui.today), stateText(message)).joinToString(", ")
     val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val shape = AppTheme.shapes.bubble(message.outgoing, tail)
+    val shapes = AppTheme.shapes
+    val shape = remember(shapes, message.outgoing, tail) { shapes.bubble(message.outgoing, tail) }
     BubbleBox(
         message,
         modifier.pickedHere()
@@ -192,7 +191,7 @@ internal val Message.picturesOnly: Int
 @Composable
 internal fun BubbleContent(message: Message, parts: List<com.dhananjaytech.messages.model.MessagePart>, ink: Color, ui: ChatUi, links: Boolean = true) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        message.subject?.takeIf { it.isNotBlank() }?.let { AppText(it, style = AppTheme.type.bodyStrong, color = ink) }
+        message.subject?.takeIf { it.isNotBlank() }?.let { AppText(shownText(message, ui, it), style = AppTheme.type.bodyStrong, color = ink) }
         val pictures = message.picturesOnly
         if (parts.isNotEmpty()) Parts(
             parts, ink, { ui.actions.part(message, it) },
@@ -202,8 +201,8 @@ internal fun BubbleContent(message: Message, parts: List<com.dhananjaytech.messa
         val follow: ((TextLink) -> Unit)? = if (links) { link -> ui.actions.link(message, link) } else null
         val body = shownText(message, ui)
         if (body.isNotBlank()) {
-            if (!message.outgoing && ui.scamWarnings && message.insight?.scamReasons?.isNotEmpty() == true && remember(body) { findLinks(message.body).any { it.kind == LinkKind.WEB } }) ScamText(message, ink, scale = ui.scale, onLink = follow)
-            else BubbleText(body, ink, ui.scale, onLink = follow)
+            if (!message.outgoing && ui.scamWarnings && message.insight?.scamReasons?.isNotEmpty() == true && remember(body) { findLinks(message.body).any { it.kind == LinkKind.WEB } }) ScamText(message, body, ink, scale = ui.scale, onLink = follow)
+            else BubbleText(body, ink, ui.scale, code = message.otp.takeIf { ink == AppTheme.colors.ink }, onLink = follow)
         } else if (parts.isEmpty() && message.subject.isNullOrBlank() && message.waiting == null) {
             Row(Modifier.heightIn(min = 28.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 AppIcon(LineIcons.Image, size = 20.dp, tint = ink)
@@ -229,7 +228,7 @@ private fun Below(message: Message, ui: ChatUi, open: Boolean, last: Boolean, ne
     val colors = AppTheme.colors
     val motion = AppTheme.motion
     val time = LocalTimeText.current
-    val style = AppTheme.type.meta.copy(fontWeight = FontWeight.Medium)
+    val style = AppTheme.type.meta
     val showTime = open || ui.options.timeOnEveryBubble
     val settled = message.state == DeliveryState.SENT || message.state == DeliveryState.DELIVERED
     // A run shows one mark, but two different marks in a run both stay visible.
@@ -273,7 +272,7 @@ internal fun StarMark(starred: Boolean, modifier: Modifier = Modifier) {
 private fun StateMark(message: Message, ui: ChatUi) {
     val colors = AppTheme.colors
     val time = LocalTimeText.current
-    val style = AppTheme.type.meta.copy(fontWeight = FontWeight.Medium)
+    val style = AppTheme.type.meta
     when (message.state) {
         DeliveryState.SENT, DeliveryState.DELIVERED -> {
             Ticks(message.state == DeliveryState.DELIVERED)

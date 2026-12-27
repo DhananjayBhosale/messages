@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.common.TicketBack
@@ -63,11 +64,14 @@ import com.dhananjaytech.messages.design.icon.spendIcon
 import com.dhananjaytech.messages.design.motion.Stamp
 import com.dhananjaytech.messages.design.motion.StrikeText
 import com.dhananjaytech.messages.design.motion.shared
+import com.dhananjaytech.messages.design.text.withPay
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.Reminder
+import com.dhananjaytech.messages.model.hasCode
+import com.dhananjaytech.messages.model.payee
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -107,15 +111,16 @@ internal fun rememberCopied(): Pair<Boolean, () -> Unit> {
     return on to { on = true; count++ }
 }
 
-/** What a code is for: "₹2,499 at Myntra". */
+/** What a code is for: "₹2,499 at Myntra", with the amount and the merchant marked for their colours. */
 @Composable
-internal fun purposeOf(otp: Detail.Otp, hideAmount: Boolean = false): String {
+internal fun purposeOf(otp: Detail.Otp, hideAmount: Boolean = false): AnnotatedString {
     val amount = otp.amount?.text()?.takeIf { !hideAmount }
     val purpose = otp.purpose
-    return when {
+    val text = when {
         amount != null && purpose != null -> stringResource(DesignR.string.common_amount_at, amount, purpose)
         else -> purpose ?: amount ?: stringResource(DesignR.string.common_code)
     }
+    return remember(text, amount, otp) { text.withPay(amount, otp.payee) }
 }
 
 /** "4:12 left", and how much of the code's life is left. */
@@ -137,7 +142,7 @@ private fun CodeCard(message: Message, otp: Detail.Otp, ui: ChatUi, first: Boole
     var torn by rememberSaveable(message.id.value) { mutableStateOf(false) }
     val purpose = purposeOf(otp, ui.hideAmounts)
     val code = groupCode(otp.code, ui.grouping)
-    val copy = { torn = true; ui.actions.copyCode(otp.code) }
+    val copy = { torn = true; ui.actions.copyCode(otp.code, message.id) }
     if (first) {
         val meta = listOfNotNull(ui.chat.title, life).joinToString(" · ")
         Ticket(message, ui, AppTheme.colors.accentTone, flash) { CodeTicket(purpose, code, meta, copy, it, timeLeft = share, copied = torn) }
@@ -155,9 +160,10 @@ private fun Ticket(message: Message, ui: ChatUi, color: Color, flash: Boolean, t
     val words = shownText(message, ui)
     Hold(message, ui) { touch ->
         Column(Modifier.fillMaxWidth().then(touch)) {
-            TurnOver(turned, { turn -> Box(Modifier.sharedMessage(message.id).flashRing(flash, RoundedCornerShape(AppTheme.shapes.ticketRadius)).then(turn)) { ticket(Modifier) } }) { turn -> TicketBack(words, color, turn) }
+            TurnOver(turned, { turn -> Box(Modifier.sharedMessage(message.id).flashRing(flash, RoundedCornerShape(AppTheme.shapes.ticketRadius)).then(turn)) { ticket(Modifier) } }) { turn -> TicketBack(words, color, turn, code = message.otp) }
             if (!turned.value && words.isNotBlank()) BubbleText(
-                words, AppTheme.colors.inkSoft, ui.scale, Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp), AppTheme.type.snippet, maxLines = 2, onLink = null,
+                words, AppTheme.colors.inkSoft, ui.scale, Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp), AppTheme.type.words, maxLines = 2,
+                code = message.otp.takeIf { !ui.labelGround }, ground = AppTheme.colors.background, onLink = null,
             )
         }
     }
@@ -169,9 +175,9 @@ private fun ParcelCode(message: Message, parcel: Detail.Parcel, ui: ChatUi, flas
     val code = parcel.deliveryCode ?: return
     val item = parcel.item ?: ui.chat.title
     val shown = groupCode(code, ui.grouping)
-    val meta = listOfNotNull(parcel.courier ?: ui.chat.title, parcelTime(parcel, ui.today)).joinToString(" · ")
-    val copy = { torn = true; ui.actions.copyCode(code) }
-    if (parcel.codeIsOver(message, ui.today)) Hold(message, ui) { touch -> QuietCode(item, shown, meta, torn, copy, Modifier.sharedMessage(message.id).flashRing(flash, AppTheme.shapes.card).then(touch)) }
+    val meta = listOfNotNull((parcel.courier ?: ui.chat.title).takeIf { it != item }, parcelTime(parcel, ui.today)).joinToString(" · ")
+    val copy = { torn = true; ui.actions.copyCode(code, message.id) }
+    if (parcel.codeIsOver(message, ui.today)) Hold(message, ui) { touch -> QuietCode(AnnotatedString(item), shown, meta, torn, copy, Modifier.sharedMessage(message.id).flashRing(flash, AppTheme.shapes.card).then(touch)) }
     else Ticket(message, ui, OrdersColor.Ticket, flash) { CodeTicket(item, shown, meta, copy, it, copied = torn, color = OrdersColor.Ticket) }
 }
 
@@ -214,7 +220,7 @@ private fun facts(message: Message, detail: Detail?, ui: ChatUi, reminder: Remin
             val sure = done && detail.directionSure
             Facts(
                 (spendIcon(detail.spendCategory) ?: CategoryIcon.Other).ref, detail.counterparty ?: ui.chat.title, listOfNotNull(status, account, moment(detail.at)).joinToString(" · "),
-                money(detail.amount)?.let { if (ui.hideAmounts || !sure) it else if (detail.incoming) "+$it" else "−$it" },
+                money(detail.amount)?.let { if (!sure) it else if (detail.incoming) "+$it" else "−$it" },
                 if (!sure) Money.Plain else if (detail.incoming) Money.In else Money.Out,
             )
         }
@@ -235,9 +241,9 @@ private fun facts(message: Message, detail: Detail?, ui: ChatUi, reminder: Remin
             detail.mode.icon().ref, listOfNotNull(detail.from, detail.to).takeIf { it.isNotEmpty() }?.joinToString(" → ") ?: detail.name ?: ui.chat.title,
             listOfNotNull(detail.departsAt?.let { if (detail.dayOnly) time.weekdayAndDay(time.date(it)) else time.weekdayTime(it) }, detail.number, detail.seats.joinToString(", ").takeIf { it.isNotEmpty() }).joinToString(" · "), color = ui.tint,
         )
-        is Detail.Parcel -> Facts(CategoryIcon.Shopping.ref, detail.item ?: ui.chat.title, listOfNotNull(stringResource(detail.stage.words()), parcelTime(detail, ui.today)).joinToString(" · "))
+        is Detail.Parcel -> Facts((spendIcon(message.insight?.topic) ?: CategoryIcon.Shopping).ref, detail.item ?: ui.chat.title, listOfNotNull(stringResource(detail.stage.words()), parcelTime(detail, ui.today)).joinToString(" · "))
         is Detail.Event -> Facts(
-            CategoryIcon.Entertainment.ref.takeIf { detail.seats.isNotEmpty() } ?: LineIcons.Calendar.ref, detail.title ?: ui.chat.title,
+            spendIcon(message.insight?.topic)?.ref ?: CategoryIcon.Entertainment.ref.takeIf { detail.seats.isNotEmpty() } ?: LineIcons.Calendar.ref, detail.title ?: ui.chat.title,
             listOfNotNull(detail.at?.let { if (detail.dayOnly) time.weekdayAndDay(time.date(it)) else time.weekdayTime(it) }, detail.place, detail.seats.joinToString(", ").takeIf { it.isNotEmpty() }).joinToString(" · "), color = ui.tint,
         )
         is Detail.Offer -> Facts(
@@ -262,11 +268,11 @@ private fun FactCard(message: Message, facts: Facts, ui: ChatUi, reminder: Remin
     val shape = AppTheme.shapes.card
     val motion = AppTheme.motion
     val (copied, copy) = rememberCopied()
-    Hold(message, ui) { touch ->
+    Hold(message, ui, facts.money) { touch ->
         Column(Modifier.fillMaxWidth().sharedMessage(message.id).flashRing(flash, shape).cardSurface(shape).clip(shape).then(touch).padding(14.dp), Arrangement.spacedBy(10.dp)) {
             val end: @Composable () -> Unit = {
                 when {
-                    facts.coupon != null -> CopyChip(facts.coupon, facts.color ?: colors.accentTone, { copy(); ui.actions.copyCode(facts.coupon) }, copied = copied)
+                    facts.coupon != null -> CopyChip(facts.coupon, facts.color ?: colors.accentTone, { copy(); ui.actions.copyCode(facts.coupon, message.id) }, copied = copied)
                     facts.amount != null -> Amount(facts.amount, facts.money, style = AppTheme.type.figureSmall)
                 }
             }
@@ -274,12 +280,12 @@ private fun FactCard(message: Message, facts: Facts, ui: ChatUi, reminder: Remin
                 if (facts.color == null) IconTile(facts.icon) else IconTile(facts.icon, color = facts.color)
                 Column(Modifier.weight(1f)) {
                     StrikeText(facts.title, facts.paid)
-                    if (!facts.line.isNullOrBlank()) AppText(facts.line, style = AppTheme.type.value, color = colors.inkSoft, maxLines = 3)
+                    if (!facts.line.isNullOrBlank()) AppText(facts.line, style = AppTheme.type.sub, color = colors.inkSoft, maxLines = 3)
                     if (AppTheme.bigText) Box(Modifier.padding(top = 4.dp)) { end() }
                 }
                 if (!AppTheme.bigText) end()
             }
-            BubbleText(shownText(message, ui), colors.inkSoft, ui.scale, style = AppTheme.type.snippet) { ui.actions.link(message, it) }
+            BubbleText(shownText(message, ui), colors.inkSoft, ui.scale, style = AppTheme.type.words) { ui.actions.link(message, it) }
             if (facts.bill || facts.paid) Box(Modifier.fillMaxWidth()) {
                 androidx.compose.animation.AnimatedVisibility(
                     facts.bill, enter = fadeIn(motion.fade()) + expandVertically(motion.tween(180)), exit = fadeOut(motion.fade(120)) + shrinkVertically(motion.tween(180)),
@@ -303,9 +309,11 @@ private fun Plain(message: Message, ui: ChatUi, flash: Boolean) {
 }
 
 @Composable
-private fun Hold(message: Message, ui: ChatUi, content: @Composable (Modifier) -> Unit) {
+private fun Hold(message: Message, ui: ChatUi, money: Money = Money.Plain, content: @Composable (Modifier) -> Unit) {
     val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val spoken = LocalTimeText.current.nearTime(message.at, ui.today)
+    val time = LocalTimeText.current.nearTime(message.at, ui.today)
+    val spoken = if (money == Money.Plain) time else stringResource(DesignR.string.common_pair,
+        stringResource(if (money == Money.In) DesignR.string.common_received else DesignR.string.common_paid), time)
     content(
         Modifier.hiddenWhenShared(message.hasCode).pickedHere().onPlaced { place[0] = it }
             // While it is held it is drawn above the menu, and a message is never there twice.

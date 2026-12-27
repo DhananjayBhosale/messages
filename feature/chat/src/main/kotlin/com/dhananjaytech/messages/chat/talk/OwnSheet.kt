@@ -50,13 +50,12 @@ internal fun OwnSheet(own: ChatOverrides, /** False: the text of no chat is show
             SettingRow(stringResource(R.string.chat_sound), value = soundName(own.sound), onClick = { runCatching { picker.launch(soundPicker(own.sound)) }.onFailure { onNoApp() } })
             ToggleRow(stringResource(R.string.chat_hide_text), own.hideText == true || !showsText, { on -> change { it.copy(hideText = true.takeIf { on }) } }, divider = true, enabled = showsText)
         }
-        if (sims.size < 2) return@AppSheet
+        if (sims.size < 2 && own.simId == null) return@AppSheet
         AppText(stringResource(R.string.chat_always_reply), Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp).semantics { heading() }, AppTheme.type.label, AppTheme.colors.inkSoft)
         AppCard {
-            val chosen = sims.firstOrNull { it.id == own.simId }
-            RadioRow(stringResource(DesignR.string.common_same_sim), chosen == null, { change { it.copy(simId = null) } })
+            RadioRow(stringResource(DesignR.string.common_same_sim), own.simId == null, { change { it.copy(simId = null) } })
             sims.forEach { sim ->
-                RadioRow(sim.style.name, sim == chosen, { change { it.copy(simId = sim.id) } }, leading = { SolidTile(LineIcons.Sim.ref, color = Color(sim.colour)) }, divider = true)
+                RadioRow(sim.style.name, sim.id == own.simId, { change { it.copy(simId = sim.id) } }, leading = { SolidTile(LineIcons.Sim.ref, color = Color(sim.colour)) }, divider = true)
             }
         }
     }

@@ -1,11 +1,13 @@
 package com.dhananjaytech.messages.inbox.home
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -31,6 +33,7 @@ import com.dhananjaytech.messages.design.motion.Springs
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.mixInto
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -40,17 +43,18 @@ import kotlinx.coroutines.launch
 @Stable
 internal class Pull(private val scope: CoroutineScope, private val limit: Float, private val motion: AppMotion, private val onOpen: () -> Unit) : NestedScrollConnection {
     /** How far the list has moved down, in pixels. */
-    val shift = Animatable(0f)
+    val shift = mutableFloatStateOf(0f)
+    private var returning: Job? = null
 
     /** 1 = the flap of the envelope stands open. */
     val flap = Animatable(0f)
-    private var finger = 0f
+    private val finger get() = shift.floatValue / 0.32f
     private var open = false
 
     private fun follow(delta: Float) {
-        finger = (finger + delta).coerceAtLeast(0f)
-        val out = (finger * 0.32f).coerceAtMost(limit)
-        scope.launch { shift.snapTo(out) }
+        returning?.cancel()
+        val out = (shift.floatValue + delta * 0.32f).coerceIn(0f, limit)
+        shift.floatValue = out
         if (out >= limit && !open && motion.lively) {
             open = true
             onOpen()
@@ -71,27 +75,32 @@ internal class Pull(private val scope: CoroutineScope, private val limit: Float,
     }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (available.y <= 0f || source != NestedScrollSource.UserInput || !motion.full) return Offset.Zero
+        if (available.y <= 0f || source != NestedScrollSource.UserInput || !motion.full || limit == 0f) return Offset.Zero
         follow(available.y)
         return Offset(0f, available.y)
     }
 
     override suspend fun onPreFling(available: Velocity): Velocity {
-        if (finger <= 0f && shift.value == 0f) return Velocity.Zero
-        finger = 0f
+        if (finger <= 0f) return Velocity.Zero
         if (open) shut()
-        shift.animateTo(0f, motion.spring(Springs.Flick))
-        return available
+        returning?.cancel()
+        returning = scope.launch {
+            animate(shift.floatValue, 0f, available.y * 0.32f, motion.spring(Springs.Flick)) { value, _ ->
+                shift.floatValue = value.coerceIn(0f, limit)
+            }
+        }
+        // Upward momentum can still scroll the list. Horizontal motion belongs to the pager.
+        return Velocity(0f, available.y.coerceAtLeast(0f))
     }
 }
 
 @Composable
-internal fun rememberPull(): Pull {
+internal fun rememberPull(picking: Boolean): Pull {
     val scope = rememberCoroutineScope()
     val motion = AppTheme.motion
     val limit = with(LocalDensity.current) { 32.dp.toPx() }
     val haptics = AppTheme.haptics
-    return remember(scope, motion, limit, haptics) { Pull(scope, limit, motion) { haptics.tick() } }
+    return remember(scope, motion, limit, haptics, picking) { Pull(scope, if (picking) 0f else limit, motion) { haptics.tick() } }
 }
 
 /** The envelope behind the list. It draws nothing at rest. */

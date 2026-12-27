@@ -267,7 +267,7 @@ private fun groups(graph: AppGraph, s: AppSettings, nav: SettingsNav, openSendin
     val messages = listOfNotNull(
         entry(
             TileIcon.Notifications.ref, TileTint.Red, R.string.settings_notifications, null, R.string.settings_find_notifications,
-            listOf(R.string.settings_lock_text, R.string.settings_buttons, R.string.settings_quiet, R.string.settings_vibrate, R.string.settings_preview), IconMove.SWING, nav.openNotifications,
+            listOf(R.string.settings_lock_text, R.string.settings_buttons, R.string.settings_quiet, R.string.settings_vibrate, R.string.settings_preview, R.string.settings_sticky), IconMove.SWING, nav.openNotifications,
         ),
         entry(
             LineIcons.Send.ref, TileTint.Teal, R.string.settings_sending, null, R.string.settings_find_sending,
@@ -319,7 +319,7 @@ private fun groups(graph: AppGraph, s: AppSettings, nav: SettingsNav, openSendin
         entry(
             TileIcon.BackupRestore.ref, TileTint.Blue, R.string.settings_backup, stringResource(s.backup.schedule.title()), R.string.settings_find_backup,
             listOf(
-                R.string.settings_drive, R.string.settings_backup_password, DesignR.string.common_restore_a_backup, R.string.settings_import,
+                DesignR.string.common_google_drive, R.string.settings_backup_password, DesignR.string.common_restore_a_backup, R.string.settings_import,
                 R.string.settings_export, R.string.settings_pictures, R.string.settings_test_backup,
             ),
             open = nav.openBackup,

@@ -9,10 +9,16 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.CancellationSignal
+import com.dhananjaytech.messages.design.phone.mayOpenFile
 import com.dhananjaytech.messages.model.Attachment
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The carrier's limits for one picture message. */
 data class MmsLimits(val maxBytes: Int = 300 * 1024, val maxWidth: Int = 640, val maxHeight: Int = 480, val maxRecipients: Int = 20) {
@@ -22,13 +28,36 @@ data class MmsLimits(val maxBytes: Int = 300 * 1024, val maxWidth: Int = 640, va
 
 class TooLargeException : Exception("does not fit into one picture message")
 
+/** The app that keeps the attachments, such as a cloud, did not give them in time. */
+class TooSlowException : Exception("the attachments did not come in time")
+
 /** Makes photos small enough for the carrier. The place and the camera of a picture and the place of a video are not sent. */
 class ImageFitter(private val context: Context) {
+    /** For all attachments of one message together. */
+    internal var patience = 60_000L
+
+    /** With the signal, a cloud app that is still fetching the file hears that nobody waits any more. */
+    internal var opens: (Uri, CancellationSignal) -> InputStream? = { uri, stop -> context.contentResolver.openAssetFileDescriptor(uri, "r", stop)?.createInputStream() }
+
+    /**
+     * [fit], but nobody waits longer than [patience]. Reading cannot be interrupted, so it has a thread of its own: after the
+     * limit its file is closed, and what it still brings goes nowhere.
+     */
+    suspend fun fitInTime(attachments: List<Attachment>, textBytes: Int, limits: MmsLimits): List<PduPart> {
+        if (attachments.isEmpty()) return fit(attachments, textBytes, limits)
+        val stop = CancellationSignal()
+        val work = CoroutineScope(Dispatchers.IO).async { runCatching { fit(attachments, textBytes, limits, stop) } }
+        try {
+            return (withTimeoutOrNull(patience) { work.await() } ?: throw TooSlowException()).getOrThrow()
+        } finally {
+            if (!work.isCompleted) stop.cancel()
+        }
+    }
 
     /** [textBytes] = size of the text that goes along. */
-    fun fit(attachments: List<Attachment>, textBytes: Int, limits: MmsLimits): List<PduPart> {
+    fun fit(attachments: List<Attachment>, textBytes: Int, limits: MmsLimits, stop: CancellationSignal = CancellationSignal()): List<PduPart> {
         val budget = limits.maxBytes - textBytes - OVERHEAD - attachments.size * PER_PART
-        val sources = attachments.map { Source(it, read(it, limits.maxBytes)) }
+        val sources = attachments.map { Source(it, read(it, limits.maxBytes, stop)) }
         // Videos, sound and contact cards keep their size.
         sources.forEach { source -> if (source.fixed) source.bytes?.let(VideoCleaner::clean) }
         var left = budget - sources.filter { it.fixed }.sumOf { it.size }
@@ -38,7 +67,7 @@ class ImageFitter(private val context: Context) {
         val photos = sources.filter { !it.fixed }.sortedBy { it.size }
         photos.forEachIndexed { i, source ->
             val share = left / (photos.size - i)
-            val data = shrink(source, share, limits.longSide) ?: throw TooLargeException()
+            val data = shrink(source, share, limits.longSide, stop) ?: throw TooLargeException()
             left -= data.bytes.size
             done[source] = data
         }
@@ -61,9 +90,9 @@ class ImageFitter(private val context: Context) {
     }
 
     /** A photo may be far larger than the limit, so it is not read whole. Anything else over the limit cannot be sent. */
-    private fun read(attachment: Attachment, max: Int): ByteArray? {
+    private fun read(attachment: Attachment, max: Int, stop: CancellationSignal): ByteArray? {
         val photo = attachment.mime.startsWith("image/", ignoreCase = true)
-        open(attachment).use { input ->
+        open(attachment, stop).use { input ->
             val out = ByteArrayOutputStream()
             val buffer = ByteArray(16 * 1024)
             while (true) {
@@ -75,10 +104,14 @@ class ImageFitter(private val context: Context) {
         }
     }
 
-    private fun open(attachment: Attachment): InputStream {
+    private fun open(attachment: Attachment, stop: CancellationSignal): InputStream {
+        stop.throwIfCanceled()
         val uri = Uri.parse(attachment.uri)
-        if (!mayOpen(uri)) throw IOException("not an attachment")
-        return context.contentResolver.openInputStream(uri) ?: throw IOException("attachment cannot be opened")
+        if (!mayOpen(uri) || !context.mayOpenFile(attachment.uri)) throw IOException("not an attachment")
+        val input = opens(uri, stop) ?: throw IOException("attachment cannot be opened")
+        // Closes it at once when the time was over before it opened.
+        stop.setOnCancelListener { runCatching { input.close() } }
+        return input
     }
 
     /**
@@ -94,17 +127,17 @@ class ImageFitter(private val context: Context) {
         return context.packageManager.resolveContentProvider(provider, 0)?.packageName != context.packageName
     }
 
-    private fun shrink(source: Source, share: Int, longSide: Int): Photo? {
+    private fun shrink(source: Source, share: Int, longSide: Int, stop: CancellationSignal): Photo? {
         if (source.keepsFormat && source.size <= share) PictureCleaner.clean(source.bytes!!, source.mime)?.let { return Photo(it, source.mime) }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        open(source.attachment).use { BitmapFactory.decodeStream(it, null, bounds) }
+        open(source.attachment, stop).use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0) throw IOException("picture cannot be read")
         val options = BitmapFactory.Options().apply {
             inSampleSize = 1
             while (maxOf(bounds.outWidth, bounds.outHeight) / (inSampleSize * 2) >= longSide) inSampleSize *= 2
         }
-        var picture = open(source.attachment).use { BitmapFactory.decodeStream(it, null, options) } ?: throw IOException("picture cannot be read")
-        picture = picture.prepared(turn(source.attachment), longSide)
+        var picture = open(source.attachment, stop).use { BitmapFactory.decodeStream(it, null, options) } ?: throw IOException("picture cannot be read")
+        picture = picture.prepared(turn(source.attachment, stop), longSide)
         while (true) {
             for (quality in QUALITIES) {
                 val data = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
@@ -126,8 +159,8 @@ class ImageFitter(private val context: Context) {
         }
     }
 
-    private fun turn(attachment: Attachment): Int = runCatching {
-        when (open(attachment).use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }) {
+    private fun turn(attachment: Attachment, stop: CancellationSignal): Int = runCatching {
+        when (open(attachment, stop).use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }) {
             ExifInterface.ORIENTATION_ROTATE_90, ExifInterface.ORIENTATION_TRANSPOSE -> 90
             ExifInterface.ORIENTATION_ROTATE_180 -> 180
             ExifInterface.ORIENTATION_ROTATE_270, ExifInterface.ORIENTATION_TRANSVERSE -> 270

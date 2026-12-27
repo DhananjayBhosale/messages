@@ -17,6 +17,7 @@ import com.dhananjaytech.messages.data.db.Source
 import com.dhananjaytech.messages.data.db.UnreadableRow
 import com.dhananjaytech.messages.data.provider.Head
 import com.dhananjaytech.messages.data.provider.RawMessage
+import com.dhananjaytech.messages.data.partsText
 import com.dhananjaytech.messages.data.provider.StoreUnavailable
 import com.dhananjaytech.messages.data.provider.TelephonyStore
 import com.dhananjaytech.messages.model.IndexPhase
@@ -111,7 +112,7 @@ class Syncer(
     }
 
     /** The role or a permission came or went. */
-    fun accessChanged() { if (synchronized(this) { started }) watch(); poke() }
+    fun accessChanged() { if (synchronized(this) { started }) watch(); unsure = true; poke() }
 
     fun start() {
         watch()
@@ -171,18 +172,18 @@ class Syncer(
     // ---- Comparing
 
     /** A few messages by id, at once: also during a long first import. [said] = what the model read, for one new message. */
-    suspend fun syncIds(source: Int, ids: List<Long>, said: Said? = null): List<MessageRow> = withContext(Dispatchers.IO) {
+    suspend fun syncIds(source: Int, ids: List<Long>, said: Said? = null, arrival: Boolean = false): List<MessageRow> = withContext(Dispatchers.IO) {
         ready()
         try {
             val ours = ids.chunked(500).flatMap { messages.light(source, it) }
-            val difference = settle(compare(source, ours, store.heads(source, ids)))
+            val difference = settle(compare(source, ours, store.heads(source, ids), refresh = !arrival || source == Source.MMS))
             // Many at once, or in doubt: the full comparison decides.
             val stay = if (held.isNotEmpty() || difference.missing.size > Losses.FEW) difference.missing.mapTo(HashSet()) { it.row } else emptySet()
             repair(difference, park = false, stay)
-            fill(difference)
+            val filled = fill(difference)
             if (difference.threads.isNotEmpty()) readMarked()
-            val added = indexer.analyse(read(source, difference.new), said = said, arrived = true)
-            indexer.change { indexer.add(added, absent = held).also { indexer.logSpam(it) } }
+            val added = analyse(read(source, difference.new), said = said, history = !arrival)
+            filled + indexer.change { indexer.add(added, absent = held).also { indexer.logSpam(it) } }
         } catch (_: StoreUnavailable) { unsure = true; emptyList() }
     }
 
@@ -318,6 +319,7 @@ class Syncer(
                 compared = null
                 partial = true
                 indexer.change {
+                    indexer.keepLoud()
                     user.removeMeta(COMPARED)
                     user.clearUnreadable()
                     messages.clearText()
@@ -405,7 +407,7 @@ class Syncer(
             if (phase.value.total > 0) show(kind, done, new.size)
         }
         val first = new.subList(0, minOf(new.size, FIRST_BATCH))
-        write(times.of("engine") { indexer.analyse(raw(first), arrived = arrived) }, first.size)
+        write(times.of("engine") { analyse(raw(first), arrived = arrived, history = true) }, first.size)
         try {
             coroutineScope {
                 val read = Channel<Pair<Int, Deferred<List<Ready>>>>(AHEAD)
@@ -413,7 +415,7 @@ class Syncer(
                     try {
                         for (part in new.subList(first.size, new.size).chunked(BATCH)) {
                             val raw = raw(part)
-                            read.send(part.size to async { times.of("engine") { indexer.analyse(raw, arrived = arrived) } })
+                            read.send(part.size to async { times.of("engine") { analyse(raw, arrived = arrived, history = true) } })
                         }
                     } catch (e: StoreUnavailable) { stopped = e }
                     read.close()
@@ -460,6 +462,10 @@ class Syncer(
         return read
     }
 
+    /** Unresolved MMS recipients need another look. [read] has already accounted for unreadable provider rows. */
+    private suspend fun analyse(raw: List<RawMessage>, said: Said? = null, arrived: Boolean = true, history: Boolean = false) =
+        indexer.analyse(raw, said = said, arrived = arrived, history = history).also { if (it.size < raw.size) unsure = true }
+
     private val version get() = "${indexer.engineVersion}.${SearchText.VERSION}"
     private suspend fun upToDate() = (user.meta(READ_BY) == version).also { if (it) indexer.readBy = indexer.engineVersion }
 
@@ -483,6 +489,7 @@ class Syncer(
         if (marked.isNotEmpty() || place != null) indexer.change {
             if (place != null) { indexer.settleAllFacts(); user.put(MetaRow(READ_BY, version)); user.removeMeta(READ_UNTIL) }
             indexer.dropWrongWallets()
+            indexer.placeSlashes()
             // Somebody is no contact any more, or the rules say another kind: the model may be needed now.
             indexer.askModelAgain()
         }
@@ -537,7 +544,7 @@ class Syncer(
         fun onlyMarks() = Difference(source, emptyList(), emptyList(), emptyList(), read, state, times = times)
     }
 
-    private fun compare(source: Int, ours: List<LightRow>, theirs: List<Head>): Difference {
+    private fun compare(source: Int, ours: List<LightRow>, theirs: List<Head>, refresh: Boolean = false): Difference {
         val mine = HashMap<Long, LightRow>(ours.size * 2)
         ours.forEach { mine[it.providerId] = it }
         val new = ArrayList<Head>()
@@ -557,8 +564,9 @@ class Syncer(
                 if (row.outgoing && head.outgoing) unsure += row to head else { gone += row; new += head }
                 continue
             }
-            if (arrived) filled += head else if (row.waiting != head.waiting) waiting += row to head.waiting
-            if (!arrived && row.threadId != head.threadId) threads += row to head.threadId
+            val reread = arrived || row.sim != head.sim || refresh || source == Source.MMS && row.threadId != head.threadId
+            if (reread) filled += head else if (row.waiting != head.waiting) waiting += row to head.waiting
+            if (!reread && row.threadId != head.threadId) threads += row to head.threadId
             if (!head.outgoing && row.read != head.read) read += row to head.read
             if (row.state != head.state.name) state += row to head.state.name
         }
@@ -612,10 +620,28 @@ class Syncer(
         }
     }
 
-    private suspend fun fill(d: Difference) {
-        if (d.filled.isEmpty()) return
-        val read = indexer.analyse(store.read(d.source, d.filled.map { it.id }))
-        indexer.change { indexer.logSpam(indexer.fill(read)) }
+    private suspend fun fill(d: Difference): List<MessageRow> {
+        if (d.filled.isEmpty()) return emptyList()
+        val raw = store.read(d.source, d.filled.map { it.id })
+        val old = raw.map { it.id }.chunked(500).flatMap { messages.byProviders(d.source, it) }.associateBy { it.providerId }
+        // A named signal may only be a read receipt. Do not discard the model's reading for unchanged text.
+        val changed = raw.filter { now ->
+            val row = old[now.id] ?: return@filter false
+            // Never rewrite the identity against which permanent deletion checks a binned message.
+            !row.binned && row.at == now.at && row.outgoing == now.outgoing && (d.source == Source.MMS || row.sim != now.sim ||
+                row.threadId != now.threadId || row.body != now.body || row.address != now.address || row.subject != now.subject)
+        }
+        if (changed.isEmpty()) return emptyList()
+        val (same, read) = analyse(changed).partition { ready ->
+            val row = old.getValue(ready.raw.id)
+            val raw = ready.raw
+            row.threadId == raw.threadId && row.chat == ready.rows?.message?.chat && row.address == raw.address &&
+                row.sim == raw.sim && row.body == raw.body && row.subject == raw.subject && row.sentAt == raw.sentAt &&
+                row.waiting == raw.waiting && row.parts == partsText(raw.parts)
+        }
+        val verified = same.map { old.getValue(it.raw.id) }
+        if (read.isEmpty()) return verified
+        return verified + indexer.change { indexer.fill(read).also { indexer.logSpam(it) } }
     }
 
     private fun key(source: Int, id: Long) = id * 4 + source

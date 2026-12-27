@@ -82,6 +82,8 @@ internal class FakeStore : MessageStore {
     private val partIds = mutableMapOf<Long, List<Long>>()
     private var nextId = 1L
     var isDefault = true
+    /** False = Android or the user took the messages away from the app. */
+    var readable = true
     /** Acts as if the app dies when this many messages were written. */
     var dieAfter = Int.MAX_VALUE
     var halfWritten: Long? = null
@@ -97,13 +99,13 @@ internal class FakeStore : MessageStore {
 
     fun picturesOf(id: Long) = partIds.getValue(id).mapNotNull(pictures::get)
 
-    override fun counts() = StoreCounts(sms.size, mms.size)
+    override fun counts() = if (readable) StoreCounts(sms.size, mms.size) else throw BackupException(BackupProblem.NOT_DEFAULT_APP)
     override suspend fun readSms(onGroup: suspend (List<StoredSms>) -> Unit) =
         sms.entries.chunked(500).forEach { group -> onGroup(group.map { StoredSms(MessageRef(MessageRef.Kind.SMS, it.key), it.value) }) }
     override suspend fun readMms(onEach: suspend (StoredMms) -> Unit) =
         mms.entries.toList().forEach { onReadMms(); onEach(StoredMms(MessageRef(MessageRef.Kind.MMS, it.key), it.value, partIds.getValue(it.key))) }
-    override fun sms(id: Long) = sms[id]
-    override fun mms(id: Long) = mms[id]
+    override fun sms(id: Long) = counts().let { sms[id] }
+    override fun mms(id: Long) = counts().let { mms[id] }
     override fun copyNumber(ref: MessageRef) = if (ref.kind == MessageRef.Kind.SMS) before(sms, ref.id, MessageKey::of) else before(mms, ref.id, MessageKey::of)
     private fun <T> before(all: Map<Long, T>, id: Long, key: (T) -> Long) = all[id]?.let(key).let { mine -> all.count { it.key < id && key(it.value) == mine } }
     override fun openPart(partId: Long): InputStream? = pictures[partId]?.inputStream()
@@ -191,7 +193,8 @@ internal class FakeCategories : CategoryRepository {
     override suspend fun save(category: Category) { writes++; categories.update { all -> if (all.any { it.id == category.id }) all.map { if (it.id == category.id) category else it } else all + category } }
     override suspend fun reorder(ids: List<CategoryId>) { writes++; categories.update { all -> ids.mapNotNull { id -> all.find { it.id == id } } } }
     override suspend fun delete(id: CategoryId) = error("A restore must not delete")
-    override suspend fun saveRule(rule: SortRule) = rules.update { all -> all.filterNot { it.id == rule.id } + rule }
+    /** As in the app: a new rule stands first, an edited one keeps its place. */
+    override suspend fun saveRule(rule: SortRule) = rules.update { all -> if (all.any { it.id == rule.id }) all.map { if (it.id == rule.id) rule else it } else listOf(rule) + all }
     override suspend fun deleteRule(id: String) = error("A restore must not delete")
     override fun preview(rule: SortRule): Flow<RulePreview> = emptyFlow()
 }

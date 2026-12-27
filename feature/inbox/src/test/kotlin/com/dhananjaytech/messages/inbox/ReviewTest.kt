@@ -3,13 +3,24 @@ package com.dhananjaytech.messages.inbox
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,34 +29,54 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.dhananjaytech.messages.design.component.SwipeAction
+import com.dhananjaytech.messages.design.component.SwipeDemo
+import com.dhananjaytech.messages.design.component.SwipeDeparture
+import com.dhananjaytech.messages.design.component.SwipeRow
+import com.dhananjaytech.messages.design.component.rememberScrollToStart
+import com.dhananjaytech.messages.design.icon.LineIcons
+import com.dhananjaytech.messages.design.motion.AppMotion
+import com.dhananjaytech.messages.design.motion.FileAway
 import com.dhananjaytech.messages.design.theme.DesignSpec
+import com.dhananjaytech.messages.design.theme.MotionLevel
 import com.dhananjaytech.messages.design.theme.contrast
 import com.dhananjaytech.messages.fake.FakeAppGraph
 import com.dhananjaytech.messages.fake.FakeData
 import com.dhananjaytech.messages.inbox.common.HomeMemory
+import com.dhananjaytech.messages.inbox.home.Arrival
 import com.dhananjaytech.messages.inbox.home.CardUi
 import com.dhananjaytech.messages.inbox.home.CardsUi
 import com.dhananjaytech.messages.inbox.home.Doorbell
+import com.dhananjaytech.messages.inbox.home.Pull
 import com.dhananjaytech.messages.inbox.home.SectionMaker
 import com.dhananjaytech.messages.inbox.home.byTime
-import com.dhananjaytech.messages.inbox.home.landing
+import com.dhananjaytech.messages.inbox.home.categoryTarget
+import com.dhananjaytech.messages.inbox.home.go
 import com.dhananjaytech.messages.inbox.home.veilOver
+import com.dhananjaytech.messages.inbox.home.withoutPagedRows
 import com.dhananjaytech.messages.inbox.row.Fact
+import com.dhananjaytech.messages.inbox.row.ListItem
 import com.dhananjaytech.messages.inbox.row.RowMaker
 import com.dhananjaytech.messages.inbox.row.RowPrefs
 import com.dhananjaytech.messages.inbox.row.RowUi
+import com.dhananjaytech.messages.inbox.row.key
 import com.dhananjaytech.messages.inbox.row.styles
 import com.dhananjaytech.messages.inbox.text.Words
 import com.dhananjaytech.messages.intel.Money
@@ -53,13 +84,16 @@ import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.BackupRepository
 import com.dhananjaytech.messages.model.BackupState
 import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.ConversationFilter
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.ConversationKind
+import com.dhananjaytech.messages.model.ConversationRepository
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.SearchQuery
+import com.dhananjaytech.messages.model.SearchRepository
 import com.dhananjaytech.messages.model.SimLook
 import com.dhananjaytech.messages.model.SimSettings
 import com.dhananjaytech.messages.model.UndoKind
@@ -70,8 +104,11 @@ import com.dhananjaytech.messages.model.settings.SectionSize
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,6 +149,23 @@ class ReviewTest : Stage() {
         val people = chats.all.value.filter { it.kind != ConversationKind.COMPANY }.map { it.last!!.id.value }
         assertTrue(ids.none { it in people })
         assertTrue(chats.all.value.filter { it.kind == ConversationKind.COMPANY }.all { it.unreadCount == 2 })
+    }
+
+    @Test fun aTabKeepsItsScrollPlaceAfterItsPagingCacheWasEvicted() {
+        val model = InboxModel(graph())
+        val personal = model.page(CategoryId.PERSONAL)
+        personal.attach()
+        personal.detach(173, 29)
+        val current = model.page(CategoryId.ALL)
+        current.attach()
+        model.page(CategoryId.OTP)
+        model.page(CategoryId.TRAVEL)
+        model.page(CategoryId.OFFERS)
+        assertTrue(model.page(CategoryId.ALL) === current)
+        val again = model.page(CategoryId.PERSONAL)
+        assertTrue(again !== personal)
+        assertEquals(173 to 29, again.position)
+        assertEquals(null, current.position)
     }
 
     @Test fun moneyOutScamsAndDueBillsStayBoldUntilTheyAreOpened() {
@@ -423,28 +477,220 @@ class ReviewTest : Stage() {
     @Test @Config(qualifiers = "en-rIN-w320dp-h640dp-xhdpi") fun theTitleIsWholeOnANarrowPhone() = head("head_320", 1f)
     @Test @Config(qualifiers = "en-rIN-w320dp-h640dp-xhdpi") fun theTitleIsWholeOnANarrowPhoneAt200() = head("head_320_200", 2f)
 
-    @Test fun aMessageLandsAlsoWhenTheListSaysSoALittleLater() {
-        var id by mutableStateOf(MessageId("a"))
-        var plays by mutableStateOf(false)
-        var landed = 0
-        show(Moving) { Box(Modifier.size(40.dp).landing(plays, id) { landed++ }) }
-        rule.runOnIdle { id = MessageId("b") }
-        rule.waitForIdle()
-        assertEquals("history does not land", 0, landed)
-        rule.runOnIdle { plays = true }
-        rule.waitForIdle()
-        rule.runOnIdle { plays = false }
-        rule.waitForIdle()
-        assertEquals("once", 1, landed)
+    @Test fun pinningKeepsOneConversationWhileTheQueriesCatchUp() {
+        val row = rowOf("t5")
+        val pinned = listOf(row.copy(pinned = true))
+        val ordinary = ListItem.Row(row)
+        assertEquals(emptyList<Any>(), pinned.withoutPagedRows(listOf(ordinary)))
+        assertEquals(pinned, pinned.withoutPagedRows(emptyList()))
+        assertEquals(ordinary.key, ListItem.Row(pinned.single()).key)
     }
 
-    @Test fun aRowComesBackFromTheSideItLeftTo() {
-        val model = InboxModel(graph())
-        val id = ConversationId("t5")
-        assertEquals(0, model.returnsFrom(id))
-        model.swipedAway(id, -1)
-        assertEquals(-1, model.returnsFrom(id))
-        assertEquals("once", 0, model.returnsFrom(id))
+    @Test fun onlyANewConversationCanLand() {
+        val row = rowOf("t5")
+        val arrival = Arrival()
+        arrival.previous = listOf(ListItem.Row(row))
+        assertFalse(arrival.inserted(row.copy(messageId = MessageId("later"))))
+        assertTrue(arrival.inserted(rowOf("t2")))
+    }
+
+    @Test fun selectionKeepsTheSameConversationAtTheSameHeight() {
+        val base = graph(Proto.copy(screens = Proto.screens.copy(inbox = Proto.screens.inbox.copy(tabsAtBottom = true))))
+        val chats = OwnChats(base.conversations)
+        val sample = base.chat("t5")!!
+        chats.all.value = List(60) { n ->
+            val id = ConversationId("sample$n")
+            sample.copy(id = id, title = "Sample $n", last = sample.last!!.copy(id = MessageId("sample$n"), conversationId = id))
+        }
+        home(base.with(chats), waitFor = "Sample 0")
+        val list = rule.onNode(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        list.performScrollToIndex(30)
+        rule.waitForIdle()
+        val target = rule.onAllNodes(hasText("Sample ", substring = true), useUnmergedTree = true).fetchSemanticsNodes()[2]
+        val title = target.config[SemanticsProperties.Text].first().text
+        val y = row(title).fetchSemanticsNode().positionInRoot.y
+        row(title).performTouchInput { longClick() }
+        await("1 selected")
+        rule.waitForIdle()
+        assertEquals(y, row(title).fetchSemanticsNode().positionInRoot.y, 1f)
+        say("Stop selecting").performClick()
+        await("Messages")
+        rule.waitForIdle()
+        assertEquals(y, row(title).fetchSemanticsNode().positionInRoot.y, 1f)
+    }
+
+    @Test fun scrollingToTheStartDoesNotVisitAnIntermediatePage() {
+        lateinit var list: LazyListState
+        lateinit var scrollHome: suspend (AppMotion) -> Unit
+        lateinit var scope: CoroutineScope
+        show(Moving) {
+            list = rememberLazyListState(500)
+            scrollHome = rememberScrollToStart(list)
+            scope = rememberCoroutineScope()
+            LazyColumn(state = list) { items(600) { Box(Modifier.size(100.dp)) } }
+        }
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle { scope.launch { scrollHome(AppMotion(MotionLevel.Full, 1f)) } }
+        rule.mainClock.advanceTimeByFrame()
+        rule.runOnIdle { assertEquals(0, list.firstVisibleItemIndex) }
+    }
+
+    @Test fun aHiddenBackupReminderDoesNotOpenBackup() {
+        val fake = graph(Proto.copy(backup = Proto.backup.copy(reminderHidden = true)))
+        val base = object : AppGraph by fake {
+            override val backup: BackupRepository get() = error("backup opened for a hidden card")
+        }
+        val to = InboxNav(nav.openChat, nav.openMessage, nav.openSearch, nav.newMessage, nav.openArchive, nav.openStarred, nav.openBin, nav.editReminder, nav.openTabs, openBackup = {})
+        home(base, nav = to)
+    }
+
+    @Test fun rowsDoNotWaitForTheInstallDate() {
+        val base = graph()
+        val wait = java.util.concurrent.CountDownLatch(1)
+        val model = InboxModel(base, HomeMemory { wait.await(20, java.util.concurrent.TimeUnit.SECONDS); Long.MAX_VALUE })
+        try {
+            show {
+                com.dhananjaytech.messages.inbox.home.Home(base, nav, Modifier, bars, emptyFlow(), {}, model)
+            }
+            await("Rohan Kulkarni", true)
+            assertNull(model.since.value)
+        } finally {
+            wait.countDown()
+        }
+    }
+
+    @Test fun rowsDoNotWaitForTheConversationCount() {
+        val base = graph()
+        home(base.with(object : ConversationRepository by base.conversations {
+            override fun count(filter: ConversationFilter) = emptyFlow<Int>()
+        }))
+        assertTrue(texts("Rohan Kulkarni") > 0)
+    }
+
+    @Test fun pendingSearchDoesNotShowThePreviousAnswer() {
+        val base = graph()
+        val graph = object : AppGraph by base {
+            override val search = object : SearchRepository by base.search {
+                override fun search(query: SearchQuery) = if (query.text == "pending") emptyFlow() else base.search.search(query)
+                override fun count(query: SearchQuery) = if (query.text == "pending") emptyFlow() else base.search.count(query)
+            }
+        }
+        show(Moving) { SearchScreen(graph, list) }
+        rule.onNode(hasSetTextAction()).performTextInput("cake")
+        await("1 message")
+        rule.onNode(hasSetTextAction()).performTextReplacement("pending")
+        rule.waitUntil(5_000) { rule.onAllNodes(hasContentDescription("Can you bring a cake", substring = true)).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun disposalConsumesAFarewellOnlyOnce() {
+        var visible by mutableStateOf(true)
+        var leaving by mutableStateOf(false)
+        var gone = 0
+        show(Moving) {
+            if (visible) FileAway(leaving, { gone++; leaving = false }, Modifier.testTag("fold")) { Box(Modifier.size(100.dp)) }
+        }
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle { leaving = true }
+        repeat(6) { rule.mainClock.advanceTimeByFrame(); rule.waitForIdle() }
+        rule.runOnIdle { assertEquals(0, gone); visible = false }
+        repeat(3) { rule.mainClock.advanceTimeByFrame(); rule.waitForIdle() }
+        rule.onNodeWithTag("fold").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(1, gone); visible = true }
+        rule.mainClock.advanceTimeBy(900)
+        assertEquals(1, gone)
+    }
+
+    @Test fun pullRegrabsTheVisibleDisplacementAndLeavesUpwardVelocity() {
+        lateinit var pull: Pull
+        lateinit var scope: CoroutineScope
+        show(Moving) {
+            scope = rememberCoroutineScope()
+            pull = androidx.compose.runtime.remember { Pull(scope, 32f, AppMotion(MotionLevel.Full, 1f)) {} }
+        }
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle {
+            pull.onPostScroll(Offset.Zero, Offset(0f, 100f), NestedScrollSource.UserInput)
+            assertEquals(32f, pull.shift.value, 0.01f)
+            scope.launch { assertEquals(Velocity.Zero, pull.onPreFling(Velocity(0f, -100f))) }
+        }
+        rule.mainClock.advanceTimeBy(64)
+        rule.runOnIdle {
+            val at = pull.shift.value
+            assertTrue(at > 1f && at < 32f)
+            pull.onPreScroll(Offset(0f, -2f), NestedScrollSource.UserInput)
+            assertEquals(at - 0.64f, pull.shift.value, 0.01f)
+        }
+    }
+
+    @Test fun swipePreviewStopsWhenItsActionIsDisabled() {
+        var enabled by mutableStateOf(true)
+        var demo by mutableStateOf<SwipeDemo?>(null)
+        show(Moving) {
+            SwipeRow(if (enabled) SwipeAction("Read", LineIcons.MailOpen, Color.Blue) {} else null, null, demo = demo) {
+                Box(Modifier.fillMaxWidth().size(72.dp).testTag("sample"))
+            }
+        }
+        fun x() = rule.onNodeWithTag("sample", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.x
+        // The setting changes after the sample has been measured.
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle { demo = SwipeDemo(true) }
+        repeat(25) { rule.mainClock.advanceTimeByFrame(); rule.waitForIdle() }
+        assertTrue("the live sample moved (started = ${demo?.started}, x = ${x()})", x() > 1f)
+        rule.runOnIdle { enabled = false }
+        repeat(4) { rule.mainClock.advanceTimeByFrame(); rule.waitForIdle() }
+        assertEquals(0f, x(), 0.5f)
+    }
+
+    @Test fun distantTapDoesNotVisitOtherCategories() {
+        lateinit var pager: PagerState
+        lateinit var scope: CoroutineScope
+        show(Moving) {
+            pager = rememberPagerState { 6 }
+            scope = rememberCoroutineScope()
+            HorizontalPager(pager) { Box(Modifier.size(100.dp)) }
+        }
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle { scope.launch { pager.go(5, AppMotion(MotionLevel.Full, 1f), androidx.compose.animation.core.Animatable(1f)) } }
+        repeat(22) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.runOnIdle { assertTrue(pager.layoutInfo.visiblePagesInfo.all { it.index == 0 || it.index == 5 }) }
+        }
+        assertEquals(5, pager.currentPage)
+    }
+
+    @Test fun undoReversesTheLiveSwipeWithoutWaitingForPaging() {
+        var operation: SwipeDeparture? = null
+        var actions = 0
+        show(Moving) {
+            SwipeRow(
+                SwipeAction("Archive", LineIcons.Archive, Color.Green, removes = true) { actions++ },
+                null, Modifier.testTag("swipe"), onDeparture = { operation = it },
+            ) { Box(Modifier.fillMaxWidth().size(72.dp).testTag("face")) }
+        }
+        fun x() = rule.onNodeWithTag("face", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.x
+        rule.mainClock.autoAdvance = false
+        for (elapsed in listOf(30L, 100L, 190L, 500L)) {
+            rule.onNodeWithTag("swipe").performTouchInput {
+                down(center)
+                repeat(10) { moveBy(Offset(15f * density, 0f)) }
+                up()
+            }
+            rule.mainClock.advanceTimeBy(elapsed)
+            val before = x()
+            rule.runOnIdle { checkNotNull(operation).reverse() }
+            rule.mainClock.advanceTimeBy(96)
+            assertTrue(x() <= before + 1f)
+            rule.mainClock.advanceTimeBy(320)
+            assertEquals(0f, x(), 0.5f)
+        }
+        assertEquals(4, actions)
+    }
+
+    @Test fun categoryReleaseChoosesOnlyAnAdjacentPage() {
+        assertEquals(2, categoryTarget(2.4f, 350f, 350f, 5))
+        assertEquals(3, categoryTarget(2.4f, 351f, 350f, 5))
+        assertEquals(2, categoryTarget(2.6f, -351f, 350f, 5))
+        assertEquals(5, categoryTarget(5f, 1000f, 350f, 5))
     }
 
     // ---------- search ----------

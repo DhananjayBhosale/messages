@@ -7,6 +7,7 @@ import com.dhananjaytech.messages.chat.detail.MessageDetail
 import com.dhananjaytech.messages.chat.fresh.NewMessage
 import com.dhananjaytech.messages.chat.talk.Chat
 import com.dhananjaytech.messages.chat.talk.ChatAhead
+import com.dhananjaytech.messages.model.AccountId
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.Attachment
 import com.dhananjaytech.messages.model.ConversationId
@@ -36,13 +37,17 @@ class DetailNav(
     /** Opens the chat at this message. */
     val openChat: (ConversationId, MessageId) -> Unit,
     val editReminder: (ReminderId?, MessageId?) -> Unit,
-    val openMoney: () -> Unit,
+    /** What the messages say about one account. */
+    val openAccount: (AccountId) -> Unit,
 )
 
-/** One chat. [focusMessage] scrolls to that message and marks it for a moment (from search or a detail screen). [ahead] may have read it already. */
+/**
+ * One chat. [focusMessage] scrolls to that message and marks it for a moment (from search or a detail screen). [ahead] may have read it already.
+ * [onNewestShown], only with a [focusMessage]: true when the newest message is on the screen for the first time, false when the page goes.
+ */
 @Composable
-fun ChatScreen(graph: AppGraph, conversationId: ConversationId, nav: ChatNav, modifier: Modifier = Modifier, focusMessage: MessageId? = null, ahead: ChatAhead? = null) =
-    Chat(graph, conversationId, nav, modifier, focusMessage, ahead)
+fun ChatScreen(graph: AppGraph, conversationId: ConversationId, nav: ChatNav, modifier: Modifier = Modifier, focusMessage: MessageId? = null, ahead: ChatAhead? = null, onNewestShown: (Boolean) -> Unit = {}) =
+    Chat(graph, conversationId, nav, modifier, focusMessage, ahead, onNewestShown)
 
 /** New message. [to], [body] and [attachments] are filled in when another app asks us to write or share. */
 @Composable

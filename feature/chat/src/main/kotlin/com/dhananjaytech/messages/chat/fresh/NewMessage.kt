@@ -67,6 +67,7 @@ import com.dhananjaytech.messages.chat.text.LocalTimeText
 import com.dhananjaytech.messages.chat.text.rememberTimeText
 import com.dhananjaytech.messages.chat.text.soon
 import com.dhananjaytech.messages.chat.write.AttachSheet
+import com.dhananjaytech.messages.chat.write.Composer
 import com.dhananjaytech.messages.chat.write.ComposerBar
 import com.dhananjaytech.messages.chat.write.GroupSend
 import com.dhananjaytech.messages.chat.write.SimSheet
@@ -112,21 +113,27 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
     val sim = model.composer.sim(rule?.value, sims)
     var over by remember { mutableStateOf<Over?>(null) }
     var sendAfterSim by remember { mutableStateOf(false) }
+    /** What the page showed at the tap that opened the sheets. It goes along from one sheet to the next. */
+    var seen by remember { mutableStateOf<Composer.Seen?>(null) }
     val toField = remember { FocusRequester() }
     val textField = remember { FocusRequester() }
     TellProblem(model.problem, toast) { model.problem = null }
     LaunchedEffect(Unit) { runCatching { (if (model.chosen.isEmpty()) toField else textField).requestFocus() } }
 
     fun back() {
+        // The send ends by itself and opens the chat, or says why not.
+        if (model.busy) return
         if (model.composer.hasContent && !model.hasRecipient) over = Over.Leave else model.leave(nav.back)
     }
     BackHandler { back() }
 
-    fun send(with: Sim? = sim) {
+    /** [before]: what the page showed when the sheet opened that sends now. */
+    fun send(with: Sim? = sim, before: Composer.Seen? = null) {
         when {
             !model.hasRecipient -> { model.problem = R.string.chat_choose_person; runCatching { toField.requestFocus() } }
             sims.isEmpty() -> model.problem = R.string.chat_error_no_sim
-            with == null -> { sendAfterSim = true; over = Over.Sims }
+            with == null -> { sendAfterSim = true; seen = before ?: model.composer.seen(sim); over = Over.Sims }
+            before != null && !model.composer.stillAs(before, with) -> Unit
             else -> { haptics.confirm(); model.send(with, nav.openChat) }
         }
     }
@@ -164,13 +171,14 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
             ComposerBar(
                 model.composer, sims, sim, model::cost, settings.screens.chat.enterSends, { if (!model.busy) send() },
                 onSim = {
+                    if (model.busy) return@ComposerBar
                     val other = sims.firstOrNull { it.id != sim?.id }
                     if (sims.size == 2 && sim != null && other != null) model.composer.pickedSim = other.id else { sendAfterSim = false; over = Over.Sims }
                 },
                 modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)).padding(bottom = 8.dp),
-                onAttach = { over = Over.Attach }, onSendLater = { over = Over.Later },
+                onAttach = { if (!model.busy) { seen = model.composer.seen(sim); over = Over.Attach } }, onSendLater = { if (!model.busy) { seen = model.composer.seen(sim); over = Over.Later } }, frozen = model.busy,
                 chosenTime = model.composer.sendAt?.let { time.nearTime(it, graph.clock.now()) }, focus = textField,
-                group = if (model.people < 2) null else GroupSend(settings.sending.groupAsMms, model::swapGroupMms),
+                group = if (model.people < 2) null else GroupSend(settings.sending.groupAsMms) { model.swapGroupMms() },
             )
         }
     }
@@ -187,10 +195,10 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
                 // With people and words the button says "Send", so it sends. Else the time waits for them.
                 val complete = model.complete
                 model.composer.sendAt = at
-                if (complete) send()
-            }, { over = null }, time.zone, time.is24Hour,
+                if (complete) send(before = seen)
+            }, { if (over == Over.Later) over = null }, time.zone, time.is24Hour,
         )
-        Over.Sims -> SimSheet(sims, { picked -> model.composer.pickedSim = picked.id; if (sendAfterSim) send(picked) }, { over = null })
+        Over.Sims -> SimSheet(sims, { picked -> model.composer.pickedSim = picked.id; if (sendAfterSim) send(picked, seen) }, { over = null })
         Over.Leave -> AppDialog(
             stringResource(R.string.chat_discard), { over = null }, stringResource(R.string.chat_discard_yes), { over = null; nav.back() },
             cancel = stringResource(R.string.chat_keep_writing), danger = true,
@@ -208,11 +216,11 @@ private fun ToField(model: NewMessageModel, focus: FocusRequester, modifier: Mod
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             model.chosen.forEach { person -> PersonChip(person) { model.remove(person) } }
             BasicTextField(
-                model.query,
+                model.query, readOnly = model.busy, modifier =
                 Modifier.weight(1f).widthIn(min = 130.dp).heightIn(min = 44.dp).focusRequester(focus).semantics { contentDescription = hint }
                     .onPreviewKeyEvent { event ->
                         val back = event.key == Key.Backspace && model.query.text.isEmpty() && model.chosen.isNotEmpty()
-                        if (back && event.type == KeyEventType.KeyDown) model.chosen.removeAt(model.chosen.lastIndex)
+                        if (back && event.type == KeyEventType.KeyDown) model.remove(model.chosen.last())
                         back
                     },
                 textStyle = AppTheme.type.body.copy(color = colors.ink), cursorBrush = SolidColor(colors.accent),

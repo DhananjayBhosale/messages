@@ -59,8 +59,6 @@ import com.dhananjaytech.messages.design.component.ref
 import com.dhananjaytech.messages.design.component.rememberToastState
 import com.dhananjaytech.messages.design.component.tap
 import com.dhananjaytech.messages.design.icon.LineIcons
-import com.dhananjaytech.messages.design.motion.entrance
-import com.dhananjaytech.messages.design.motion.rememberEntrance
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.Correction
@@ -81,12 +79,14 @@ import com.dhananjaytech.messages.plan.common.TellProblems
 import com.dhananjaytech.messages.plan.common.clearOfBars
 import com.dhananjaytech.messages.plan.common.missing
 import com.dhananjaytech.messages.plan.common.moneyLocked
+import com.dhananjaytech.messages.plan.ignored.IgnoredSheet
 import com.dhananjaytech.messages.plan.reminders.PageWidth
 import com.dhananjaytech.messages.plan.reminders.Reading
 import com.dhananjaytech.messages.plan.text.Dates
 import com.dhananjaytech.messages.plan.text.homeCurrency
 import com.dhananjaytech.messages.plan.text.main
 import com.dhananjaytech.messages.plan.text.rememberDates
+import com.dhananjaytech.messages.plan.text.text
 
 @Composable
 internal fun MoneyPage(graph: AppGraph, nav: MoneyNav, modifier: Modifier, contentPadding: PaddingValues, onScrolled: (Boolean) -> Unit) {
@@ -120,6 +120,8 @@ private fun Unlocked(graph: AppGraph, nav: MoneyNav, bottom: Dp, onScrolled: (Bo
     var menu by rememberSaveable { mutableStateOf(false) }
     var arranging by rememberSaveable { mutableStateOf(false) }
     var hiddenOpen by rememberSaveable { mutableStateOf(false) }
+    var ignoredOpen by rememberSaveable { mutableStateOf(false) }
+    val ignores by model.ignores.collectAsStateWithLifecycle()
     PageHeader(stringResource(DesignR.string.common_money), Modifier.widthIn(max = PageWidth), actions = {
         if (ui != null) RoundButton(
             if (ui.hideAmounts) LineIcons.EyeOff else LineIcons.Eye, stringResource(if (ui.hideAmounts) R.string.plan_show_amounts else R.string.plan_hide_amounts),
@@ -131,6 +133,7 @@ private fun Unlocked(graph: AppGraph, nav: MoneyNav, bottom: Dp, onScrolled: (Bo
                 MenuItem(stringResource(R.string.plan_arrange), LineIcons.Grip) { arranging = true },
                 if (ui.hidden.isEmpty()) null else MenuItem(stringResource(R.string.plan_hidden), LineIcons.EyeOff) { hiddenOpen = true },
                 if (ui.corrections.isEmpty()) null else MenuItem(stringResource(R.string.plan_corrections), LineIcons.Pencil, onClick = nav.openNotRecognised),
+                if (ignores) MenuItem(stringResource(DesignR.string.common_ignored), LineIcons.Close) { ignoredOpen = true } else null,
             ))
         }
     })
@@ -147,6 +150,7 @@ private fun Unlocked(graph: AppGraph, nav: MoneyNav, bottom: Dp, onScrolled: (Bo
         }
         ToastHost(toast, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 12.dp))
     }
+    if (ignoredOpen) IgnoredSheet(graph, nav.openMessage) { ignoredOpen = false }
     if (arranging) ArrangeSheet(graph, model) { arranging = false }
     if (hiddenOpen && ui != null) AppSheet({ hiddenOpen = false }, title = stringResource(R.string.plan_hidden)) {
         ui.hidden.forEachIndexed { i, account ->
@@ -197,7 +201,6 @@ private fun Content(graph: AppGraph, model: MoneyModel, ui: MoneyUi, nav: MoneyN
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var correcting by rememberSaveable { mutableStateOf<String?>(null) }
     var typing by rememberSaveable { mutableStateOf<String?>(null) }
-    val entrance = rememberEntrance()
     val missing = ui.system.missing(alerts = false)
     val motion = AppTheme.motion
     val gap = Modifier.padding(top = 10.dp)
@@ -207,12 +210,17 @@ private fun Content(graph: AppGraph, model: MoneyModel, ui: MoneyUi, nav: MoneyN
         if (missing != null) item("access") { AccessCard(missing, graph.system, gap) }
         if (ui.reading != null) item("reading") { Reading(ui.reading, Modifier) }
         if (ui.low != null && ui.balances && !ui.hideAmounts) item("low") { LowBalanceCard(ui.low, dates, ui.today, { nav.openMessage(ui.low.entry.messageId) }, gap) }
-        var place = 0
         for (section in ui.sections) when (section) {
             MoneySection.TO_PAY -> if (ui.toPay.isNotEmpty()) item("pay") {
                 val context = LocalContext.current
                 val sum = ui.toPay.main(remember(context) { homeCurrency(context) })
-                AppCard(gap) { SettingRow(stringResource(DesignR.string.common_to_pay), onClick = nav.openReminders, trailing = { if (sum != null) AmountText(sum, ui.hideAmounts) }) }
+                AppCard(gap) { SettingRow(stringResource(DesignR.string.common_to_pay), onClick = nav.openReminders, trailing = {
+                    if (sum != null) Column(horizontalAlignment = Alignment.End) {
+                        AmountText(sum, ui.hideAmounts)
+                        // Bills in other money, small, as on Reminders.
+                        if (!ui.hideAmounts) ui.toPay.forEach { if (it !== sum) AppText(it.text(), color = AppTheme.colors.inkSoft, style = AppTheme.type.meta, maxLines = 1) }
+                    }
+                }) }
             }
             MoneySection.UNREAD -> if (ui.notRecognised.isNotEmpty()) item("unread") {
                 val first = ui.notRecognised.first()
@@ -225,18 +233,20 @@ private fun Content(graph: AppGraph, model: MoneyModel, ui: MoneyUi, nav: MoneyN
             MoneySection.RECENT -> recent(ui, dates, nav, { category = it.messageId.value }, { entry, incoming -> model.correct(entry.messageId, Correction(incoming = incoming), false) }, model::more)
             else -> {
                 val accounts = ui.accounts[section].orEmpty()
-                val from = place
-                if (accounts.isNotEmpty()) item("band-$section", "band") { SectionBand(stringResource(section.label), Modifier.entrance(entrance, from).then(gap).cardSlice(first = true, last = false, band = true)) }
+                if (accounts.isNotEmpty()) item("band-$section", "band") { SectionBand(stringResource(section.label), Modifier.then(gap).cardSlice(first = true, last = false, band = true)) }
                 itemsIndexed(accounts, key = { _, it -> "account-" + it.id.value }, contentType = { _, _ -> "account" }) { i, account ->
                     AccountRow(
                         account, ui.dues[account.id], ui.hideAmounts, ui.balances, dates, ui.today, i > 0, { nav.openAccount(account.id) }, { typing = account.id.value },
-                        Modifier.entrance(entrance, from + i).cardSlice(first = false, last = i == accounts.lastIndex),
+                        Modifier.cardSlice(first = false, last = i == accounts.lastIndex),
                     )
                 }
-                place += accounts.size
             }
         }
-        if (ui.empty && ui.reading == null) item("empty") { EmptyState(stringResource(R.string.plan_no_money), LineIcons.Wallet.ref) }
+        // Messages that wait for the user, while their card is switched off, are the one thing to do here.
+        val waiting = ui.notRecognised.isNotEmpty() && MoneySection.UNREAD !in ui.sections
+        if ((ui.empty || (waiting && ui.accounts.isEmpty() && ui.recent.entries.isEmpty())) && ui.reading == null) item("empty") {
+            EmptyState(stringResource(R.string.plan_no_money), LineIcons.Wallet.ref, action = if (waiting) stringResource(R.string.plan_not_recognised) else null, onAction = nav.openNotRecognised)
+        }
         item("foot") { Box(Modifier.fillMaxWidth().padding(top = 6.dp), Alignment.Center) { SpendSenseLine(nav.openSpendSense) } }
     }
     ui.notRecognised.firstOrNull { it.message.id.value == fixing }?.let { item ->

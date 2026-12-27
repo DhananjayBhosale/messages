@@ -128,7 +128,7 @@ internal object Near {
 
     /** The label, but only when the sender's own header starts the same way, so a text cannot claim any name. */
     fun ownLabel(m: Message): String? {
-        val header = m.sender.info.raw.lowercase().split('-').maxByOrNull { it.length }?.filter { it.isLetterOrDigit() } ?: return null
+        val header = m.sender.header?.lowercase()?.filter { it.isLetterOrDigit() } ?: return null
         if (m.sender.info.isPhoneNumber || header.length < 3) return null
         val end = label(m)?.last?.plus(1) ?: minOf(m.text.length, 30)
         val name = m.text.substring(0, end).trim()

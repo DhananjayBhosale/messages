@@ -71,7 +71,7 @@ class StateShots : Stage() {
             "state_parcels", parcel("a", "Kettle", Step.DELAYED, 25), parcel("b", "Shoes", Step.RETURNED, 25), parcel("c", "Lamp shade", Step.SHIPPED, 27), parcel("d", "Books", Step.OUT_FOR_DELIVERY, 24, "4410"),
             waitFor = "Kettle",
         )
-        says("Delayed", "Returned", "By yesterday", "By 27 Dec, 7 PM", "Mark Shoes done", "Kettle received")
+        says("Delayed", "Returned", "By yesterday", "By 27 Dec, 7 PM", "Mark Shoes done", "Mark as delivered, Kettle")
     }
 
     @Test fun twoParcelsOnOneDay() = upcoming("state_two_parcels", lamp, parcel("b", "Shoes", Step.OUT_FOR_DELIVERY, 25, "4410"), waitFor = "Shoes")
@@ -85,7 +85,7 @@ class StateShots : Stage() {
             trip("bus", ReminderKind.BUS, Detail.Trip(Mode.BUS, null, "Neeta Travels", "Pune", "Goa", dec(28, 22, 30), null, listOf("L7"), null, "Confirmed")),
             waitFor = "IndiGo",
         )
-        says("RAC", "Coach C2", "Seat 41, 42, 43", "PNR ${ride.reference}", "PNR X7QK2P", "New time")
+        says("RAC", "Coach C2", "Seats 41, 42, 43", "PNR ${ride.reference}", "PNR X7QK2P", "New time")
     }
 
     @Test fun tripsThatSayLess() {

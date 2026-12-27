@@ -50,6 +50,11 @@ class SignatureTest {
         assertEquals(once + once, sent)
     }
 
+    @Test fun `a report goes out as the user read it`() {
+        runBlocking { composer.send(request().copy(unsigned = true)) }
+        assertEquals(listOf("On my way"), sent)
+    }
+
     @Test fun `after the delay, and Undo gives the words without it`() {
         settings(delay = 5)
         runBlocking { composer.send(request()) }

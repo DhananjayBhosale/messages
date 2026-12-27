@@ -4,9 +4,14 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -18,19 +23,28 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
@@ -38,6 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
@@ -62,6 +77,7 @@ import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.glass.BarItem
 import com.dhananjaytech.messages.design.glass.BottomDock
 import com.dhananjaytech.messages.design.component.BottomFade
+import com.dhananjaytech.messages.design.component.deafWhile
 import com.dhananjaytech.messages.design.glass.DockButton
 import com.dhananjaytech.messages.design.glass.DockState
 import com.dhananjaytech.messages.design.glass.LocalDock
@@ -69,6 +85,7 @@ import com.dhananjaytech.messages.design.glass.glassBackdrop
 import com.dhananjaytech.messages.design.glass.glassBarTop
 import com.dhananjaytech.messages.design.glass.rememberGlassBackdrop
 import com.dhananjaytech.messages.design.icon.LineIcons
+import com.dhananjaytech.messages.design.motion.AppMotion
 import com.dhananjaytech.messages.design.motion.openTravel
 import com.dhananjaytech.messages.design.motion.tabTravel
 import com.dhananjaytech.messages.design.motion.SharedScreen
@@ -174,7 +191,7 @@ private fun Context.openSpendSense() {
  * Feature modules never see the NavController or each other. The glass bar and the undo bar lie over the pages.
  */
 @Composable
-fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLinkOpened: () -> Unit, onLockedPlace: (Boolean) -> Unit = {}) {
+fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLinkOpened: () -> Unit, onLockedPlace: (Boolean) -> Unit = {}, updates: (() -> Updates?)? = null) {
     val nav = rememberNavController()
     val context = LocalContext.current
     val entry by nav.currentBackStackEntryAsState()
@@ -204,8 +221,8 @@ fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLin
         opened()
     }
 
-    // Telephony shows no notification for the chat that is open in front of the user.
-    val openChat = entry?.takeIf { it.destination.hasRoute(ChatRoute::class) }?.toRoute<ChatRoute>()?.conversationId?.let(::ConversationId)
+    val chatRoute = entry?.takeIf { it.destination.hasRoute(ChatRoute::class) }?.toRoute<ChatRoute>()
+    val openChat = chatRoute?.conversationId?.let(::ConversationId)
     // Money and the chosen chats each have their own lock, which can be on beside the lock of the whole app.
     // Read also while the app is away (no "with lifecycle"), so the first frame back is already the locked page.
     val moneyOpen by remember(graph) { graph.lock.unlocked(LockScope.MONEY) }.collectAsState()
@@ -219,6 +236,14 @@ fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLin
     LifecycleResumeEffect(chatOnScreen, host) {
         host?.chatOnScreen(chatOnScreen)
         onPauseOrDispose { host?.chatOnScreen(null) }
+    }
+    // Telephony shows no notification for the chat that the user follows. One that was opened at an older message, such as a
+    // search result, counts only after its newest message was on the screen: what came since then was not seen.
+    val newestShown = remember { mutableStateSetOf<String>() }
+    val followed = chatOnScreen?.takeIf { chatRoute?.focusMessageId == null || entry?.id in newestShown }
+    LifecycleResumeEffect(followed, host) {
+        host?.chatFollowed(followed)
+        onPauseOrDispose { host?.chatFollowed(null) }
     }
 
     val barOptions = settings.screens.bottomBar
@@ -236,11 +261,18 @@ fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLin
     val barTop = glassBarTop()
     // True while a tab's list is scrolled down, for `BottomBarOptions.hideOnScroll`.
     val scrolledDown = remember { mutableStateOf(false) }
-    LaunchedEffect(current) { scrolledDown.value = false }
-    val hidden = !onTab || (barOptions.hideOnScroll && scrolledDown.value && !dock.selecting)
+    val pages = remember { PageShares { instant.value } }
+    LaunchedEffect(current) {
+        // A bar that is hidden stays so while its page leaves, and is back when the page comes back.
+        if (!onTab) snapshotFlow { pages.away() }.first { it >= 1f }
+        scrolledDown.value = false
+    }
+    val hidden = barOptions.hideOnScroll && scrolledDown.value && !dock.selecting
+    val hides = animateFloatAsState(if (hidden) 1f else 0f, AppTheme.motion.tween(AppMotion.Standard), label = "bar")
+    val gone = { maxOf(hides.value, pages.away()) }
     val newMessage = stringResource(DesignR.string.common_new_message)
     val compose = remember(newMessage, nav) { DockButton(LineIcons.Pencil, newMessage) { nav.navigate(NewMessageRoute()) } }
-    CompositionLocalProvider(LocalDock provides dock) {
+    CompositionLocalProvider(LocalDock provides dock, LocalPageShares provides pages) {
         Box(Modifier.fillMaxSize()) {
             SharedStage(Modifier.fillMaxSize().glassBackdrop(backdrop)) {
                 AppNavHost(
@@ -248,23 +280,25 @@ fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLin
                     moneyLocked = settings.lock.locks(LockScope.MONEY) && !moneyOpen,
                     lockedChats = if (settings.lock.locks(LockScope.CHOSEN_CHATS) && !chatsOpen) settings.lock.chats else emptySet(),
                     onScrolled = { down -> scrolledDown.value = down },
+                    onNewestShown = { page, shown -> if (shown) newestShown += page else newestShown -= page },
                     openSpendSense = { context.openSpendSense() },
                     takeShared = { shared.value.also { shared.value = emptyList() } },
                 )
             }
             // The list fades into the page from 24 dp above the dock, so no sharp text stands beside or under the bar and its button.
-            if (!hidden) BottomFade(Modifier.align(Alignment.BottomCenter), height = barTop + 24.dp)
+            BottomFade(Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = 1f - gone() }, height = barTop + 24.dp)
             BottomDock(
                 items, lastTab[0].coerceIn(0, items.lastIndex), onSelect = { nav.openTab(tabs[it].route()) },
                 // "New message" only on Messages: one meaning for one button. Another page puts its own there with
                 // `DockContent` (Reminders: "+"); Money and Settings have none. `steady`: the bar then keeps its width
                 // and slides to the middle, so the four tabs have one size on every page.
                 button = compose.takeIf { settings.screens.inbox.newMessageButton && roundButtonOn(tabs.getOrNull(lastTab[0])) },
-                modifier = Modifier.align(Alignment.BottomCenter), backdrop = backdrop, dock = dock, labels = barOptions.labels, hidden = hidden,
+                modifier = Modifier.align(Alignment.BottomCenter), backdrop = backdrop, dock = dock, labels = barOptions.labels, hidden = hidden, gone = pages::away,
                 buttonAtStart = settings.screens.inbox.buttonSide == Side.START, steady = true,
             )
-            val under = if (hidden) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 76.dp else barTop
-            UndoBar(graph, Modifier.align(Alignment.BottomCenter).padding(bottom = under + 12.dp))
+            val low = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 76.dp
+            UndoBar(graph, Modifier.align(Alignment.BottomCenter).offset { IntOffset(0, -(lerp(barTop, low, gone()) + 12.dp).roundToPx()) })
+            if (updates != null && link == null && tabs.getOrNull(current) == BottomTab.MESSAGES) UpdatePrompt(updates, graph)
             if (settings.developer.debugOverlay) DebugOverlay(entry?.destination?.route, Modifier.align(Alignment.TopStart))
         }
     }
@@ -312,9 +346,44 @@ private suspend fun NavHostController.open(link: DeepLink, graph: AppGraph, tabs
     }
 }
 
+/** How far each page is on the screen, 0 to 1. The dock follows it, so bar and page move as one, also under a back gesture. */
+@Stable
+private class PageShares(val instant: () -> Boolean) {
+    private class Page(val tab: Boolean, val share: State<Float>)
+
+    private val pages = mutableStateListOf<Page>()
+
+    /** 0 on a page with the bar, 1 on a page without it. */
+    fun away(): Float {
+        val all = pages.sumOf { it.share.value.toDouble() }
+        return if (all <= 0.0) 0f else (pages.sumOf { if (it.tab) 0.0 else it.share.value.toDouble() } / all).toFloat()
+    }
+
+    fun add(tab: Boolean, share: State<Float>): () -> Unit {
+        val page = Page(tab, share)
+        pages += page
+        return { pages -= page }
+    }
+}
+
+private val LocalPageShares = staticCompositionLocalOf<PageShares?> { null }
+
+/** A page inside the page change. One that leaves takes no touch any more: a second tap on Back must not go back twice. */
+@Composable
+private fun AnimatedContentScope.Destination(entry: NavBackStackEntry, content: @Composable () -> Unit) {
+    val motion = AppTheme.motion
+    val pages = LocalPageShares.current
+    val share = transition.animateFloat({ if (pages?.instant() == true) snap() else motion.tween(AppMotion.Standard) }, label = "page") { if (it == EnterExitState.Visible) 1f else 0f }
+    DisposableEffect(pages, share) {
+        val remove = pages?.add(entry.tab(BottomTab.entries) >= 0, share)
+        onDispose { remove?.invoke() }
+    }
+    Box(Modifier.deafWhile { transition.targetState == EnterExitState.PostExit }, propagateMinConstraints = true) { content() }
+}
+
 /** One destination. Its content can use `Modifier.shared(key)` to travel to the next screen. */
 private inline fun <reified T : Any> NavGraphBuilder.screen(crossinline content: @Composable (NavBackStackEntry) -> Unit) =
-    composable<T> { entry -> SharedScreen(this) { content(entry) } }
+    composable<T> { entry -> SharedScreen(this) { Destination(entry) { content(entry) } } }
 
 @Composable
 private fun AppNavHost(
@@ -327,6 +396,7 @@ private fun AppNavHost(
     moneyLocked: Boolean,
     lockedChats: Set<ConversationId>,
     onScrolled: (down: Boolean) -> Unit,
+    onNewestShown: (page: String, shown: Boolean) -> Unit,
     openSpendSense: () -> Unit,
     takeShared: () -> List<Attachment>,
 ) {
@@ -407,7 +477,7 @@ private fun AppNavHost(
                     back = back, openMessage = openMessage, openChat = { other -> openChat(other, null) },
                     openChatLook = { other -> nav.navigate(ChatLookRoute(other.value)) }, editReminder = editReminder,
                 ),
-                focusMessage = route.focusMessageId?.let(::MessageId), ahead = ahead,
+                focusMessage = route.focusMessageId?.let(::MessageId), ahead = ahead, onNewestShown = { shown -> onNewestShown(it.id, shown) },
             )
         }
         screen<NewMessageRoute> {
@@ -422,7 +492,7 @@ private fun AppNavHost(
         screen<MessageDetailRoute> {
             MessageDetailScreen(
                 graph, MessageId(it.toRoute<MessageDetailRoute>().messageId),
-                DetailNav(back, openChat = { id, focus -> openChat(id, focus) }, editReminder = editReminder, openMoney = { nav.openTab(MoneyTab) }),
+                DetailNav(back, openChat = { id, focus -> openChat(id, focus) }, editReminder = editReminder, openAccount = { nav.navigate(AccountRoute(it.value)) }),
             )
         }
         screen<SearchRoute> { SearchScreen(graph, listNav, inChat = it.toRoute<SearchRoute>().inConversationId?.let(::ConversationId)) }
@@ -433,7 +503,7 @@ private fun AppNavHost(
         // Reminders and Money
         screen<ReminderEditRoute> {
             val route = it.toRoute<ReminderEditRoute>()
-            ReminderEditScreen(graph, back, reminderId = route.reminderId?.let(::ReminderId), fromMessage = route.fromMessageId?.let(::MessageId))
+            ReminderEditScreen(graph, back, reminderId = route.reminderId?.let(::ReminderId), fromMessage = route.fromMessageId?.let(::MessageId), openMessage = openMessage)
         }
         screen<AccountRoute> {
             if (moneyLocked) UnlockScreen(graph, part = LockScope.MONEY) else AccountScreen(graph, AccountId(it.toRoute<AccountRoute>().accountId), back, openMessage)

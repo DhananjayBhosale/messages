@@ -5,10 +5,19 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextReplacement
 import com.dhananjaytech.messages.intel.Detail
+import com.dhananjaytech.messages.intel.MessageKind
+import com.dhananjaytech.messages.intel.Money
+import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.ComposerRepository
 import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.ConversationRepository
 import com.dhananjaytech.messages.model.MessageId
+import com.dhananjaytech.messages.model.MoneyEntry
+import com.dhananjaytech.messages.model.RuleCondition
+import com.dhananjaytech.messages.model.SendRequest
 import com.dhananjaytech.messages.model.settings.OtpAutoDelete
+import com.dhananjaytech.messages.model.settings.SendSettings
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -110,9 +119,32 @@ class DetailTest : Stage() {
         await("Report")
         tap("Report")
         await("Report to 1909")
-        awaitGone("Report sent")
+        awaitGone("Sending the report")
         tap("Send SMS with", part = true)
         rule.waitUntil(10_000) { runCatching { graph.last("new-1909").body.endsWith("+91 90000 00091, 24/12/26") }.getOrDefault(false) }
+    }
+
+    /** The report only waits in the outbox then, and can still fail. So nothing says that it was sent. */
+    @Test fun aReportGoesOutOnceAsTheUserWroteIt() {
+        val fake = graph(Proto.copy(sending = SendSettings(signature = "Tara")))
+        val sent = mutableListOf<SendRequest>()
+        val phone = object : AppGraph by fake {
+            override val composer = object : ComposerRepository by fake.composer {
+                override suspend fun send(request: SendRequest): MessageId { sent += request; return fake.composer.send(request) }
+            }
+        }
+        detail("m10", phone, Moving)
+        await("Report")
+        tap("Report")
+        await("Report to 1909")
+        type("Unwanted: win a prize, +91 90000 00091, 24/12/26")
+        tapTwice("Send SMS with", part = true)
+        await("Sending the report")
+        awaitGone("Report sent")
+        awaitGone("Report to 1909")
+        assertEquals("Unwanted: win a prize, +91 90000 00091, 24/12/26", sent.single().body)
+        assertEquals(ConversationId("new-1909"), sent.single().conversationId)
+        assertEquals("Unwanted: win a prize, +91 90000 00091, 24/12/26", phone.last("new-1909").body)
     }
 
     /** The message came on 25 December at 8:02 AM and names only a day, which is read as midnight. */
@@ -188,11 +220,33 @@ class DetailTest : Stage() {
         val graph = detail("m3")
         await("DMart")
         tap("Move")
-        await("Always for HDFC Bank")
-        tap("Always for HDFC Bank", part = true)
+        await("Always for HDFC Bank · Transactions")
+        tap("Always for HDFC Bank · Transactions", part = true)
         tap("Personal", part = true)
         rule.waitUntil(10_000) { now(graph.conversations.conversation(ConversationId("t3")))!!.category == CategoryId.PERSONAL }
-        assertTrue(now(graph.categories.rules).any { it.target == CategoryId.PERSONAL })
+        assertEquals(listOf(RuleCondition.SenderIs("HDFCBK"), RuleCondition.InTab(CategoryId.MONEY)), now(graph.categories.rules).single { it.target == CategoryId.PERSONAL }.conditions)
+    }
+
+    @Test fun aMoveWithoutTheSwitchMovesOnlyThisMessage() {
+        val moved = mutableListOf<Pair<MessageId, CategoryId>>()
+        val base = graph()
+        val chats = object : ConversationRepository by base.conversations {
+            override suspend fun moveMessage(id: MessageId, to: CategoryId) { moved += id to to }
+            override suspend fun move(ids: Set<ConversationId>, to: CategoryId, always: Boolean) = error("not the whole chat")
+        }
+        detail("m3", object : AppGraph by base { override val conversations = chats })
+        await("DMart")
+        tap("Move")
+        tap("Personal", part = true)
+        rule.waitUntil(10_000) { moved == listOf(MessageId("m3") to CategoryId.PERSONAL) }
+    }
+
+    @Test fun aPersonIsNotAskedForAlways() {
+        detail("m5")
+        await("final deck")
+        tap("Move")
+        await("School")
+        rule.onNode(androidx.compose.ui.test.hasText("Always for", substring = true)).assertDoesNotExist()
     }
 
     @Test fun rowsLeadToTheOtherScreens() {
@@ -200,7 +254,16 @@ class DetailTest : Stage() {
         await("Savings")
         tap("Savings", part = true)
         tap("Similar messages")
-        assertEquals(listOf("money", "chat t3 m3"), opened)
+        assertEquals(listOf("account hdfc-4821", "chat t3 m3"), opened)
+    }
+
+    /** Another bank has a card with the same last figures: that one must not open. */
+    @Test fun aPaymentOpensNoAccountThatIsNotCertain() {
+        val shop = company("i1", "Corner Shop", "VM-SHOP-S", CategoryId.MONEY)
+        val message = companyMessage("p9", shop, "Paid Rs 250 with card XX4821.", Detail.Transaction(Money(25_000), false, "Corner Shop", "4821", null, null, at(25, 9, 0), "groceries", null), MessageKind.TRANSACTION)
+        detail("p9", OneChat(graph(), shop, listOf(message), MoneyEntry(message.id, shop.id, null, Money(25_000), false, "Corner Shop", message.at, "groceries")))
+        await("₹250")
+        assertEquals(0, rule.onAllNodes(named("Savings", true)).fetchSemanticsNodes().size)
     }
 
     @Test fun aParcelKeepsItsCategory() {

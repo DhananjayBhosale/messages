@@ -26,6 +26,9 @@ import kotlinx.serialization.Serializable
         val BILLS = CategoryId("bills")
         val TRAVEL = CategoryId("travel")
         val ORDERS = CategoryId("orders")
+        /** Built-in tabs for what a message is about. The ids are those of the spending tabs a user could add before. */
+        val HEALTH = CategoryId("spend-health")
+        val FOOD = CategoryId("spend-food")
         val OFFERS = CategoryId("offers")
         val SPAM = CategoryId("spam")
     }

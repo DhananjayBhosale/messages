@@ -115,6 +115,7 @@ fun LiquidGlassBar(
 fun GlassActionBar(actions: List<BarAction>, modifier: Modifier = Modifier, backdrop: GlassBackdrop? = null) {
     val height = barHeight()
     val bottom = barBottom()
+    TellBackdrop(backdrop, Headroom + height + bottom)
     BoxWithConstraints(modifier.fillMaxWidth().height(Headroom + height + bottom)) {
         val room = DockRoom(maxWidth, null)
         Rail(backdrop, Modifier.padding(start = room.start, top = Headroom).width(room.full).height(height)) { Actions(actions, room.full) }
@@ -349,20 +350,21 @@ private fun TabRow(items: List<BarItem>, labels: BarLabels, part: RowPart, modif
 /** Rounder corners would cut the first and last letter of a label that fills its place. */
 private val ActionShape = RoundedCornerShape(16.dp)
 
+/** Not [live]: only the picture of actions that are over, without touches and without words for TalkBack. */
 @Composable
-internal fun Actions(actions: List<BarAction>, width: Dp, modifier: Modifier = Modifier) {
+internal fun Actions(actions: List<BarAction>, width: Dp, modifier: Modifier = Modifier, live: Boolean = true) {
     val colors = AppTheme.colors
     val density = rememberTextDensity()
     val names = remember(actions) { actions.map { it.label } }
     val labels = rememberBarLabels(names, (width - Inset * 2).value, true)
     val base = AppTheme.type.nav
     val style = remember(base, labels, density) { if (labels.shown) base.sized(labels.size, labels.tight, density) else base }
-    Row(modifier.fillMaxSize().padding(horizontal = Inset)) {
+    Row(modifier.then(if (live) Modifier else Modifier.clearAndSetSemantics { }).fillMaxSize().padding(horizontal = Inset)) {
         actions.forEachIndexed { index, action ->
             val ink = { if (action.danger) colors.error else colors.ink }
             Column(
                 Modifier.weight(labels.widths[index]).fillMaxHeight().padding(vertical = Inset).clip(ActionShape)
-                    .tap(enabled = action.enabled, press = 0.94f, onClick = action.onClick)
+                    .then(if (live) Modifier.tap(enabled = action.enabled, press = 0.94f, onClick = action.onClick) else Modifier)
                     .then(if (labels.shown) Modifier else Modifier.semantics { contentDescription = action.label })
                     .graphicsLayer { alpha = if (action.enabled) 1f else 0.4f },
                 Arrangement.spacedBy(3.dp, Alignment.CenterVertically),

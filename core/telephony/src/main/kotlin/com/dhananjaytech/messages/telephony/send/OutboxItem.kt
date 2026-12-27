@@ -48,16 +48,21 @@ data class Target(
     val dueAt: Long,
     /** Counts every hand-over to Android. A result carries the number, so a late one is not mistaken for a new one. */
     val attempt: Int,
+    /** How often a scheduled message has waited for its SIM. */
     val retries: Int,
     val claimedAt: Long,
     val boot: Int,
     /** Android took the message. False after a crash in the middle: nobody knows then. */
     val handed: Boolean,
-    /** One character for each part: '.' open, 'S' sent, 'R' certainly not sent, 'F' not sent or unclear. */
+    /** One character for each part: '.' open, 'S' sent, 'F' not sent or unclear. Earlier versions also wrote 'R' for not sent. */
     val sent: String,
+    /** The same for the delivery reports. A picture message has one character for each of its recipients. */
     val delivered: String,
     val error: SendError?,
 )
+
+/** A delivery report for a picture message. [to] = who got it, empty when it does not say; [sub] below 0 = the SIM is not known. */
+data class MmsReport(val messageId: String, val to: String, val sub: Int, val delivered: Boolean)
 
 data class OutboxItem(
     val id: Long,
@@ -77,6 +82,9 @@ data class OutboxItem(
     /** The finished picture message. */
     val file: String?,
     val targets: List<Target>,
+    /** The name that the message centre gave to a picture message, and its answer. Delivery reports use this name. */
+    val messageId: String? = null,
+    val response: Int? = null,
 ) {
     /** Where the rest of the app finds this message now. */
     val ref: StoredRef get() = storeId?.let { StoredRef(kind, it) } ?: StoredRef(Store.OUTBOX, id)

@@ -14,6 +14,7 @@ import com.dhananjaytech.messages.model.MessagePart
 import com.dhananjaytech.messages.model.SendCost
 import com.dhananjaytech.messages.model.SendRequest
 import com.dhananjaytech.messages.model.SimId
+import com.dhananjaytech.messages.model.TooLargeToSendException
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.signed
@@ -21,6 +22,7 @@ import com.dhananjaytech.messages.model.unsigned
 import com.dhananjaytech.messages.telephony.Store
 import com.dhananjaytech.messages.telephony.StoredRef
 import com.dhananjaytech.messages.telephony.TelephonyPorts
+import com.dhananjaytech.messages.telephony.mms.TooLargeException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
@@ -74,6 +76,8 @@ class Composer(
     /** Throws [IOException] when the phone is so full that the message cannot be kept: nothing was sent, and its draft is still there. */
     override suspend fun send(request: SendRequest): MessageId = try {
         detached { lock.withLock { submit(request) } }
+    } catch (e: TooLargeException) {
+        throw TooLargeToSendException(e)
     } catch (e: SQLException) {
         // On a completely full disk a database cannot even be opened; that has other names than "full".
         throw if (e is SQLiteFullException || e is SQLiteDiskIOException || e is SQLiteCantOpenDatabaseException) IOException("the phone is full", e) else e
@@ -85,18 +89,23 @@ class Composer(
         val all = ports.settings.first().sending
         val chat = requireNotNull(ports.conversations.conversation(request.conversationId).first()) { "no such chat" }
         val people = chat.participants.map { it.address }
+        val asMms = groups.asMms(request.attachments.size, people, request.conversationId, request.asGroup ?: all.groupAsMms)
+        // Everybody would see the others, and the screen said something else. The text goes back; the next look says "group".
+        check(!(request.asGroup == false && asMms)) { "this group talks by group MMS" }
         val holdMs = if (request.sendAt == null) all.delaySeconds * 1_000L else 0
         val item = outbox.submit(
             Outgoing(
-                recipients = people, body = request.body.signed(all.signature), sub = request.simId.value, conversationId = request.conversationId,
-                attachments = request.attachments, asMms = groups.asMms(request.attachments.size, people, request.conversationId, all.groupAsMms),
+                recipients = people, body = if (request.unsigned) request.body else request.body.signed(all.signature), sub = request.simId.value, conversationId = request.conversationId,
+                attachments = request.attachments, asMms = asMms,
                 report = all.deliveryReports, holdMs = holdMs, sendAt = request.sendAt, draft = if (request.fromDraft) draftOf(request) else null,
             ),
         )
         // From here on it is sent. Nothing below may say that it was not.
         val id = ports.messageId(StoredRef(Store.OUTBOX, item.id))
         last = Sent(request, now(), id)
-        if (item.phase == Phase.HELD) runCatching { ports.offerSendUndo(holdMs) { cancel(id) } }
+        // Some of the delay may be over: the index was told first. "Undo" does not stand there longer than it works.
+        val left = if (item.phase == Phase.HELD) item.sendAt!! - now() else 0
+        if (left >= SHORTEST_UNDO) runCatching { ports.offerSendUndo(left) { cancel(id) } }
         drafts.finish()
         return id
     }
@@ -155,6 +164,8 @@ class Composer(
 
     companion object {
         private const val DOUBLE_TAP = 1_000L
+        /** The bar with "Undo" stays at least so long. */
+        private const val SHORTEST_UNDO = 1_000L
         private const val OPEN_LIMIT = 500L
         private const val SETTINGS_LIMIT = 1_000L
     }

@@ -11,7 +11,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppCard
@@ -26,10 +25,8 @@ import com.dhananjaytech.messages.design.phone.rememberOwnerCheck
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.look.R
 import com.dhananjaytech.messages.look.common.GroupHead
-import com.dhananjaytech.messages.look.theme.isSettingsFile
-import com.dhananjaytech.messages.look.theme.readText
-import com.dhananjaytech.messages.look.theme.writeText
 import com.dhananjaytech.messages.model.AppGraph
+import com.dhananjaytech.messages.model.BackupError
 import com.dhananjaytech.messages.model.settings.LockScope
 import kotlinx.coroutines.launch
 
@@ -50,7 +47,6 @@ private fun rememberOwnerGate(graph: AppGraph): (then: () -> Unit) -> Unit {
 /** Every setting as a file, back from a file, and back to the start. Each of them only for the owner of the phone. */
 @Composable
 internal fun AllSettings(graph: AppGraph, writes: SafeWrites, toast: ToastState, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val owner = rememberOwnerGate(graph)
     var asking by rememberSaveable { mutableStateOf(false) }
@@ -60,19 +56,24 @@ internal fun AllSettings(graph: AppGraph, writes: SafeWrites, toast: ToastState,
     val loaded = stringResource(DesignR.string.common_settings_imported)
     val wrong = stringResource(R.string.look_all_wrong)
     val done = stringResource(R.string.look_reset_done)
+    val full = stringResource(DesignR.string.design_phone_full)
+    // The file can come from another phone, and only the backup leaves out what belongs to that phone, such as its SIMs.
+    val backup = graph.backup
 
     // The settings that an undo takes away can hold a lock.
     fun undoTo(old: String) = owner { writes.write { graph.settings.import(old) } }
 
     val export = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri: Uri? ->
-        if (uri != null) scope.launch { toast.show(if (writeText(context, uri, graph.settings.export())) saved else notSaved) }
+        if (uri != null) scope.launch {
+            backup.exportSettings(uri.toString())
+            toast.show(if (backup.state.value.jobError == null) saved else notSaved)
+        }
     }
     val import = rememberLauncherForActivityResult(OpenDocument()) { uri: Uri? ->
-        if (uri != null) scope.launch {
+        if (uri != null) writes.write {
             val old = graph.settings.export()
-            val text = readText(context, uri)
-            if (text == null || !isSettingsFile(text)) toast.show(wrong)
-            else writes.write { if (graph.settings.import(text)) toast.show(loaded, undo) { undoTo(old) } else toast.show(wrong) }
+            if (backup.importSettings(uri.toString())) toast.show(loaded, undo) { undoTo(old) }
+            else toast.show(if (backup.state.value.jobError == BackupError.NO_SPACE) full else wrong)
         }
     }
     GroupHead(stringResource(R.string.look_all_title), modifier = modifier)

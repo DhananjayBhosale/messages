@@ -6,8 +6,10 @@ import android.content.Context
 import android.net.Uri
 import android.provider.Telephony.Mms
 import android.provider.Telephony.Threads
+import com.dhananjaytech.messages.design.phone.isDefaultSmsApp
 import com.dhananjaytech.messages.telephony.R
 import com.dhananjaytech.messages.telephony.mms.Charsets
+import com.dhananjaytech.messages.telephony.mms.DeliveryInd
 import com.dhananjaytech.messages.telephony.mms.MULTIPART_RELATED
 import com.dhananjaytech.messages.telephony.mms.MessageType
 import com.dhananjaytech.messages.telephony.mms.NotificationInd
@@ -23,13 +25,16 @@ import com.dhananjaytech.messages.telephony.receive.IncomingSms
  * After a crash the parts are written again into the same row, so there is never a second copy.
  */
 class MmsStore(private val context: Context) {
-    private val resolver get() = context.contentResolver
+    private val resolver get() = context.messageStore()
+
+    /** Without the role nothing is fetched from the network: Android would not let us keep it. */
+    fun isOurs(): Boolean = context.isDefaultSmsApp()
 
     /** "A picture message is waiting." Shown in the chat until the content is there. */
     fun insertWaiting(note: NotificationInd, from: String, at: Long, sub: Int): Long {
         val id = insert(
             Mms.Inbox.CONTENT_URI,
-            base(at, sub, Threads.getOrCreateThreadId(context, setOf(from)), MessageType.NOTIFICATION_IND).apply {
+            base(at, sub, threadId(setOf(from)), MessageType.NOTIFICATION_IND).apply {
                 put(Mms.READ, 0)
                 put(Mms.SEEN, 0)
                 put(Mms.TRANSACTION_ID, note.transactionId)
@@ -37,17 +42,45 @@ class MmsStore(private val context: Context) {
                 put(Mms.MESSAGE_CLASS, note.messageClass)
                 put(Mms.MESSAGE_SIZE, note.sizeBytes)
                 note.expiry?.let { put(Mms.EXPIRY, if (note.expiryIsRelative) at / 1000 + it else it) }
-                subject(note.subject)
+                // The subject may belong to a locked group. Only the download names the group.
             },
         )
         addAddresses(id, listOf(from to FROM))
         return id
     }
 
-    fun findWaiting(note: NotificationInd): Long? = find("${Mms.CONTENT_LOCATION}=? AND ${Mms.TRANSACTION_ID}=?", note.contentLocation, note.transactionId)
+    // A provider can drop optional headers. Two known values must still agree.
+    private fun announcements(note: NotificationInd, sub: Int, at: Long, type: Int, id: Long? = null): List<Long> {
+        val where = "msg_box=${Mms.MESSAGE_BOX_INBOX} AND m_type=$type AND date=${at / 1000} AND ct_l=?" +
+            " AND (tr_id IS NULL OR tr_id='' OR tr_id=? OR ?='')" +
+            (if (sub < 0) "" else " AND (sub_id IS NULL OR sub_id='' OR sub_id<0 OR sub_id=$sub)") +
+            (if (id == null) "" else " AND _id=$id")
+        return findAll(where, note.contentLocation, note.transactionId, note.transactionId)
+    }
+
+    private fun people(id: Long): List<Pair<String, Int>> =
+        resolver.query(Uri.withAppendedPath(uri(id), "addr"), arrayOf("address", "type"), null, null, null)?.use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0) to c.getInt(1)) }
+        } ?: throw StoreException("no answer from the MMS address store")
+
+    /** A kill can leave no addresses, the announcement sender, or the actual sender from the download. */
+    fun findWaiting(note: NotificationInd, sub: Int, at: Long, from: String, downloaded: String? = null, id: Long? = null): Long? {
+        val unknown = context.getString(R.string.tel_unknown_sender)
+        val candidates = announcements(note, sub, at, MessageType.NOTIFICATION_IND, id)
+        val (row, addresses) = candidates.map { it to people(it) }.singleOrNull { (_, people) ->
+            people.isEmpty() || people.filter { it.second == FROM }.singleOrNull()?.first in listOfNotNull(from, unknown, downloaded)
+        } ?: return null
+        if (addresses.isEmpty()) addAddresses(row, listOf(from to FROM))
+        return row
+    }
+
+    /** A kill after the final update left the complete picture in place. Never clear a finished row. */
+    fun isFinished(id: Long, note: NotificationInd, sub: Int, at: Long, message: RetrieveConf, from: String, subject: String?): Boolean =
+        announcements(note, sub, at, MessageType.RETRIEVE_CONF, id).isNotEmpty() &&
+            sameContent(id, message, from, subject, note)
 
     /** The announcement that stands in row [id], or null when the row is gone or has its content already. */
-    fun waiting(id: Long): Pair<NotificationInd, IncomingSms>? = guarded("read") {
+    fun waiting(id: Long): Pair<NotificationInd, IncomingSms>? = context.guarded("read") {
         val from = resolver.query(Uri.withAppendedPath(uri(id), "addr"), arrayOf(Mms.Addr.ADDRESS), "${Mms.Addr.TYPE}=$FROM", null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
         val columns = arrayOf(Mms.MESSAGE_TYPE, Mms.TRANSACTION_ID, Mms.CONTENT_LOCATION, Mms.DATE, Mms.SUBSCRIPTION_ID, Mms.MESSAGE_SIZE, Mms.EXPIRY)
@@ -59,25 +92,64 @@ class MmsStore(private val context: Context) {
         }
     }
 
-    /** Another row that already holds this message: the message centre announced it twice. */
-    fun findRetrieved(messageId: String, except: Long): Long? =
-        find("${Mms.MESSAGE_ID}=? AND ${Mms.MESSAGE_TYPE}=${MessageType.RETRIEVE_CONF} AND ${Mms._ID}<>?", messageId, except)
+    /** A centre can reuse an id. Drop only a proven repeat on the same line, including the actual attachment bytes. */
+    fun isRepeat(message: RetrieveConf, except: Long, sub: Int, subject: String?): Boolean {
+        val id = message.messageId ?: return false
+        val date = message.date ?: return false
+        val from = message.from ?: return false
+        if (sub < 0) return false
+        val matches = findAll("m_id=? AND m_type=${MessageType.RETRIEVE_CONF} AND _id<>? AND sub_id=$sub AND date_sent=?", id, except, date)
+        return matches.any { row -> sameContent(row, message, from, subject) }
+    }
+
+    private fun sameContent(row: Long, message: RetrieveConf, from: String, subject: String?, note: NotificationInd? = null): Boolean {
+        val addresses = people(row)
+        val sender = addresses.firstOrNull()?.first ?: return false
+        if (sender != from && (note == null || sender != note.from && sender != context.getString(R.string.tel_unknown_sender))) return false
+        if (addresses != listOf(sender to FROM) + message.to.map { it to TO } + message.cc.map { it to CC }) return false
+        val encoded = subject?.takeUnless { it.isBlank() }?.toByteArray()?.toString(kotlin.text.Charsets.ISO_8859_1)
+        val headers = arrayOf(Mms.SUBJECT, Mms.MESSAGE_ID, Mms.DATE_SENT)
+        val same = resolver.query(uri(row), headers, null, null, null)?.use {
+            it.moveToFirst() && it.getString(0) == encoded && it.getString(1) == message.messageId && it.getLong(2) == (message.date ?: 0L)
+        } ?: throw StoreException("no answer from the MMS store")
+        if (!same) return false
+        return resolver.query(Uri.withAppendedPath(uri(row), "part"), arrayOf("_id", "ct", "text"), null, null, "seq")?.use { c ->
+            // addParts stores the layout first (seq = -1), regardless of its wire position.
+            c.count == message.parts.size && message.parts.sortedBy { it.mime.lowercase() != SMIL }.all { part ->
+                c.moveToNext() && c.getString(1) == part.mime.lowercase() && when (c.getString(1)) {
+                    "text/plain", SMIL -> c.getString(2) == part.text
+                    else -> resolver.openInputStream(Uri.parse("content://mms/part/${c.getLong(0)}"))?.use { input ->
+                        val buffer = ByteArray(8192)
+                        var offset = 0
+                        while (offset < part.data.size) {
+                            val n = input.read(buffer)
+                            if (n <= 0 || offset + n > part.data.size || (0 until n).any { buffer[it] != part.data[offset + it] }) return@all false
+                            offset += n
+                        }
+                        input.read() == -1
+                    } == true
+                }
+            }
+        } == true
+    }
 
     /** Turns the waiting row into the full message. */
-    fun complete(id: Long, message: RetrieveConf, from: String, others: List<String>, thread: Long) = guarded("complete") {
+    fun complete(id: Long, message: RetrieveConf, from: String, others: List<String>, thread: Long, incomplete: Boolean = false, subject: String? = message.subject) = context.guarded("complete") {
         clearContent(id)
         addAddresses(id, listOf(from to FROM) + message.to.map { it to TO } + message.cc.map { it to CC })
         addParts(id, message.parts)
-        update(id) {
-            put(Mms.MESSAGE_TYPE, MessageType.RETRIEVE_CONF)
+        val done = update(id) {
+            put(Mms.MESSAGE_TYPE, if (incomplete) MessageType.NOTIFICATION_IND else MessageType.RETRIEVE_CONF)
             put(Mms.CONTENT_TYPE, message.contentType)
             put(Mms.THREAD_ID, thread)
             message.messageId?.let { put(Mms.MESSAGE_ID, it) }
             message.date?.let { put(Mms.DATE_SENT, it) }
             put(Mms.MESSAGE_SIZE, message.parts.sumOf { it.data.size })
             putNull(Mms.STATUS)
-            subject(message.subject)
+            subject(subject)
         }
+        // Do not acknowledge a picture until a row really holds it.
+        if (!done) throw StoreException("complete was refused")
         // The first row stood in the chat of the sender alone; that chat may now be empty.
         if (others.isNotEmpty()) runCatching { resolver.delete(Threads.OBSOLETE_THREADS_URI, null, null) }
     }
@@ -96,39 +168,45 @@ class MmsStore(private val context: Context) {
         },
     )
 
-    fun fillOutgoing(id: Long, message: SendReq) = guarded("fill") {
+    fun fillOutgoing(id: Long, message: SendReq) = context.guarded("fill") {
         clearContent(id)
         addAddresses(id, listOf(OWN to FROM) + message.to.map { it to TO })
         addParts(id, message.parts)
     }
 
-    fun findOutgoing(transactionId: String): Long? =
-        find("${Mms.TRANSACTION_ID}=? AND ${Mms.MESSAGE_TYPE}=${MessageType.SEND_REQ}", transactionId)
+    /** Another SMS app can have sent our failed message meanwhile. Then it must not go out again: [allowSent] = false leaves it out. */
+    fun findOutgoing(transactionId: String, allowSent: Boolean = true): Long? =
+        find("${Mms.TRANSACTION_ID}=? AND ${Mms.MESSAGE_TYPE}=${MessageType.SEND_REQ}" + (if (allowSent) "" else " AND ${Mms.MESSAGE_BOX}<>${Mms.MESSAGE_BOX_SENT}"), transactionId)
 
-    fun setOutgoing(id: Long, box: Int, messageId: String? = null, responseStatus: Int? = null) = update(id) {
+    fun setOutgoing(id: Long, box: Int, messageId: String?, responseStatus: Int?, delivered: Boolean) = update(id) {
         put(Mms.MESSAGE_BOX, box)
+        // A new try: what the message centre said about the one before does not count any more.
+        if (box == Mms.MESSAGE_BOX_OUTBOX) { putNull(Mms.MESSAGE_ID); putNull(Mms.RESPONSE_STATUS) }
+        // `:core:data` reads it for the chat.
+        if (delivered) put(Mms.STATUS, DeliveryInd.RETRIEVED)
         messageId?.let { put(Mms.MESSAGE_ID, it) }
         responseStatus?.let { put(Mms.RESPONSE_STATUS, it) }
     }
 
-    /** Row of the message that the message centre calls [messageId]. */
-    fun findSent(messageId: String): Long? = find("${Mms.MESSAGE_ID}=? AND ${Mms.MESSAGE_TYPE}=${MessageType.SEND_REQ}", messageId)
+    /** Rows of the messages that a message centre calls [messageId]. */
+    fun findSent(messageId: String): List<Long> = findAll("${Mms.MESSAGE_ID}=? AND ${Mms.MESSAGE_TYPE}=${MessageType.SEND_REQ}", messageId)
 
     fun setStatus(id: Long, status: Int) = update(id) { put(Mms.STATUS, status) }
 
     fun markRead(id: Long) = update(id) { put(Mms.READ, 1); put(Mms.SEEN, 1) }
 
-    fun isRead(id: Long): Boolean? = guarded("read") {
-        resolver.query(uri(id), arrayOf(Mms.READ), null, null, null)?.use { if (it.moveToFirst()) it.getInt(0) != 0 else null }
+    fun isRead(id: Long): Boolean? = context.guarded("read") {
+        val found = resolver.query(uri(id), arrayOf(Mms.READ), null, null, null) ?: throw StoreException("no answer from the MMS store")
+        found.use { if (it.moveToFirst()) it.getInt(0) != 0 else null }
     }
 
-    fun delete(id: Long): Boolean = guarded("delete") { resolver.delete(uri(id), null, null) > 0 }
+    fun delete(id: Long): Boolean = context.guarded("delete") { resolver.delete(uri(id), null, null) > 0 }
 
     /** Did one of these people write to all of them? Android puts only such a message into the chat of several people. */
     fun hasGroupMms(people: Set<String>): Boolean =
         find("${Mms.THREAD_ID}=${threadId(people)} AND ${Mms.MESSAGE_BOX}=${Mms.MESSAGE_BOX_INBOX} AND ${Mms.MESSAGE_TYPE}=${MessageType.RETRIEVE_CONF}") != null
 
-    fun threadId(addresses: Set<String>): Long = guarded("thread") { Threads.getOrCreateThreadId(context, addresses) }
+    fun threadId(addresses: Set<String>): Long = context.guarded("thread") { Threads.getOrCreateThreadId(context, addresses) }
 
     private fun base(at: Long, sub: Int, thread: Long, type: Int) = ContentValues().apply {
         put(Mms.THREAD_ID, thread)
@@ -184,19 +262,21 @@ class MmsStore(private val context: Context) {
         }
     }
 
-    private fun find(where: String, vararg args: Any): Long? = guarded("query") {
+    private fun find(where: String, vararg args: Any): Long? = findAll(where, *args).firstOrNull()
+
+    private fun findAll(where: String, vararg args: Any): List<Long> = context.guarded("query") {
         val found = resolver.query(Mms.CONTENT_URI, arrayOf(Mms._ID), where, Array(args.size) { args[it].toString() }, null)
             ?: throw StoreException("no answer from the MMS store")
-        found.use { if (it.moveToFirst()) it.getLong(0) else null }
+        found.use { buildList { while (it.moveToNext()) add(it.getLong(0)) } }
     }
 
-    private fun insert(box: Uri, values: ContentValues): Long = guarded("insert") {
+    private fun insert(box: Uri, values: ContentValues): Long = context.guarded("insert") {
         val uri = resolver.insert(box, values) ?: throw StoreException("insert gave no row")
         ContentUris.parseId(uri).also { if (it <= 0) throw StoreException("insert was refused") }
     }
 
     private fun update(id: Long, values: ContentValues.() -> Unit): Boolean =
-        guarded("update") { resolver.update(uri(id), ContentValues().apply(values), null, null) > 0 }
+        context.guarded("update") { resolver.update(uri(id), ContentValues().apply(values), null, null) > 0 }
 
     private fun uri(id: Long) = ContentUris.withAppendedId(Mms.CONTENT_URI, id)
 

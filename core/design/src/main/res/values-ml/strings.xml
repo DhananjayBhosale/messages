@@ -90,6 +90,7 @@
     <string name="common_film">സിനിമ</string>
     <string name="common_fix">ശരിയാക്കുക</string>
     <string name="common_flight">ഫ്ലൈറ്റ്</string>
+    <string name="common_google_drive">Google Drive</string>
     <string name="common_hide_codes_in_list">ലിസ്റ്റിൽ കോഡുകൾ മറയ്ക്കുക</string>
     <string name="common_home_layout">ഹോം ലേഔട്ട്</string>
     <plurals name="common_hours">
@@ -101,9 +102,13 @@
     <string name="common_last_day">അവസാന ദിവസം</string>
     <string name="common_locked">ലോക്ക് ചെയ്തിരിക്കുന്നു</string>
     <string name="common_look">ലുക്ക്</string>
+    <string name="common_looking_on_drive">Google Drive-ൽ നോക്കുന്നു</string>
     <string name="common_mark_all_read">എല്ലാം വായിച്ചു</string>
     <string name="common_mark_done">ചെയ്തു</string>
+    <string name="common_ignore">അവഗണിക്കുക</string>
+    <string name="common_ignored">അവഗണിച്ചവ</string>
     <string name="common_mark_paid">അടച്ചു</string>
+    <string name="common_mark_delivered">ഡെലിവർ ചെയ്തതായി അടയാളപ്പെടുത്തുക</string>
     <string name="common_message">മെസേജ്</string>
     <string name="common_messages">മെസേജ്</string>
     <plurals name="common_minutes">
@@ -133,9 +138,12 @@
     <string name="common_new_message">പുതിയ മെസേജ്</string>
     <string name="common_new_reminder">പുതിയ റിമൈൻഡർ</string>
     <string name="common_no">ഇല്ല</string>
+    <string name="common_no_backup_on_drive">Google Drive-ൽ ബാക്കപ്പ് കണ്ടെത്തിയില്ല</string>
     <string name="common_no_balance_yet">ഇതുവരെ ബാലൻസ് ഇല്ല</string>
     <string name="common_no_date">തീയതിയില്ല</string>
+    <string name="common_no_internet_connection">ഇന്റർനെറ്റ് കണക്ഷൻ ഇല്ല</string>
     <string name="common_no_messages_yet">ഇതുവരെ മെസേജുകളില്ല</string>
+    <string name="common_no_wifi_connection">Wi-Fi കണക്ഷൻ ഇല്ല</string>
     <string name="common_not_default_app">ഇത് നിങ്ങളുടെ ഡിഫോൾട്ട് SMS ആപ്പല്ല</string>
     <string name="common_not_now">ഇപ്പോൾ വേണ്ട</string>
     <string name="common_not_spam">സ്‌പാം അല്ല</string>
@@ -190,6 +198,7 @@
     <string name="common_scheduled_list">ഷെഡ്യൂൾ ചെയ്തവ</string>
     <string name="common_search">തിരയുക</string>
     <string name="common_seat">സീറ്റ്</string>
+    <string name="common_seats">സീറ്റുകൾ</string>
     <string name="common_select">തിരഞ്ഞെടുക്കുക</string>
     <string name="common_sender">അയച്ചയാൾ</string>
     <string name="common_set_default_app">ഡിഫോൾട്ട് SMS ആപ്പ്</string>
@@ -198,6 +207,7 @@
     <string name="common_settings_imported">ക്രമീകരണങ്ങൾ ഇമ്പോർട്ട് ചെയ്തു</string>
     <string name="common_shortcuts">കുറുക്കുവഴികൾ</string>
     <string name="common_show">കാണിക്കുക</string>
+    <string name="common_sign_in_to_drive_again">Google Drive-ൽ വീണ്ടും സൈൻ ഇൻ ചെയ്യുക</string>
     <string name="common_sim">SIM</string>
     <string name="common_sim_slot">SIM %1$d</string>
     <string name="common_sms_access_is_off">SMS ആക്‌സസ് ഓഫാണ്</string>
@@ -239,30 +249,30 @@
     <string name="common_weekly">ആഴ്ച തോറും</string>
     <string name="common_yesterday">ഇന്നലെ</string>
     <string-array name="common_steps_xiaomi">
-        <item>DT Messages ആപ്പിന് ഓട്ടോസ്റ്റാർട്ട് ഓണാക്കുക</item>
+        <item>%1$s ആപ്പിന് ഓട്ടോസ്റ്റാർട്ട് ഓണാക്കുക</item>
         <item>ആപ്പ് വിവരം, ബാറ്ററി സേവർ തുറന്ന് “നിയന്ത്രണങ്ങളില്ല” തിരഞ്ഞെടുക്കുക</item>
-        <item>സമീപകാല ആപ്പുകൾ തുറന്ന്, DT Messages ആപ്പ് അമർത്തിപ്പിടിച്ച് ലോക്ക് ചെയ്യുക</item>
+        <item>സമീപകാല ആപ്പുകൾ തുറന്ന്, %1$s ആപ്പ് അമർത്തിപ്പിടിച്ച് ലോക്ക് ചെയ്യുക</item>
     </string-array>
     <string-array name="common_steps_samsung">
         <item>ആപ്പ് വിവരം, ബാറ്ററി തുറന്ന് “നിയന്ത്രണമില്ലാത്തത്” തിരഞ്ഞെടുക്കുക</item>
-        <item>ബാറ്ററി, പശ്ചാത്തല ഉപയോഗ പരിധികൾ തുറന്ന് “ഒരിക്കലും ഉറങ്ങാത്ത ആപ്പുകൾ” എന്നതിൽ DT Messages ചേർക്കുക</item>
+        <item>ബാറ്ററി, പശ്ചാത്തല ഉപയോഗ പരിധികൾ തുറന്ന് “ഒരിക്കലും ഉറങ്ങാത്ത ആപ്പുകൾ” എന്നതിൽ %1$s ചേർക്കുക</item>
     </string-array>
     <string-array name="common_steps_vivo">
-        <item>DT Messages ആപ്പിന് ഓട്ടോസ്റ്റാർട്ട് ഓണാക്കുക</item>
-        <item>ബാറ്ററി, പശ്ചാത്തല വൈദ്യുതി ഉപയോഗം തുറന്ന് DT Messages ആപ്പ് അനുവദിക്കുക</item>
-        <item>സമീപകാല ആപ്പുകൾ തുറന്ന് DT Messages ആപ്പ് ലോക്ക് ചെയ്യുക</item>
+        <item>%1$s ആപ്പിന് ഓട്ടോസ്റ്റാർട്ട് ഓണാക്കുക</item>
+        <item>ബാറ്ററി, പശ്ചാത്തല വൈദ്യുതി ഉപയോഗം തുറന്ന് %1$s ആപ്പ് അനുവദിക്കുക</item>
+        <item>സമീപകാല ആപ്പുകൾ തുറന്ന് %1$s ആപ്പ് ലോക്ക് ചെയ്യുക</item>
     </string-array>
     <string-array name="common_steps_oppo">
-        <item>DT Messages ആപ്പിന് ഓട്ടോ ലോഞ്ച് ഓണാക്കുക</item>
+        <item>%1$s ആപ്പിന് ഓട്ടോ ലോഞ്ച് ഓണാക്കുക</item>
         <item>ആപ്പ് വിവരം, ബാറ്ററി ഉപയോഗം തുറന്ന് പശ്ചാത്തല പ്രവർത്തനം അനുവദിക്കുക</item>
-        <item>സമീപകാല ആപ്പുകൾ തുറന്ന് DT Messages ആപ്പ് ലോക്ക് ചെയ്യുക</item>
+        <item>സമീപകാല ആപ്പുകൾ തുറന്ന് %1$s ആപ്പ് ലോക്ക് ചെയ്യുക</item>
     </string-array>
     <string-array name="common_steps_huawei">
-        <item>ആപ്പ് ലോഞ്ച് തുറന്ന് DT Messages ആപ്പിന്റെ ഓട്ടോമാറ്റിക് നിയന്ത്രണം ഓഫാക്കുക</item>
+        <item>ആപ്പ് ലോഞ്ച് തുറന്ന് %1$s ആപ്പിന്റെ ഓട്ടോമാറ്റിക് നിയന്ത്രണം ഓഫാക്കുക</item>
         <item>ഓട്ടോ-ലോഞ്ച്, സെക്കൻഡറി ലോഞ്ച്, പശ്ചാത്തലത്തിൽ പ്രവർത്തിക്കുക എന്നിവ അനുവദിക്കുക</item>
     </string-array>
     <string-array name="common_steps_transsion">
-        <item>ഫോൺ മാസ്റ്റർ തുറന്ന് DT Messages ആപ്പിന് ഓട്ടോസ്റ്റാർട്ട് ഓണാക്കുക</item>
+        <item>ഫോൺ മാസ്റ്റർ തുറന്ന് %1$s ആപ്പിന് ഓട്ടോസ്റ്റാർട്ട് ഓണാക്കുക</item>
         <item>ആപ്പ് വിവരം, ബാറ്ററി തുറന്ന് “നിയന്ത്രണമില്ലാത്തത്” തിരഞ്ഞെടുക്കുക</item>
     </string-array>
     <string-array name="common_steps_other">

@@ -57,8 +57,6 @@
     <string name="plan_mark_done">Mark done</string>
     <!-- Read aloud: "Mark Dr Mehta done". -->
     <string name="plan_mark_done_named">Mark %1$s done</string>
-    <!-- Read aloud. A parcel: "Desk lamp received". -->
-    <string name="plan_mark_received_named">%1$s received</string>
     <string name="plan_snooze_hour">Snooze 1 hour</string>
     <string name="plan_snooze_tomorrow">Snooze until tomorrow</string>
     <!-- A day and a time: "Snoozed until 26 Dec, 6:00 PM". -->
@@ -78,6 +76,9 @@
     <string name="plan_expected_on">Expected %1$s</string>
     <!-- A day: "Done 23 Dec". -->
     <string name="plan_done_on">Done %1$s</string>
+    <string name="plan_show_all">Show all</string>
+    <string name="plan_older_message">Older message</string>
+    <string name="plan_newer_message">Newer message</string>
     <string name="plan_open_message">Open message</string>
 
     <string name="plan_card_bill">Card bill</string>

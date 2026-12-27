@@ -37,6 +37,7 @@ import com.dhananjaytech.messages.data.repo.RealCleanUp
 import com.dhananjaytech.messages.data.repo.RealContacts
 import com.dhananjaytech.messages.data.repo.RealConversations
 import com.dhananjaytech.messages.data.repo.RealHome
+import com.dhananjaytech.messages.data.repo.RealIgnored
 import com.dhananjaytech.messages.data.repo.RealLock
 import com.dhananjaytech.messages.data.repo.RealMessages
 import com.dhananjaytech.messages.data.repo.RealMoney
@@ -103,7 +104,7 @@ class DataLayer(
     private val moneyBook = MoneyBook(db.money(), clock)
     private val categoryStore = CategoryStore(db.user())
     private val indexer = Indexer(
-        db, store, intel, senders, book, moneyBook, ReminderBook(db.reminders(), db.messages(), db.money(), clock) { settings.settings.value.money.autoMarkPaid }, categoryStore, settings, clock, region, ClockGuard(db, clock, uptime),
+        db, store, intel, senders, book, moneyBook, ReminderBook(db.reminders(), db.messages(), db.money(), moneyBook, clock) { settings.settings.value.money.autoMarkPaid }, categoryStore, settings, clock, region, ClockGuard(db, clock, uptime),
         ModelNumber(db.user(), model),
     )
     /** The user's own work outside the database, for the day when the database is damaged. */
@@ -125,11 +126,12 @@ class DataLayer(
     val categories = RealCategories(indexer, categoryStore, mapper, undo, cover)
     val reminders = RealReminders(indexer, messages, undo, clock, mapper, cover, scope)
     val money = RealMoney(indexer, mapper, messages, moneyBook, undo, clock, cover = cover)
+    val ignored = RealIgnored(indexer, messages, mapper, money, moneyBook, undo, clock, cover)
     val search = RealSearch(indexer, mapper, clock, cover)
     val spam = RealSpam(indexer, categoryStore, mapper, clock, cover)
     val cleanUp = RealCleanUp(indexer, conversations, marks, undo, settings, clock)
     val contacts = RealContacts(indexer, book, clock)
-    val home = RealHome(indexer, conversations, reminders, money, mapper, settings, clock, cover)
+    val home = RealHome(indexer, conversations, reminders, money, messages, mapper, settings, clock, cover)
     /** What a backup carries besides messages, settings, tabs, rules and blocks. */
     val userData = UserData(indexer, syncer, conversations, reminders, money, settings, clock)
 
@@ -207,7 +209,9 @@ class DataLayer(
         settings.loaded()
         if (ref.source == Source.OUTBOX) outboxIndex.sync(listOf(ref.id)) else {
             val said = model?.let { indexer.model.said(it) }
-            syncer.syncIds(ref.source, listOf(ref.id), said)
+            val rows = syncer.syncIds(ref.source, listOf(ref.id), said, arrival = true)
+            // A failed membership lookup must not return a cached sender or an earlier group's Reply addresses.
+            if (ref.source == Source.MMS && rows.none { it.providerId == ref.id && it.waiting == null }) return null
             if (said != null) indexer.heard(ref.source, ref.id, said)
         }
         val message = messages.rowNow(MessageIds.of(ref))?.let { mapper.message(it, covered = false) } ?: return null

@@ -14,6 +14,7 @@ interface UserDao {
     @Query("SELECT * FROM chat_state WHERE conversation = :id") suspend fun state(id: String): ChatState?
     @Query("SELECT * FROM chat_state WHERE conversation IN (:ids)") suspend fun states(ids: List<String>): List<ChatState>
     @Query("DELETE FROM chat_state WHERE conversation = :id") suspend fun removeState(id: String)
+    @Query("UPDATE chat_state SET chat = substr(conversation, 1, instr(conversation, '/spend-') - 1) WHERE conversation LIKE '%/spend-%/%'") suspend fun placeSlashes()
     @Query("SELECT * FROM chat_state WHERE chat IN (:chats)") suspend fun statesOfChats(chats: List<String>): List<ChatState>
     @Query("DELETE FROM chat_state WHERE chat IN (:chats)") suspend fun removeStatesOfChats(chats: List<String>)
     @Query("SELECT * FROM chat_state WHERE pinned = 1 OR muted = 1 OR archivedAt IS NOT NULL OR movedTo IS NOT NULL") suspend fun chosenStates(): List<ChatState>

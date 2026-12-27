@@ -19,7 +19,6 @@ import com.dhananjaytech.messages.look.theme.applyTo
 import com.dhananjaytech.messages.look.theme.bubbleRepairOf
 import com.dhananjaytech.messages.look.theme.darkRepairOf
 import com.dhananjaytech.messages.look.theme.fromPhoto
-import com.dhananjaytech.messages.look.theme.isSettingsFile
 import com.dhananjaytech.messages.look.theme.photoColours
 import com.dhananjaytech.messages.look.theme.surprise
 import com.dhananjaytech.messages.look.theme.themeFrom
@@ -80,10 +79,8 @@ class LogicTest {
         assertEquals(ChatWallpaper.None, got.chatWallpaper)
     }
 
-    @Test fun `other files are not themes or settings`() {
+    @Test fun `other files are not themes`() {
         for (text in listOf("", "{}", "[1]", "hello", SettingsCodec.encode(AppSettings()))) assertNull(themeFrom(text, own))
-        assertTrue(isSettingsFile(SettingsCodec.encode(AppSettings())))
-        for (text in listOf("", "{}", "[1]", themeText(own))) assertFalse(isSettingsFile(text))
     }
 
     @Test fun `a theme with wild numbers is tamed`() {

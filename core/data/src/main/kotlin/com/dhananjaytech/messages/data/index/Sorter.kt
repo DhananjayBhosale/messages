@@ -44,12 +44,21 @@ class Sorter(
         m.moved?.takeIf { it in known }?.let { return Place(it, why(WhyCode.MOVED)) }
         val allow = allowed.any { it.matches(m) }
         if (!allow) blocked.firstOrNull { it.matches(m) }?.let { return Place(SPAM, why(WhyCode.BLOCKED, it.rule.value)) }
-        rules.firstOrNull { it.matches(m) && !spares(it.rule, m) }?.let {
+        val base = base(m, allow)
+        rules.firstOrNull { it.matches(m, base.category) && !spares(it.rule, m) }?.let {
             return Place(it.rule.target.value, why(if (it.rule.source == RuleSource.CORRECTION) WhyCode.CORRECTION else WhyCode.RULE, it.rule.id))
         }
+        return base
+    }
+
+    /** The tab of a message without the user's rules, for `RuleCondition.InTab`. */
+    fun base(m: SortInput): String = base(m, allowed.any { it.matches(m) }).category
+
+    private fun base(m: SortInput, allow: Boolean): Place {
         val looksBad = m.kind == MessageKind.SPAM.name || m.kind == MessageKind.SCAM.name
         if (looksBad && !allow && m.confidence >= spamFrom) return Place(SPAM, null)
-        val category = m.spend?.takeIf { m.fallback == CategoryId.MONEY.value }?.let(spendTabs::get) ?: m.fallback
+        // A person, a group and a short number have one conversation, and it stays where it is.
+        val category = m.spend?.takeIf { m.kind !in OWN_TAB && !Senders.isOneChat(m.chat) }?.let(spendTabs::get) ?: m.fallback
         return Place(category, if (looksBad) why(if (allow) WhyCode.ALLOWED else WhyCode.NOT_SURE) else null)
     }
 
@@ -66,6 +75,8 @@ class Sorter(
 
     companion object {
         private const val SPAM = "spam"
+        /** These never go to a spending tab. */
+        private val OWN_TAB = setOf(MessageKind.OTP.name, MessageKind.OFFER.name, MessageKind.TRAVEL.name, MessageKind.PERSONAL.name)
         val NEVER_HIDDEN = setOf(MessageKind.OTP.name, MessageKind.TRANSACTION.name)
 
         /** Where a message goes when Spam is not an answer. */
@@ -84,23 +95,30 @@ class Sorter(
                     else -> CategoryId.PERSONAL
                 }
             }
-            else -> insight.kind.defaultCategory()
+            else -> insight.defaultCategory()
         }
     }
 }
+
+/** [text] with no letter, sign or figure of any script beside it. */
+private fun wholeWord(text: String) = Regex("(?<![\\p{L}\\p{M}\\p{N}])" + Regex.escape(text) + "(?![\\p{L}\\p{M}\\p{N}])", RegexOption.IGNORE_CASE)
 
 /** One rule with its sender keys looked up once. */
 class Prepared(val rule: SortRule, keyOf: (String) -> String) {
     private val keys = rule.conditions.map { c -> (c as? RuleCondition.SenderIs)?.let { setOf(it.key, keyOf(it.key)) } }
 
-    fun matches(m: SortInput): Boolean {
+    private val words = rule.conditions.map { c -> (c as? RuleCondition.BodyContains)?.takeIf { it.whole && it.text.isNotBlank() }?.let { wholeWord(it.text.trim()) } }
+
+    /** [base] = the tab of the message without rules. */
+    fun matches(m: SortInput, base: String): Boolean {
         if (m.outgoing || rule.conditions.isEmpty()) return false
         fun test(i: Int): Boolean = when (val c = rule.conditions[i]) {
             is RuleCondition.SenderIs -> m.chat in keys[i]!!
             is RuleCondition.SenderContains -> c.text.isNotBlank() && m.address.contains(c.text.trim(), ignoreCase = true)
-            is RuleCondition.BodyContains -> c.text.isNotBlank() && m.body.contains(c.text.trim(), ignoreCase = true)
+            is RuleCondition.BodyContains -> words[i]?.containsMatchIn(m.body) ?: (c.text.isNotBlank() && m.body.contains(c.text.trim(), ignoreCase = true))
             is RuleCondition.KindIs -> m.kind == c.kind.name
             is RuleCondition.OnSim -> m.sim == c.simId.value
+            is RuleCondition.InTab -> base == c.category.value
         }
         return if (rule.matchAll) rule.conditions.indices.all(::test) else rule.conditions.indices.any(::test)
     }
@@ -120,7 +138,7 @@ private class BlockMatcher(val rule: BlockRule, keyOf: (String) -> String) {
         // With the country, but without "+". Not for every number: "140*" must not mean "+1 408…" in America.
         if (home == null) emptyList() else listOfNotNull(home + text, ("tel:+$text").takeIf { it.startsWith(home) }).map(::glob)
     }
-    private val word = if (rule.kind == BlockKind.WORD) Regex("(?<![\\p{L}\\p{M}\\p{N}])" + Regex.escape(value) + "(?![\\p{L}\\p{M}\\p{N}])", RegexOption.IGNORE_CASE) else null
+    private val word = if (rule.kind == BlockKind.WORD) wholeWord(value) else null
 
     fun matches(m: SortInput): Boolean = when (rule.kind) {
         BlockKind.NUMBER, BlockKind.SENDER_ID -> m.chat == key || m.chat == value || m.address.equals(value, ignoreCase = true)

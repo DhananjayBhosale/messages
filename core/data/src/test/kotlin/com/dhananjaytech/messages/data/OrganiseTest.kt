@@ -317,4 +317,18 @@ class OrganiseTest : DataTest() {
         assertEquals(listOf("OTP 654321"), bodies(inbox(school.id).single()))
         assertEquals(ConversationId("hdr:HDFCBK/school"), inbox(school.id).single().id)
     }
+
+    /** It was in no list at all: Spam leaves out the archive, and the archive left out Spam. */
+    @Test fun anArchivedChatOfSpamIsInTheArchive() = test {
+        phone.sms("+919876500009", "You won a prize", NOW)
+        data.syncer.sync()
+        val id = chat("+919876500009").id
+        data.conversations.apply(setOf(id), ConversationAction.SPAM)
+        data.conversations.apply(setOf(id), ConversationAction.ARCHIVE)
+        assertEquals(emptyList(), inbox(CategoryId.SPAM).map { it.id })
+        assertEquals(listOf(id), inbox(folder = Folder.ARCHIVE).map { it.id })
+        assertEquals(1, data.conversations.count(ConversationFilter(Folder.ARCHIVE)).first())
+        data.conversations.apply(setOf(id), ConversationAction.UNARCHIVE)
+        assertEquals(listOf(id), inbox(CategoryId.SPAM).map { it.id })
+    }
 }

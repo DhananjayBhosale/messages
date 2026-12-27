@@ -39,7 +39,6 @@
     <string name="plan_not_paid_named">%1$s చెల్లించలేదు</string>
     <string name="plan_mark_done">పూర్తయినట్లు గుర్తు పెట్టండి</string>
     <string name="plan_mark_done_named">%1$s: పూర్తయినట్లు గుర్తు పెట్టండి</string>
-    <string name="plan_mark_received_named">%1$s వచ్చింది</string>
     <string name="plan_snooze_hour">1 గంట స్నూజ్ చేయండి</string>
     <string name="plan_snooze_tomorrow">రేపటి వరకు స్నూజ్ చేయండి</string>
     <string name="plan_snoozed_until">%1$s వరకు స్నూజ్‌లో ఉంది</string>
@@ -51,6 +50,9 @@
     <string name="plan_returned_on">రిటర్న్ అయింది: %1$s</string>
     <string name="plan_expected_on">రావాల్సింది: %1$s</string>
     <string name="plan_done_on">పూర్తయింది: %1$s</string>
+    <string name="plan_show_all">మొత్తం చూపించండి</string>
+    <string name="plan_older_message">మునుపటి మెసేజ్</string>
+    <string name="plan_newer_message">తర్వాతి మెసేజ్</string>
     <string name="plan_open_message">మెసేజ్‌ను తెరవండి</string>
     <string name="plan_card_bill">కార్డ్ బిల్లు</string>
     <string name="plan_call_back">తిరిగి కాల్ చేయండి</string>

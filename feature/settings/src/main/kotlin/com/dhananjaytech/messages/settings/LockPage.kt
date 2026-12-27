@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +41,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.LoadState
+import androidx.paging.cachedIn
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
+import androidx.paging.filter
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppButton
 import com.dhananjaytech.messages.design.component.AppCard
@@ -63,16 +67,15 @@ import com.dhananjaytech.messages.design.icon.TileIcon
 import com.dhananjaytech.messages.design.phone.rememberOwnerCheck
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
-import com.dhananjaytech.messages.model.ConversationFilter
 import com.dhananjaytech.messages.model.ConversationId
-import com.dhananjaytech.messages.model.ConversationKind
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockScreenText
 import com.dhananjaytech.messages.model.settings.LockSettings
 import kotlin.math.PI
 import kotlin.math.sin
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.launch
 
 private val AFTER = listOf(0, 30, 60, 300)
@@ -188,24 +191,27 @@ private fun ChatsSheet(graph: AppGraph, chosen: Set<ConversationId>, onChange: (
 internal fun ChatPicker(graph: AppGraph, chosen: Set<ConversationId>, onChange: (Set<ConversationId>) -> Unit, modifier: Modifier = Modifier) {
     val atStart = remember { chosen }
     var query by remember { mutableStateOf("") }
-    val chats by remember(graph) {
-        // One by one, because a locked chat can also be in the archive.
-        val locked = if (atStart.isEmpty()) flowOf(emptyList()) else combine(atStart.map(graph.conversations::conversation)) { it.filterNotNull() }
-        combine(locked, graph.conversations.top(ConversationFilter(), Int.MAX_VALUE)) { first, all -> first.sortedByDescending { it.last?.at ?: 0 } + all.filter { it.id !in atStart } }
-    }.collectAsStateWithLifecycle(null)
-    val all = chats ?: return
-    if (all.isEmpty()) return EmptyState(stringResource(R.string.settings_no_chats), LineIcons.Message.ref, modifier)
-    val shown = remember(all, query) { if (query.isBlank()) all else all.filter { it.title.contains(query.trim(), ignoreCase = true) } }
+    val scope = rememberCoroutineScope()
+    val choices = remember(graph) { graph.conversations.lockChoices(atStart).cachedIn(scope + Dispatchers.Default) }
+    val shown = remember(choices, query.trim()) {
+        val text = query.trim()
+        choices.map { page ->
+            if (text.isEmpty()) page else page.filter { it.title.contains(text, ignoreCase = true) }
+        }
+    }.collectAsLazyPagingItems()
+    val empty = shown.itemCount == 0 && shown.loadState.refresh is LoadState.NotLoading && shown.loadState.append.endOfPaginationReached
+    if (query.isBlank() && empty) return EmptyState(stringResource(R.string.settings_no_chats), LineIcons.Message.ref, modifier)
     Column(modifier, Arrangement.spacedBy(10.dp)) {
         SearchField(query, { query = it }, stringResource(R.string.settings_search_chats))
-        if (shown.isEmpty()) EmptyState(stringResource(DesignR.string.common_nothing_found), LineIcons.Search.ref)
+        if (empty) EmptyState(stringResource(DesignR.string.common_nothing_found), LineIcons.Search.ref)
         else AppCard {
             LazyColumn {
-                itemsIndexed(shown, { _, chat -> chat.id.value }) { i, chat ->
+                items(shown.itemCount, key = shown.itemKey { it.id.value }) { i ->
+                    val chat = shown[i] ?: return@items
                     val on = chat.id in chosen
                     SettingRow(
                         chat.title, Modifier.semantics { selected = on }, divider = i > 0, arrow = false,
-                        leading = { Avatar(chat.title, size = TILE, group = chat.kind == ConversationKind.GROUP) },
+                        leading = { Avatar(chat.title, size = TILE, group = chat.group) },
                         onClick = { onChange(if (on) chosen - chat.id else chosen + chat.id) }, trailing = { SelectCircle(on, place = 24.dp) },
                     )
                 }

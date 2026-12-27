@@ -90,6 +90,7 @@
     <string name="common_film">ಸಿನಿಮಾ</string>
     <string name="common_fix">ಸರಿಪಡಿಸಿ</string>
     <string name="common_flight">ಫ್ಲೈಟ್</string>
+    <string name="common_google_drive">Google Drive</string>
     <string name="common_hide_codes_in_list">ಪಟ್ಟಿಯಲ್ಲಿ ಕೋಡ್‌ಗಳನ್ನು ಮರೆಮಾಡಿ</string>
     <string name="common_home_layout">ಹೋಮ್ ಜೋಡಣೆ</string>
     <plurals name="common_hours">
@@ -101,9 +102,13 @@
     <string name="common_last_day">ಕೊನೆಯ ದಿನ</string>
     <string name="common_locked">ಲಾಕ್ ಆಗಿದೆ</string>
     <string name="common_look">ಲುಕ್</string>
+    <string name="common_looking_on_drive">Google Drive ನಲ್ಲಿ ಹುಡುಕಲಾಗುತ್ತಿದೆ</string>
     <string name="common_mark_all_read">ಎಲ್ಲವನ್ನೂ ಓದಿದೆ</string>
     <string name="common_mark_done">ಮುಗಿದಿದೆ</string>
+    <string name="common_ignore">ನಿರ್ಲಕ್ಷಿಸಿ</string>
+    <string name="common_ignored">ನಿರ್ಲಕ್ಷಿಸಲಾಗಿದೆ</string>
     <string name="common_mark_paid">ಪಾವತಿಸಿದೆ</string>
+    <string name="common_mark_delivered">ಡೆಲಿವರಿ ಆಗಿದೆ ಎಂದು ಗುರುತಿಸಿ</string>
     <string name="common_message">ಮೆಸೇಜ್</string>
     <string name="common_messages">ಮೆಸೇಜ್</string>
     <plurals name="common_minutes">
@@ -133,9 +138,12 @@
     <string name="common_new_message">ಹೊಸ ಮೆಸೇಜ್</string>
     <string name="common_new_reminder">ಹೊಸ ರಿಮೈಂಡರ್</string>
     <string name="common_no">ಇಲ್ಲ</string>
+    <string name="common_no_backup_on_drive">Google Drive ನಲ್ಲಿ ಬ್ಯಾಕಪ್ ಸಿಗಲಿಲ್ಲ</string>
     <string name="common_no_balance_yet">ಇನ್ನೂ ಬ್ಯಾಲೆನ್ಸ್ ಇಲ್ಲ</string>
     <string name="common_no_date">ದಿನಾಂಕ ಇಲ್ಲ</string>
+    <string name="common_no_internet_connection">ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕ ಇಲ್ಲ</string>
     <string name="common_no_messages_yet">ಇನ್ನೂ ಮೆಸೇಜ್‌ಗಳಿಲ್ಲ</string>
+    <string name="common_no_wifi_connection">Wi-Fi ಸಂಪರ್ಕ ಇಲ್ಲ</string>
     <string name="common_not_default_app">ಇದು ನಿಮ್ಮ ಡೀಫಾಲ್ಟ್ SMS ಆ್ಯಪ್ ಅಲ್ಲ</string>
     <string name="common_not_now">ಈಗ ಬೇಡ</string>
     <string name="common_not_spam">ಸ್ಪ್ಯಾಮ್ ಅಲ್ಲ</string>
@@ -190,6 +198,7 @@
     <string name="common_scheduled_list">ಶೆಡ್ಯೂಲ್ ಮಾಡಿದವು</string>
     <string name="common_search">ಹುಡುಕಿ</string>
     <string name="common_seat">ಸೀಟ್</string>
+    <string name="common_seats">ಸೀಟ್‌ಗಳು</string>
     <string name="common_select">ಆಯ್ಕೆಮಾಡಿ</string>
     <string name="common_sender">ಕಳುಹಿಸಿದವರು</string>
     <string name="common_set_default_app">SMS ಆ್ಯಪ್ ಆಗಿ ಮಾಡಿ</string>
@@ -198,6 +207,7 @@
     <string name="common_settings_imported">ಸೆಟ್ಟಿಂಗ್ಸ್ ಇಂಪೋರ್ಟ್ ಆಗಿದೆ</string>
     <string name="common_shortcuts">ಶಾರ್ಟ್‌ಕಟ್‌ಗಳು</string>
     <string name="common_show">ತೋರಿಸಿ</string>
+    <string name="common_sign_in_to_drive_again">Google Drive ಗೆ ಮತ್ತೆ ಸೈನ್ ಇನ್ ಮಾಡಿ</string>
     <string name="common_sim">SIM</string>
     <string name="common_sim_slot">SIM %1$d</string>
     <string name="common_sms_access_is_off">SMS ಅನುಮತಿ ಆಫ್ ಆಗಿದೆ</string>
@@ -239,30 +249,30 @@
     <string name="common_weekly">ಪ್ರತಿ ವಾರ</string>
     <string name="common_yesterday">ನಿನ್ನೆ</string>
     <string-array name="common_steps_xiaomi">
-        <item>DT Messages ಆ್ಯಪ್‌ಗೆ “ಆಟೋಸ್ಟಾರ್ಟ್” ಆನ್ ಮಾಡಿ</item>
+        <item>%1$s ಆ್ಯಪ್‌ಗೆ “ಆಟೋಸ್ಟಾರ್ಟ್” ಆನ್ ಮಾಡಿ</item>
         <item>“ಆ್ಯಪ್ ಮಾಹಿತಿ”, “ಬ್ಯಾಟರಿ ಸೇವರ್” ತೆರೆದು “ನಿರ್ಬಂಧಗಳಿಲ್ಲ” ಆರಿಸಿ</item>
-        <item>ಇತ್ತೀಚಿನ ಆ್ಯಪ್‌ಗಳನ್ನು ತೆರೆದು, DT Messages ಆ್ಯಪ್ ಅನ್ನು ಒತ್ತಿಹಿಡಿದು ಲಾಕ್ ಮಾಡಿ</item>
+        <item>ಇತ್ತೀಚಿನ ಆ್ಯಪ್‌ಗಳನ್ನು ತೆರೆದು, %1$s ಆ್ಯಪ್ ಅನ್ನು ಒತ್ತಿಹಿಡಿದು ಲಾಕ್ ಮಾಡಿ</item>
     </string-array>
     <string-array name="common_steps_samsung">
         <item>“ಆ್ಯಪ್ ಮಾಹಿತಿ”, “ಬ್ಯಾಟರಿ” ತೆರೆದು “ಅನಿರ್ಬಂಧಿತ” ಆರಿಸಿ</item>
-        <item>“ಬ್ಯಾಟರಿ”, “ಹಿನ್ನೆಲೆ ಬಳಕೆ ಮಿತಿಗಳು” ತೆರೆದು, “ಎಂದಿಗೂ ಸ್ಲೀಪ್ ಆಗದ ಆ್ಯಪ್‌ಗಳು” ಪಟ್ಟಿಗೆ DT Messages ಸೇರಿಸಿ</item>
+        <item>“ಬ್ಯಾಟರಿ”, “ಹಿನ್ನೆಲೆ ಬಳಕೆ ಮಿತಿಗಳು” ತೆರೆದು, “ಎಂದಿಗೂ ಸ್ಲೀಪ್ ಆಗದ ಆ್ಯಪ್‌ಗಳು” ಪಟ್ಟಿಗೆ %1$s ಸೇರಿಸಿ</item>
     </string-array>
     <string-array name="common_steps_vivo">
-        <item>DT Messages ಆ್ಯಪ್‌ಗೆ “ಆಟೋಸ್ಟಾರ್ಟ್” ಆನ್ ಮಾಡಿ</item>
-        <item>“ಬ್ಯಾಟರಿ”, “ಹಿನ್ನೆಲೆ ವಿದ್ಯುತ್ ಬಳಕೆ” ತೆರೆದು DT Messages ಆ್ಯಪ್ ಅನುಮತಿಸಿ</item>
-        <item>ಇತ್ತೀಚಿನ ಆ್ಯಪ್‌ಗಳನ್ನು ತೆರೆದು DT Messages ಆ್ಯಪ್ ಅನ್ನು ಲಾಕ್ ಮಾಡಿ</item>
+        <item>%1$s ಆ್ಯಪ್‌ಗೆ “ಆಟೋಸ್ಟಾರ್ಟ್” ಆನ್ ಮಾಡಿ</item>
+        <item>“ಬ್ಯಾಟರಿ”, “ಹಿನ್ನೆಲೆ ವಿದ್ಯುತ್ ಬಳಕೆ” ತೆರೆದು %1$s ಆ್ಯಪ್‌ಗೆ ಅನುಮತಿ ನೀಡಿ</item>
+        <item>ಇತ್ತೀಚಿನ ಆ್ಯಪ್‌ಗಳನ್ನು ತೆರೆದು %1$s ಆ್ಯಪ್ ಅನ್ನು ಲಾಕ್ ಮಾಡಿ</item>
     </string-array>
     <string-array name="common_steps_oppo">
-        <item>DT Messages ಆ್ಯಪ್‌ಗೆ “ಆಟೋ ಲಾಂಚ್” ಆನ್ ಮಾಡಿ</item>
+        <item>%1$s ಆ್ಯಪ್‌ಗೆ “ಆಟೋ ಲಾಂಚ್” ಆನ್ ಮಾಡಿ</item>
         <item>“ಆ್ಯಪ್ ಮಾಹಿತಿ”, “ಬ್ಯಾಟರಿ ಬಳಕೆ” ತೆರೆದು ಹಿನ್ನೆಲೆ ಚಟುವಟಿಕೆ ಅನುಮತಿಸಿ</item>
-        <item>ಇತ್ತೀಚಿನ ಆ್ಯಪ್‌ಗಳನ್ನು ತೆರೆದು DT Messages ಆ್ಯಪ್ ಅನ್ನು ಲಾಕ್ ಮಾಡಿ</item>
+        <item>ಇತ್ತೀಚಿನ ಆ್ಯಪ್‌ಗಳನ್ನು ತೆರೆದು %1$s ಆ್ಯಪ್ ಅನ್ನು ಲಾಕ್ ಮಾಡಿ</item>
     </string-array>
     <string-array name="common_steps_huawei">
-        <item>“ಆ್ಯಪ್ ಲಾಂಚ್” ತೆರೆದು DT Messages ಆ್ಯಪ್‌ಗೆ ಸ್ವಯಂಚಾಲಿತ ನಿಯಂತ್ರಣ ಆಫ್ ಮಾಡಿ</item>
+        <item>“ಆ್ಯಪ್ ಲಾಂಚ್” ತೆರೆದು %1$s ಆ್ಯಪ್‌ಗೆ ಸ್ವಯಂಚಾಲಿತ ನಿಯಂತ್ರಣ ಆಫ್ ಮಾಡಿ</item>
         <item>“ಆಟೋ-ಲಾಂಚ್”, “ಸೆಕೆಂಡರಿ ಲಾಂಚ್” ಮತ್ತು “ಹಿನ್ನೆಲೆಯಲ್ಲಿ ರನ್ ಮಾಡಿ” ಅನುಮತಿಸಿ</item>
     </string-array>
     <string-array name="common_steps_transsion">
-        <item>“ಫೋನ್ ಮಾಸ್ಟರ್” ತೆರೆದು DT Messages ಆ್ಯಪ್‌ಗೆ “ಆಟೋಸ್ಟಾರ್ಟ್” ಆನ್ ಮಾಡಿ</item>
+        <item>“ಫೋನ್ ಮಾಸ್ಟರ್” ತೆರೆದು %1$s ಆ್ಯಪ್‌ಗೆ “ಆಟೋಸ್ಟಾರ್ಟ್” ಆನ್ ಮಾಡಿ</item>
         <item>“ಆ್ಯಪ್ ಮಾಹಿತಿ”, “ಬ್ಯಾಟರಿ” ತೆರೆದು “ಅನಿರ್ಬಂಧಿತ” ಆರಿಸಿ</item>
     </string-array>
     <string-array name="common_steps_other">

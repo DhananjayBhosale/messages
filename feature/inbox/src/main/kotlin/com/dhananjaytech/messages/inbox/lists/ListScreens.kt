@@ -75,6 +75,7 @@ import com.dhananjaytech.messages.design.glass.GlassActionBar
 import com.dhananjaytech.messages.design.glass.glassBarTop
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.phone.TellWhenFull
+import com.dhananjaytech.messages.design.text.payColours
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.inbox.ListNav
 import com.dhananjaytech.messages.inbox.R
@@ -274,7 +275,7 @@ private fun BinRow(row: RowUi, divider: Boolean, selecting: Boolean, picked: Boo
         if (selecting) SelectCircle(picked, place = 40.dp) else PictureTile(row.picture, 40.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             AppText(row.title, style = AppTheme.type.bodyStrong, maxLines = 1)
-            AppText(row.snippet, style = AppTheme.type.snippet, color = colors.inkSoft, maxLines = if (AppTheme.bigText) 2 else 1)
+            AppText(row.snippet.payColours(), style = AppTheme.type.snippet, color = colors.inkSoft, maxLines = if (AppTheme.bigText) 2 else 1)
             if (left != null) AppText(left, style = AppTheme.type.section, color = if (row.daysLeft < 14) colors.warn else colors.inkSoft, maxLines = 1)
             // Large text needs the whole width for its words.
             if (!selecting && AppTheme.bigText) back()

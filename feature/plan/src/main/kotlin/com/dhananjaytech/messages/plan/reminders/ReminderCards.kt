@@ -69,7 +69,9 @@ internal class CardWorld(
     val onEdit: (Reminder) -> Unit, val onFinish: (Reminder) -> Unit, val onNotPaid: (Reminder) -> Unit, val openMessage: (MessageId) -> Unit,
     /** The time at this moment; [now] is when the page last changed. */
     val clock: () -> Long,
-    val onSnooze: (Reminder, until: Long) -> Unit, val onDelete: (Reminder) -> Unit,
+    val onSnooze: (Reminder, until: Long) -> Unit,
+    /** Ignores what the app made of an SMS, deletes what the user made. */
+    val onRemove: (Reminder) -> Unit,
     /** Opens a new SMS with this text. Null = the app cannot. */
     val sendText: ((String) -> Unit)?,
 )
@@ -96,7 +98,7 @@ internal fun Reminder.stamp(): String? = when {
 internal fun Reminder.finishWord(): String = stringResource(
     when {
         payable -> DesignR.string.common_mark_paid
-        kind == ReminderKind.PARCEL && !returned -> R.string.plan_parcel_received
+        kind == ReminderKind.PARCEL && !returned -> DesignR.string.common_mark_delivered
         else -> R.string.plan_mark_done
     },
 )
@@ -188,7 +190,7 @@ private fun PlainCard(reminder: Reminder, world: CardWorld, struck: () -> Float,
 private fun PaidButton(reminder: Reminder, world: CardWorld, struck: () -> Float, enabled: Boolean) {
     val haptics = AppTheme.haptics
     val spoken = stringResource(R.string.plan_mark_paid_named, reminder.title)
-    val pay = { if (enabled) { haptics.confirm(); world.onFinish(reminder) } }
+    val pay = { if (enabled) { haptics.tick(); world.onFinish(reminder) } }
     // The stamp lands here.
     SmallButton(stringResource(DesignR.string.common_mark_paid), pay, Modifier.underStamp(struck), soft = true, spoken = spoken)
 }
@@ -206,7 +208,7 @@ private fun AskPaid(reminder: Reminder, payment: MessageId, world: CardWorld, st
             Alignment.CenterStart,
         ) { AppText(stringResource(R.string.plan_already_paid), { colors.onAccentSoft }, style = AppTheme.type.label) }
         SmallButton(stringResource(DesignR.string.common_no), { if (enabled) world.onNotPaid(reminder) }, spoken = no)
-        SmallButton(stringResource(R.string.plan_yes), { if (enabled) { haptics.confirm(); world.onFinish(reminder) } }, soft = true, spoken = yes)
+        SmallButton(stringResource(R.string.plan_yes), { if (enabled) { haptics.tick(); world.onFinish(reminder) } }, soft = true, spoken = yes)
     }
 }
 
@@ -247,7 +249,7 @@ private fun DoneCheck(reminder: Reminder, done: () -> Float, enabled: Boolean, o
     val haptics = AppTheme.haptics
     val spoken = stringResource(R.string.plan_mark_done_named, reminder.title)
     Box(
-        Modifier.smallTap(enabled = enabled, press = 0.9f, haptic = false) { haptics.confirm(); onClick() }.size(40.dp)
+        Modifier.smallTap(enabled = enabled, press = 0.9f, haptic = false) { haptics.tick(); onClick() }.size(40.dp)
             .semantics { contentDescription = spoken }
             .drawBehind {
                 val r = 13.dp.toPx()

@@ -42,10 +42,10 @@ import com.dhananjaytech.messages.telephony.Phone.Companion.RAVI
 import com.dhananjaytech.messages.telephony.alarm.AlarmReceiver
 import com.dhananjaytech.messages.telephony.alarm.SystemAlarms
 import com.dhananjaytech.messages.telephony.db.TelephonyDb
-import com.dhananjaytech.messages.telephony.mms.ImageFitter
 import com.dhananjaytech.messages.telephony.mms.MmsFiles
 import com.dhananjaytech.messages.telephony.mms.MmsInbound
 import com.dhananjaytech.messages.telephony.mms.MmsLimits
+import com.dhananjaytech.messages.telephony.mms.NotificationInd
 import com.dhananjaytech.messages.telephony.mms.PduPart
 import com.dhananjaytech.messages.telephony.mms.PduReader
 import com.dhananjaytech.messages.telephony.mms.RetrieveConf
@@ -213,12 +213,12 @@ class ReviewTest {
         val planned = CountDownLatch(1)
         val at = java.util.concurrent.atomic.AtomicLong(0)
         val alarm = object : OutboxAlarm {
-            override fun set(at_: Long, failures: Int) { at.set(at_); if (at_ == due) planned.countDown() }
+            override fun set(at_: Long, failures: Int, scheduled: Boolean) { at.set(at_); if (at_ == due) planned.countDown() }
             // The first message stops here until the second one has planned itself, or for a second.
             override fun cancel() { cancels.countDown(); planned.await(1, TimeUnit.SECONDS); at.set(0) }
         }
         val state = object : PhoneState { override fun isDefaultApp() = true; override fun isSimPresent(sub: Int) = true; override fun bootCount() = 1 }
-        val outbox = Outbox(OutboxTable(db, { phone.time }, { 1 }), SmsStore(app), MmsStore(app), MmsFiles(app), ImageFitter(app), radio, state, alarm, CoroutineScope(Dispatchers.IO), { phone.time }, { _, _ -> }, {})
+        val outbox = Outbox(OutboxTable(db, { phone.time }, { 1 }), SmsStore(app), MmsStore(app), MmsFiles(app), phone.telephony.fitter, radio, state, alarm, CoroutineScope(Dispatchers.IO), { phone.time }, { _, _ -> }, {})
         val first = runBlocking { outbox.submit(Outgoing(listOf(ASHA), "First", 1)) }
         val ending = Thread { runBlocking { outbox.onSmsSent(first.id, 0, 0, 1, Activity.RESULT_OK) } }.apply { start() }
         assertTrue(cancels.await(5, TimeUnit.SECONDS))
@@ -233,13 +233,15 @@ class ReviewTest {
         val real = alarms.recovery
         val recovery = Recovery(phone.journal, object : RecoveryAlarm {
             override fun arm(delayMs: Long, failures: Int) = real.arm(delayMs, failures)
-            override fun disarm() { disarms.countDown(); arrived.await(1, TimeUnit.SECONDS); real.disarm() }
+            override fun disarm() { disarms.countDown(); arrived.await(5, TimeUnit.SECONDS); real.disarm() }
         })
         ports.sorting = { awaitCancellation() }
         val ending = Thread { recovery.settle() }.apply { start() }
         assertTrue(disarms.await(5, TimeUnit.SECONDS))
         broadcast(Pdus.intent(Pdus.deliver(ASHA, "Dinner at 8?", System.currentTimeMillis())).setClass(app, SmsDeliverReceiver::class.java))
-        arrived.countDown()
+        // The broadcast returns before the append now. Force the old disarm to happen *after* the new alarm.
+        try { eventually("the new delivery armed its alarm", 3_000) { phone.alarm(SystemAlarms.RECOVER) != null } }
+        finally { arrived.countDown() }
         ending.join(10_000)
         assertNotNull(phone.alarm(SystemAlarms.RECOVER))
     }
@@ -281,6 +283,7 @@ class ReviewTest {
         OutboxTable(db, { phone.time }, { 1 }).add(Outgoing(listOf(ASHA), "Old", 1, operation = "adopt:1:$at"), Phase.CLOSED, null, listOf(ASHA), null)
         composer.retry(ports.messageId(StoredRef(Store.SMS, 1)))
         assertEquals("Old", radio.sent.single().parts.single())
+        assertEquals(at, phone.telephony.outbox.item(StoredRef(Store.SMS, 1))?.createdAt)
     }
 
     // ---- Results
@@ -484,7 +487,7 @@ class ReviewTest {
     }
 
     private fun mmsInbound(screen: ArrivalNotifier, index: suspend (StoredRef) -> Arrival? = ports::index) = MmsInbound(
-        phone.journal, MmsStore(app), MmsFiles(app), radio, screen, index, {}, { _, _ -> }, mayDownload = { true }, ownNumber = { null },
+        phone.journal, MmsStore(app), MmsFiles(app), radio, screen, index, {}, {}, mayDownload = { true }, ownNumber = { null },
         sameNumber = { a, b -> a == b }, recovery = Recovery(phone.journal, alarms.recovery), scope = CoroutineScope(Dispatchers.IO), now = { phone.time }, bootCount = { 1 },
     )
 
@@ -704,13 +707,21 @@ class ReviewTest {
         assertEquals(1, radio.downloads.size)
     }
 
-    @Test fun `F7 - a picture that waits for a tap - the message centre is told once`() {
+    @Test fun `F7 - a repeated announcement keeps one waiting row unless the sender changes`() {
         settings { it.copy(sending = it.sending.copy(autoDownloadMms = false)) }
         announce()
+        announce()
         assertEquals(131, androidStatus(radio.answers.single()))
-        announce(Centre.announcement("T2", location = "http://mms.example/T1"))
-        assertEquals(1, store.rows("mms").size, "announced again under another number")
+        val location = "http://mms.example/T1"
+        announce(Centre.announcement("T2", location = location))
+        assertEquals(1, store.rows("mms").size)
         assertEquals(1, phone.shown.size)
+        announce(Centre.announcement("T1", from = RAVI, location = location))
+        assertEquals(2, store.rows("mms").size)
+        assertEquals(2, phone.shown.size)
+        assertEquals(2, phone.journal.open().size)
+        val note = PduReader.read(Centre.announcement("T1", from = RAVI)) as NotificationInd
+        assertEquals(2L, MmsStore(app).findWaiting(note, 1, phone.time, RAVI))
     }
 
     @Test fun `F8 N9 - an envelope in an envelope, 5,000 times - no memory storm`() {
@@ -775,16 +786,25 @@ class ReviewTest {
         assertTrue(phone.journal.open().isEmpty())
     }
 
-    @Test fun `N15 - one picture without an envelope, killed before the answer - used after the restart`() {
+    @Test fun `N15 - a single picture needs confirmation from the matching download even after a long pause`() {
         announce()
+        val first = radio.downloads.single()
         fill(Centre.single(phone.time, byteArrayOf(1, 2, 3)))
         phone.start(); runBlocking { phone.telephony.resume() }
         assertEquals("130", store.rows("mms").single()["m_type"], "written a moment ago, it may still grow")
         File(app.filesDir, "mms").listFiles()!!.single { it.name.startsWith("in-") }.setLastModified(System.currentTimeMillis() - minute)
-        phone.time += minute
+        phone.time += 16 * minute
         runBlocking { phone.telephony.resume() }
+        assertEquals("130", store.rows("mms").single()["m_type"])
+        assertEquals(2, radio.downloads.size)
+        fill(Centre.single(phone.time, byteArrayOf(1, 2, 3, 4)))
+        finish(first)
+        assertTrue(radio.answers.isEmpty())
+        assertTrue(store.rows("part").isEmpty())
+        finish()
         assertEquals("132", store.rows("mms").single()["m_type"])
-        assertEquals(1, radio.downloads.size)
+        assertEquals(1, radio.answers.size)
+        assertEquals(4L, store.partFile(1).length())
     }
 
     // ---- Pictures that go out
@@ -795,7 +815,7 @@ class ReviewTest {
         return number(data.size.toLong()) + body + number(CRC32().apply { update(body) }.value)
     }
 
-    private fun fitted(bytes: ByteArray, mime: String): PduPart = ImageFitter(app).fit(listOf(phone.picked(bytes, mime, "picked")), 0, MmsLimits()).single()
+    private fun fitted(bytes: ByteArray, mime: String): PduPart = phone.telephony.fitter.fit(listOf(phone.picked(bytes, mime, "picked")), 0, MmsLimits()).single()
 
     private fun png(): ByteArray = ByteArrayOutputStream().also { Bitmap.createBitmap(20, 10, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 
@@ -847,7 +867,7 @@ class ReviewTest {
     class BrokenClipboard { @Suppress("unused") @Implementation protected fun setPrimaryClip(clip: ClipData) { throw SecurityException("not in the background: ${clip.itemCount}") } }
 
     @Config(shadows = [BrokenClipboard::class])
-    @Test fun `N17 - the copy failed - it does not say Copied, and the message stays unread`() {
+    @Test fun `N17 - the copy failed - the notification stays, and the message is unread`() {
         receive("Your code is 482916", from = "JD-SWIGGY-T")
         tap("Copy")
         Thread.sleep(400)

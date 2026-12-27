@@ -99,7 +99,7 @@ fun AppButton(
         }
         val style = AppTheme.type.button
         BasicText(
-            text, style = style.copy(textAlign = TextAlign.Center), maxLines = if (AppTheme.bigText) 1 else 2, overflow = TextOverflow.Ellipsis,
+            text, style = style.copy(textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis,
             color = ColorProducer(ink),
             // Large text shrinks a little before a word is cut.
             autoSize = if (AppTheme.bigText) TextAutoSize.StepBased(style.fontSize * 0.65f, style.fontSize, 0.5.sp) else null,
@@ -139,7 +139,7 @@ fun SmallButton(
             Alignment.CenterVertically,
         ) {
             if (icon != null) AppIcon(icon, ink, size = 14.dp)
-            AppText(text, ink, style = AppTheme.type.buttonSmall, maxLines = 1)
+            AppText(text, ink, style = AppTheme.type.buttonSmall, maxLines = if (AppTheme.bigText) 2 else 1, align = TextAlign.Center)
         }
     }
 }
@@ -175,7 +175,7 @@ fun AppToggle(checked: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifi
     val colors = AppTheme.colors
     val motion = AppTheme.motion
     val haptics = AppTheme.haptics
-    val place = animateFloatAsState(if (checked) 1f else 0f, motion.spring(Springs.Flick), label = "toggle")
+    val place = animateFloatAsState(if (checked) 1f else 0f, motion.spring(Springs.Press), label = "toggle")
     val tint = animateFloatAsState(if (checked) 1f else 0f, motion.fade(), label = "toggleTint")
     val source = remember { MutableInteractionSource() }
     val pressed = source.collectIsPressedAsState()

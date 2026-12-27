@@ -428,8 +428,8 @@ class SharedTest {
                             CategoryRail(tabs, { 0f }, {}, state = first)
                             CategoryRail(tabs, { 6f }, {}, state = last)
                             Column(Modifier.padding(horizontal = 13.dp), Arrangement.spacedBy(12.dp)) {
-                                CodeTicket("₹2,499 at Myntra", "482 916", "HDFC Bank", {})
-                                CodeTicket("₹2,499 at Myntra", "482 916", "HDFC Bank", {}, size = TicketSize.Small)
+                                CodeTicket(MyntraPay, "482 916", "HDFC Bank", {})
+                                CodeTicket(MyntraPay, "482 916", "HDFC Bank", {}, size = TicketSize.Small)
                                 CopyChip("482 916", OrdersColor.Category, {})
                                 CopyChip("482 916", OrdersColor.Category, {}, large = true)
                             }

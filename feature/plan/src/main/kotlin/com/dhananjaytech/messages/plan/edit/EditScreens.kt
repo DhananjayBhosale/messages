@@ -3,7 +3,7 @@ package com.dhananjaytech.messages.plan.edit
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,6 +40,7 @@ import com.dhananjaytech.messages.design.component.AppButton
 import com.dhananjaytech.messages.design.component.AppIcon
 import com.dhananjaytech.messages.design.component.AppSheet
 import com.dhananjaytech.messages.design.component.AppText
+import com.dhananjaytech.messages.design.component.ButtonKind
 import com.dhananjaytech.messages.design.component.Page
 import com.dhananjaytech.messages.design.component.PageHeader
 import com.dhananjaytech.messages.design.component.smallTap
@@ -87,10 +88,9 @@ internal fun EditSheet(graph: AppGraph, id: ReminderId?, day: LocalDate?, name: 
         Load.Failed -> AppSheet(onDismiss) { FailedState({ retry++ }) }
         is Load.Ready -> {
             val form = rememberForm(load.value, dates.zone, name)
-            val source = load.value.reminder.sourceMessageId
             AppSheet(onDismiss, title = if (load.value.isNew) stringResource(DesignR.string.common_new_reminder) else name ?: load.value.reminder.title, scrolls = false) { closer ->
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    EditFields(graph, form, remember { graph.clock.now() }, graph.clock::now, dates, source?.let { { closer.close { openMessage(it) } } })
+                    EditFields(graph, form, remember { graph.clock.now() }, graph.clock::now, dates) { closer.act { openMessage(it) } }
                 }
                 EditButtons(graph, form, Modifier.padding(top = 12.dp)) { then -> closer.close(then) }
             }
@@ -100,7 +100,7 @@ internal fun EditSheet(graph: AppGraph, id: ReminderId?, day: LocalDate?, name: 
 
 /** The same form as a page, for a reminder made from a message. */
 @Composable
-internal fun EditPage(graph: AppGraph, back: () -> Unit, modifier: Modifier, id: ReminderId?, fromMessage: MessageId?) {
+internal fun EditPage(graph: AppGraph, back: () -> Unit, modifier: Modifier, id: ReminderId?, fromMessage: MessageId?, openMessage: ((MessageId) -> Unit)? = null) {
     val dates = graphDates(graph)
     var retry by remember { mutableIntStateOf(0) }
     val load = rememberEditStart(graph, id, fromMessage, null, dates.zone, retry)
@@ -116,7 +116,7 @@ internal fun EditPage(graph: AppGraph, back: () -> Unit, modifier: Modifier, id:
                     // The form stays in memory behind the lock, with everything typed.
                     if (start.payment && moneyLocked(graph)) LockedMoney(graph)
                     else Column(Modifier.weight(1f).widthIn(max = PageWidth).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                        EditFields(graph, form, remember { graph.clock.now() }, graph.clock::now, dates, openMessage = null)
+                        EditFields(graph, form, remember { graph.clock.now() }, graph.clock::now, dates, openMessage)
                     }
                     if (!(start.payment && moneyLocked(graph))) EditButtons(
                         graph, form,
@@ -128,7 +128,7 @@ internal fun EditPage(graph: AppGraph, back: () -> Unit, modifier: Modifier, id:
     }
 }
 
-/** Delete and Save. A problem is said here and the form stays open with everything typed. */
+/** Ignore or Delete, and Save. What the app made of an SMS can only be ignored: a deleted one would leave no trace of the mistake. A problem is said here and the form stays open with everything typed. */
 @Composable
 private fun EditButtons(graph: AppGraph, form: EditForm, modifier: Modifier, close: (then: () -> Unit) -> Unit) {
     val scope = rememberCoroutineScope()
@@ -153,8 +153,12 @@ private fun EditButtons(graph: AppGraph, form: EditForm, modifier: Modifier, clo
     if (asking) AskForAlarms(graph.system) { asking = false; close { } }
     Column(modifier, Arrangement.spacedBy(10.dp)) {
         failed?.let { AppText(stringResource(it), Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Assertive }, AppTheme.type.label, AppTheme.colors.error) }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (!form.start.isNew) DeleteButton { run(asks = false) { graph.reminders.delete(form.start.reminder.id) } }
+        val reminder = form.start.reminder
+        val ignores = !form.start.isNew && reminder.byApp
+        // At large text two words do not fit side by side in every language.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = if (ignores && AppTheme.bigText) 1 else 2) {
+            if (ignores) AppButton(stringResource(DesignR.string.common_ignore), { run(asks = false) { graph.ignored.ignore(reminder.id) } }, Modifier.weight(1f), ButtonKind.Quiet)
+            else if (!form.start.isNew) DeleteButton { run(asks = false) { graph.reminders.delete(reminder.id) } }
             AppButton(stringResource(DesignR.string.common_save), { haptics.confirm(); run(asks = form.time != null && context.shouldAskForAlarms(graph.system.state.value)) { graph.keep(form) } }, Modifier.weight(1f), enabled = form.canSave)
         }
     }

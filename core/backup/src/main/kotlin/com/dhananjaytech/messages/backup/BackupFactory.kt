@@ -16,8 +16,7 @@ import com.dhananjaytech.messages.backup.appdata.AppContent
 import com.dhananjaytech.messages.backup.appdata.AppDataStore
 import com.dhananjaytech.messages.backup.appdata.SimData
 import com.dhananjaytech.messages.backup.crypto.AndroidKeySealer
-import com.dhananjaytech.messages.backup.drive.DriveSignInActivity
-import com.dhananjaytech.messages.backup.drive.GoogleAccess
+import com.dhananjaytech.messages.backup.drive.googleSignIn
 import com.dhananjaytech.messages.backup.local.BackupFolder
 import com.dhananjaytech.messages.backup.local.DocumentsFolder
 import com.dhananjaytech.messages.backup.local.PickedFolder
@@ -44,7 +43,7 @@ fun BackupEngine(
     val app = context.applicationContext
     val files = File(app.noBackupFilesDir, "backup")
     val documents = AndroidDocuments(app.contentResolver)
-    val google = if (GoogleAccess.isSetUp) GoogleAccess(app) else null
+    val google = googleSignIn(app)
     return BackupEngine(
         store = AndroidMessageStore(app),
         content = AppContent(settings, categories, spam, appData, documents::canOpen, app::sims),
@@ -56,10 +55,6 @@ fun BackupEngine(
         files = files,
         scratch = File(app.cacheDir, "backup"),
         google = google,
-        accessFor = google?.let { it::forAccount },
-        openSignIn = { email ->
-            app.startActivity(Intent(app, DriveSignInActivity::class.java).putExtra(DriveSignInActivity.EMAIL, email).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        },
         network = { app.network() },
         freeBytes = { app.filesDir.usableSpace },
         device = Build.MODEL.orEmpty(),

@@ -45,8 +45,8 @@ class StartProfile {
         openHome()
         scroll()
         for (place in listOf(0.46f, 0.62f)) {
-            device.click(device.displayWidth / 2, (device.displayHeight * place).toInt())
-            check(device.wait(Until.gone(tab("Reminders")), 5_000) == true) { "no chat opened" }
+            // A date can stand where a row was looked for. Then the next one is a little lower.
+            check((0..2).any { device.executeShellCommand("input tap ${device.displayWidth / 2} ${(device.displayHeight * (place + it * 0.03f)).toInt()}"); device.wait(Until.gone(tab("Reminders")), 3_000) == true }) { "no chat opened" }
             Thread.sleep(1_500)
             scroll(first = -1)
             device.pressBack()

@@ -112,6 +112,7 @@
     <string name="common_film">Film</string>
     <string name="common_fix">Fix</string>
     <string name="common_flight">Flight</string>
+    <string name="common_google_drive">Google Drive</string>
     <string name="common_hide_codes_in_list">Hide codes in the list</string>
     <string name="common_home_layout">Home layout</string>
     <!-- A length of time, not "ago". -->
@@ -127,12 +128,16 @@
     <!-- In place of the words of a message while its chat, or Money, is locked. -->
     <string name="common_locked">Locked</string>
     <string name="common_look">Look</string>
+    <string name="common_looking_on_drive">Looking on Google Drive</string>
     <string name="common_mark_all_read">Mark all read</string>
     <!-- The button on a reminder: "I did it". Not the button that closes a page. -->
     <string name="common_mark_done">Done</string>
+    <string name="common_ignore">Ignore</string>
+    <string name="common_ignored">Ignored</string>
     <string name="common_mark_paid">Mark as paid</string>
+    <string name="common_mark_delivered">Mark as delivered</string>
     <string name="common_message">Message</string>
-    <!-- The page and the word. The app name "DT Messages" is app_name and is not translated. -->
+    <!-- The page and the word. The name of the app is app_name in name.xml and is not translated. -->
     <string name="common_messages">Messages</string>
     <!-- A length of time, not "ago". -->
     <plurals name="common_minutes">
@@ -166,9 +171,13 @@
     <string name="common_new_reminder">New reminder</string>
     <!-- An answer: the bill is not paid. -->
     <string name="common_no">No</string>
+    <string name="common_no_backup_on_drive">No backup found on Google Drive</string>
     <string name="common_no_balance_yet">No balance yet</string>
     <string name="common_no_date">No date</string>
+    <string name="common_no_internet_connection">No internet connection</string>
     <string name="common_no_messages_yet">No messages yet</string>
+    <!-- The backup may use Wi-Fi only, and there is none now -->
+    <string name="common_no_wifi_connection">No Wi-Fi connection</string>
     <string name="common_not_default_app">Not your default SMS app</string>
     <string name="common_not_now">Not now</string>
     <string name="common_not_spam">Not spam</string>
@@ -240,6 +249,7 @@
     <string name="common_scheduled_list">Scheduled</string>
     <string name="common_search">Search</string>
     <string name="common_seat">Seat</string>
+    <string name="common_seats">Seats</string>
     <!-- Read by TalkBack for a long press: "Double-tap and hold to Select". It chooses this chat or message. -->
     <string name="common_select">Select</string>
     <string name="common_sender">Sender</string>
@@ -250,6 +260,7 @@
     <string name="common_settings_imported">Settings imported</string>
     <string name="common_shortcuts">Shortcuts</string>
     <string name="common_show">Show</string>
+    <string name="common_sign_in_to_drive_again">Sign in to Google Drive again</string>
     <string name="common_sim">SIM</string>
     <!-- 1: the place of the SIM in the phone, 1 or 2. "SIM 1". -->
     <string name="common_sim_slot">SIM %1$d</string>
@@ -307,32 +318,32 @@
     <string name="common_weekly">Weekly</string>
     <string name="common_yesterday">Yesterday</string>
 
-    <!-- What to change on the phones of each maker, so that messages arrive while the phone sleeps. Names of pages and switches: as this phone maker writes them in the language. "DT Messages" is the name of the app. -->
+    <!-- What to change on the phones of each maker, so that messages arrive while the phone sleeps. Names of pages and switches: as this phone maker writes them in the language. %1$s is the name of the app. -->
     <string-array name="common_steps_xiaomi">
-        <item>Turn on Autostart for DT Messages</item>
+        <item>Turn on Autostart for %1$s</item>
         <item>Open App info, Battery saver, and choose No restrictions</item>
-        <item>Open recent apps, hold DT Messages and lock it</item>
+        <item>Open recent apps, hold %1$s and lock it</item>
     </string-array>
     <string-array name="common_steps_samsung">
         <item>Open App info, Battery, and choose Unrestricted</item>
-        <item>Open Battery, Background usage limits, and add DT Messages to Never sleeping apps</item>
+        <item>Open Battery, Background usage limits, and add %1$s to Never sleeping apps</item>
     </string-array>
     <string-array name="common_steps_vivo">
-        <item>Turn on Autostart for DT Messages</item>
-        <item>Open Battery, Background power consumption, and allow DT Messages</item>
-        <item>Open recent apps and lock DT Messages</item>
+        <item>Turn on Autostart for %1$s</item>
+        <item>Open Battery, Background power consumption, and allow %1$s</item>
+        <item>Open recent apps and lock %1$s</item>
     </string-array>
     <string-array name="common_steps_oppo">
-        <item>Turn on Auto launch for DT Messages</item>
+        <item>Turn on Auto launch for %1$s</item>
         <item>Open App info, Battery usage, and allow background activity</item>
-        <item>Open recent apps and lock DT Messages</item>
+        <item>Open recent apps and lock %1$s</item>
     </string-array>
     <string-array name="common_steps_huawei">
-        <item>Open App launch and turn off automatic control for DT Messages</item>
+        <item>Open App launch and turn off automatic control for %1$s</item>
         <item>Allow Auto-launch, Secondary launch and Run in background</item>
     </string-array>
     <string-array name="common_steps_transsion">
-        <item>Open Phone Master and turn on Autostart for DT Messages</item>
+        <item>Open Phone Master and turn on Autostart for %1$s</item>
         <item>Open App info, Battery, and choose Unrestricted</item>
     </string-array>
     <string-array name="common_steps_other">

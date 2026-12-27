@@ -8,6 +8,7 @@ import com.dhananjaytech.messages.intel.ModelMoney
 import com.dhananjaytech.messages.intel.ModelReader
 import com.dhananjaytech.messages.intel.ModelReading
 import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.settings.LockScreenText
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.NotifyMode
 import com.dhananjaytech.messages.telephony.Phone.Companion.ASHA
@@ -22,6 +23,7 @@ import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import kotlin.test.assertEquals
@@ -207,6 +209,72 @@ class ModelTest {
         late("Dinner at 8?", MessageKind.PERSONAL) { first = stamp() }
         assertEquals(first, stamp())
         assertEquals(listOf(MessageKind.PERSONAL), readings(), "but the index has it")
+    }
+
+    /** An offer for the rules, and a number beside the word "code" in it. */
+    private val gatePass = "Big sale at the fair, your entry code: 330918"
+    private fun hideCodes() {
+        ports.settingsState.value = AppSettings().let { it.copy(notifications = it.notifications.copy(lockScreen = LockScreenText.HIDE_CODES)) }
+        shadowOf(phone.app.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(true)
+    }
+
+    @Test fun `late - until the answer a possible code is hidden on the lock screen, and shown when it is none`() {
+        hideCodes()
+        late(gatePass, MessageKind.OFFER) { assertFalse("330918" in only.readable(), only.readable()) }
+        eventually("the text") { "330918" in only.lines().lastOrNull().orEmpty() }
+        assertTrue(only.isSilent())
+        assertEquals(1, phone.shown.size)
+    }
+
+    @Test fun `late - the model has nothing to say, so the text is shown`() {
+        hideCodes()
+        val wait = gate()
+        model { wait.await(); null }
+        deliver(gatePass)
+        assertFalse("330918" in only.readable(), only.readable())
+        wait.countDown()
+        eventually("the text") { "330918" in only.lines().lastOrNull().orEmpty() }
+    }
+
+    @Test fun `in time - the model has nothing to say, so nothing was hidden`() {
+        hideCodes()
+        model { null }
+        deliver(gatePass)
+        assertTrue("330918" in only.lines().last(), only.readable())
+    }
+
+    @Test fun `late - the answer comes while the notification of the rules goes out`() {
+        val wait = gate()
+        // The notifier asks for the settings when it begins with the sorted notification. Then the answer comes, too late for this one.
+        ports.asksSettings = {
+            val sorts = Thread.currentThread().stackTrace.any { it.className.endsWith(".Notifier") && it.methodName == "sorted" }
+            if (sorts && wait.count > 0) { wait.countDown(); Thread.sleep(200) }
+        }
+        model { wait.await(); says(MessageKind.SCAM) }
+        deliver("Dinner at 8?")
+        assertEquals(0L, wait.count, "the answer came at that moment")
+        eventually("the warning") { only.title() == "Likely a scam" }
+        assertEquals(listOf(MessageKind.SCAM), readings())
+        finished()
+    }
+
+    @Test fun `late - it may still be a code, so it stays hidden on the lock screen`() {
+        hideCodes()
+        late(gatePass, MessageKind.PERSONAL) { assertFalse("330918" in only.readable(), only.readable()) }
+        assertFalse("330918" in only.readable(), only.readable())
+    }
+
+    @Test fun `late - an earlier code in the same chat keeps the notification hidden`() {
+        hideCodes()
+        val wait = gate()
+        model { if (it == gatePass) { wait.await(); says(MessageKind.OFFER) } else null }
+        deliver("My door code: 482916")
+        deliver(gatePass)
+        wait.countDown()
+        eventually("in the index") { ports.read.size == 1 }
+        Thread.sleep(500)
+        assertTrue(phone.shown.isNotEmpty())
+        phone.shown.forEach { assertFalse("482916" in it.notification.readable(), it.notification.readable()) }
     }
 
     @Test fun `late - a sure code keeps its notification`() {

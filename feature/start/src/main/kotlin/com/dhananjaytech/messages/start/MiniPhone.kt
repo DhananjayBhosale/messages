@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,19 +33,18 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.design.R as DesignR
@@ -79,15 +77,6 @@ internal class MiniPose {
 
     /** A short dip in size when its colours change. */
     val bump = Animatable(0f)
-
-    /** Where the frame is on screen, for the moment it grows into the inbox. */
-    var bounds by mutableStateOf<Rect?>(null)
-
-    /** What the phone shows now, so [MiniStill] can draw the same. */
-    var sims by mutableStateOf(emptyList<SimStyle>())
-    var named by mutableStateOf(true)
-    var sorting by mutableStateOf(false)
-    var textScale by mutableStateOf(1f)
 
     suspend fun nudge(motion: AppMotion) {
         if (motion.full) bump.animateTo(0f, motion.spring(Springs.Flick), initialVelocity = -0.55f)
@@ -125,7 +114,6 @@ internal fun MiniPhone(
     val label = stringResource(R.string.start_preview)
     val lean = 4f * LocalDensity.current.density
     var frame = modifier
-        .onGloballyPositioned { pose.bounds = it.boundsInRoot() }
         .graphicsLayer {
             layer()
             rotationX += pose.tilt.value
@@ -152,12 +140,6 @@ internal fun MiniPhone(
         // Still a picture: a touch must not reach the rows.
         frame.pointerInput(Unit) { }
     }
-    SideEffect {
-        pose.sims = sims
-        pose.named = named
-        pose.sorting = board != null
-        pose.textScale = textScale
-    }
     MiniFace(sims, named, banner, board, textScale, frame)
 }
 
@@ -170,14 +152,6 @@ private fun Modifier.miniFrame(): Modifier {
         .clip(RoundedCornerShape(27.dp))
         .sky()
 }
-
-/**
- * The small phone as it stood, for the moment it grows into the inbox: the same frame, heading and sample messages,
- * nothing that moves. While the old messages were being sorted it has the heading only.
- */
-@Composable
-internal fun MiniStill(pose: MiniPose, modifier: Modifier = Modifier) =
-    MiniFace(pose.sims, pose.named, null, if (pose.sorting) ({}) else null, pose.textScale, modifier.fillMaxSize().miniFrame())
 
 @Composable
 private fun MiniFace(sims: List<SimStyle>, named: Boolean, banner: MiniBanner?, board: (@Composable () -> Unit)?, textScale: Float, frame: Modifier) {
@@ -254,11 +228,17 @@ private fun SampleInbox(sims: List<SimStyle>, named: Boolean, more: Boolean) {
                 )
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp).padding(top = 12.dp), Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.wholeOrGone().fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp), Arrangement.spacedBy(6.dp)) {
             Bubble(stringResource(R.string.start_mini_ask), false, Modifier.align(Alignment.Start))
             Bubble(stringResource(DesignR.string.common_on_my_way), true, Modifier.align(Alignment.End))
         }
     }
+}
+
+/** Shows it only where all of it fits: a cut bubble looks like a mistake. */
+private fun Modifier.wholeOrGone() = layout { content, room ->
+    val whole = content.measure(room.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+    if (whole.height > room.maxHeight) layout(0, 0) { } else layout(whole.width, whole.height) { whole.place(0, 0) }
 }
 
 @Composable

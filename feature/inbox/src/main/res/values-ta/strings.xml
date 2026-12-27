@@ -58,6 +58,7 @@
     <string name="inbox_draft">வரைவு:</string>
     <string name="inbox_not_sent">அனுப்பப்படவில்லை:</string>
     <string name="inbox_not_sure_action">இது எங்கே சேரும் எனத் தேர்ந்தெடு</string>
+    <string name="inbox_change_category">வகையை மாற்று</string>
     <string name="inbox_possible_scam">மோசடியாக இருக்கலாம்</string>
     <string name="inbox_you">நீங்கள்</string>
     <string name="inbox_who_says">%1$s: %2$s</string>

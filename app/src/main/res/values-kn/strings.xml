@@ -2,6 +2,11 @@
 <!-- Generated from the translation table of this language. -->
 <resources>
     <string name="settings_not_stored">ಫೋನ್‌ನಲ್ಲಿ ಜಾಗ ತುಂಬಿದೆ. ನಿಮ್ಮ ಬದಲಾವಣೆಗಳು ಉಳಿಯಲು ಸ್ವಲ್ಪ ಜಾಗ ಖಾಲಿ ಮಾಡಿ.</string>
+    <string name="update_there">ಹೊಸ ಅಪ್‌ಡೇಟ್ ಲಭ್ಯವಿದೆ</string>
+    <string name="update_now">ಅಪ್‌ಡೇಟ್ ಮಾಡಿ</string>
+    <string name="update_later">ನಂತರ</string>
+    <string name="update_ready">ಅಪ್‌ಡೇಟ್ ಡೌನ್‌ಲೋಡ್ ಆಗಿದೆ</string>
+    <string name="update_restart">ಅಪ್‌ಡೇಟ್ ಮಾಡಲು ರೀಸ್ಟಾರ್ಟ್ ಮಾಡಿ</string>
     <plurals name="undo_done">
         <item quantity="one">ಮುಗಿದಿದೆ</item>
         <item quantity="other">ಮುಗಿದಿದೆ</item>
@@ -29,6 +34,10 @@
     <plurals name="undo_read">
         <item quantity="one">ಓದಿದೆ ಎಂದು ಗುರುತಿಸಲಾಗಿದೆ</item>
         <item quantity="other">%1$d ಓದಿದೆ ಎಂದು ಗುರುತಿಸಲಾಗಿದೆ</item>
+    </plurals>
+    <plurals name="undo_ignored">
+        <item quantity="one">ನಿರ್ಲಕ್ಷಿಸಲಾಗಿದೆ</item>
+        <item quantity="other">%1$d ನಿರ್ಲಕ್ಷಿಸಲಾಗಿದೆ</item>
     </plurals>
     <plurals name="undo_pin">
         <item quantity="one">ಪಿನ್ ಬದಲಾಗಿದೆ</item>

@@ -2,6 +2,7 @@ package com.dhananjaytech.messages.chat.talk
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyLayoutScrollScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -22,15 +24,20 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -57,16 +64,21 @@ import com.dhananjaytech.messages.design.component.cardSurface
 import com.dhananjaytech.messages.design.component.ref
 import com.dhananjaytech.messages.design.component.smallTap
 import com.dhananjaytech.messages.design.icon.LineIcons
+import com.dhananjaytech.messages.design.motion.AppMotion
 import com.dhananjaytech.messages.design.motion.RollingText
 import com.dhananjaytech.messages.design.motion.SendLift
 import com.dhananjaytech.messages.design.motion.Springs
 import com.dhananjaytech.messages.design.motion.sendLanding
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
+import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.ConversationKind
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.MessageId
+import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -112,39 +124,92 @@ internal suspend fun LazyPagingItems<Message>.reach(index: Int): Boolean {
     return index < itemCount
 }
 
+/** The newest message ends within [edge] pixels of the lower edge: who is there reads the end. */
+private fun LazyListState.atEnd(edge: Float) = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset <= edge
+
+/**
+ * To the newest message. Up to one screen away the list moves there; from further the end is simply there, and [show] brings
+ * it in. The way is measured again on each frame, because the messages on it get their height only when they come.
+ */
+private suspend fun LazyListState.toNewest(motion: AppMotion, show: suspend () -> Unit) {
+    var near = false
+    if (motion.full) scroll {
+        val way = LazyLayoutScrollScope(this@toNewest, this)
+        near = abs(way.calculateDistanceTo(0)) <= layoutInfo.viewportSize.height
+        if (!near) return@scroll
+        var done = 0f
+        animate(0f, 1f, animationSpec = motion.tween(240)) { now, _ ->
+            if (now > done) scrollBy(way.calculateDistanceTo(0) * ((now - done) / (1f - done)))
+            done = now
+        }
+    }
+    if (!near) {
+        scrollToItem(0)
+        show()
+    } else if (firstVisibleItemIndex > 0) scrollToItem(0) // One more came on the way.
+}
+
 @Composable
 internal fun MessageList(
-    items: LazyPagingItems<Message>, state: LazyListState, ui: ChatUi, graph: AppGraph, model: ChatModel, lift: SendLift, sent: Sent?, flash: MessageId?,
+    items: LazyPagingItems<Message>, state: LazyListState, ui: ChatUi, graph: AppGraph, model: ChatModel, lift: SendLift, flash: MessageId?, first: FirstChoice, opening: Conversation,
+    /** Null while the list is on its way to the message that the chat opens at. */
+    opensAtNewest: () -> Boolean?,
     modifier: Modifier = Modifier,
 ) {
     val motion = AppTheme.motion
     val scope = rememberCoroutineScope()
     val arrivals = remember { Arrivals() }
     val newest = if (items.itemCount > 0) items.peek(0) else null
+    fun sends() = if (model.taps.isEmpty()) Sends.None else sendsOf(model.taps, (0 until minOf(items.itemCount, 30)).mapNotNull(items::peek))
+    val out = sends()
+    val edge = with(LocalDensity.current) { 48.dp.toPx() }
     SideEffect {
-        val atEnd = state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 200
-        if (arrivals.see(newest)) {
-            // The list would keep the older message in place and leave the new one below the edge.
-            if (atEnd || newest?.outgoing == true) state.requestScrollToItem(0) else arrivals.unseen++
+        out.settle()
+        if (arrivals.see(newest) && newest != null && out[newest.id]?.shows != true) {
+            // The list would keep the older message in place and leave the new one below the edge. Under a finger it does keep it.
+            if (state.atEnd(edge) && !state.isScrollInProgress) state.requestScrollToItem(0) else if (!newest.outgoing) arrivals.unseen++
         }
     }
-    LaunchedEffect(state) { snapshotFlow { state.firstVisibleItemIndex == 0 }.distinctUntilChanged().collect { if (it) arrivals.unseen = 0 } }
+    // A message that is sent and still does not come, such as one that was taken back at once: nothing stands in for it.
+    out.waiting.forEach { tap -> key(tap) { LaunchedEffect(tap.id) { if (tap.id != null) { delay(5_000); tap.there = true } } } }
+    LaunchedEffect(state, edge) { snapshotFlow { state.atEnd(edge) }.distinctUntilChanged().collect { if (it) arrivals.unseen = 0 } }
+    var shown by remember { mutableFloatStateOf(1f) }
     val owner = LocalLifecycleOwner.current
     val closed = ui.moneyClosed
+    val waitingCount by rememberUpdatedState(out.waiting.size)
+    val unread by rememberUpdatedState(first.unread)
     LaunchedEffect(items, owner, closed) {
-        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { snapshotFlow { items.itemSnapshotList.items }.collect { model.read(it, closed) } }
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val initial = snapshotFlow { items.itemSnapshotList.items }.first { it.isNotEmpty() }
+            // Until then the newest messages can be on the screen for a moment, and nobody has read them.
+            val atNewest = snapshotFlow { opensAtNewest() }.filterNotNull().first()
+            model.readOpening(opening, initial, closed, atNewest)
+            snapshotFlow {
+                if (!unread) return@snapshotFlow emptyList()
+                // Layout may still describe the previous page. Match keys before marking anything.
+                val snapshot = items.itemSnapshotList
+                state.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+                    snapshot.getOrNull(item.index - waitingCount)?.takeIf { !it.read && !it.outgoing && it.id.value == item.key }
+                }
+            }.collect { model.readVisible(it, closed) }
+        }
     }
-    val loaded = items.itemSnapshotList.items
-    val first = rememberFirstChoice(remember(loaded, closed) { if (closed) loaded.filterNot { it.isPayment } else loaded }, ui.scamWarnings, ui.clock)
     val company = ui.chat.kind == ConversationKind.COMPANY
     val around = rememberAround(graph, model, items, state, company, closed)
     val far by remember { derivedStateOf { state.firstVisibleItemIndex > 5 } }
     Box(modifier) {
         LazyColumn(
-            Modifier.fillMaxSize(), state, PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp), reverseLayout = true,
+            Modifier.fillMaxSize().graphicsLayer { alpha = shown }, state, PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp), reverseLayout = true,
         ) {
-            items(items.itemCount, items.itemKey { it.id.value }, { if (items.peek(it)?.outgoing == true) 1 else 0 }) { index ->
-                val message = items[index]
+            // The words of a tap on Send keep their place and their key when the store has the message. Asked here again: the
+            // list can lay out new messages before the page around it is composed, and then both would be there.
+            val sends = sends()
+            val waiting = sends.waiting
+            val ahead = waiting.size
+            fun peek(index: Int) = if (index < ahead) waiting[index].message else if (index - ahead < items.itemCount) items.peek(index - ahead) else null
+            val keys = items.itemKey { sends[it.id]?.key ?: it.id.value }
+            items(ahead + items.itemCount, { if (it < ahead) waiting[it].key else keys(it - ahead) }, { if (peek(it)?.outgoing == true) 1 else 0 }) { index ->
+                val message = if (index < ahead) waiting[index].message else items[index - ahead]
                 val moves = Modifier.animateItem(fadeInSpec = null, placementSpec = motion.spring(Springs.Settle), fadeOutSpec = motion.fade(140))
                 val place = if (message?.isPayment == true) moves.payment(graph) else moves
                 if (message == null) {
@@ -152,23 +217,23 @@ internal fun MessageList(
                     Box(Modifier.fillMaxWidth().heightIn(min = 56.dp))
                     return@items
                 }
-                val older = if (index + 1 < items.itemCount) items.peek(index + 1) else null
+                val older = peek(index + 1)
                 if (closed && message.isPayment) {
                     LockedMessage(message, older, ui, moves)
                     return@items
                 }
-                val newer = if (index > 0) items.peek(index - 1) else null
+                val newer = if (index > 0) peek(index - 1) else null
                 val known = around.value
                 val reminder = known.reminder(message)
                 if (company && !message.outgoing) {
                     val detail = remember(message, known) { known.detail(message) }
                     Pickable(message, ui, place) { CompanyItem(message, older, ui, detail, reminder, firstCode = first.code == message.id, flash = flash == message.id) }
                 } else {
-                    val lifts = sent != null && index == 0 && sent.isIn(message)
+                    val tap = (if (index < ahead) waiting[index] else sends[message.id])?.takeIf { it.shows }
                     Pickable(message, ui, place) {
                         MessageItem(
-                            message, older, newer, ui, arrives = !lifts && index == 0 && arrivals.fresh == message.id, reminder = reminder, offersReminder = first.remind == message.id,
-                            flash = flash == message.id, landing = if (lifts) Modifier.sendLanding(lift, sent) else Modifier,
+                            message, older, newer, ui, arrives = tap == null && index == 0 && arrivals.fresh == message.id, reminder = reminder, offersReminder = first.remind == message.id,
+                            flash = flash == message.id, landing = if (tap != null) Modifier.sendLanding(lift, tap.key) else Modifier,
                         )
                     }
                 }
@@ -194,9 +259,13 @@ internal fun MessageList(
         ) {
             JumpDown(arrivals.unseen, leaves = transition.targetState == EnterExitState.PostExit) {
                 scope.launch {
-                    // A long way is a jump; the last part is a scroll the eye can follow.
-                    if (state.firstVisibleItemIndex > 12) state.scrollToItem(12)
-                    if (motion.full) state.animateScrollToItem(0) else state.scrollToItem(0)
+                    state.toNewest(motion) {
+                        try {
+                            animate(0.35f, 1f, animationSpec = motion.fade(140)) { now, _ -> shown = now }
+                        } finally {
+                            shown = 1f
+                        }
+                    }
                 }
             }
         }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,13 +43,16 @@ import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.ButtonKind
 import com.dhananjaytech.messages.design.component.EmptyState
 import com.dhananjaytech.messages.design.component.IconTile
+import com.dhananjaytech.messages.design.component.SegmentedSwitch
 import com.dhananjaytech.messages.design.component.SettingRow
 import com.dhananjaytech.messages.design.component.SolidTile
 import com.dhananjaytech.messages.design.component.TextAction
 import com.dhananjaytech.messages.design.component.TileTint
 import com.dhananjaytech.messages.design.component.ToggleRow
+import com.dhananjaytech.messages.design.component.WholeWords
 import com.dhananjaytech.messages.design.component.ref
 import com.dhananjaytech.messages.design.component.tap
+import com.dhananjaytech.messages.design.icon.CategoryIcon
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.inbox.InboxModel
@@ -63,6 +67,7 @@ import com.dhananjaytech.messages.inbox.text.Words
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.ConversationAction
 import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.MoneyEntry
 import java.time.LocalTime
 
 /** Tiles of tabs, three in a row, or two when the text is large or the screen narrow. */
@@ -78,12 +83,12 @@ internal fun TabGrid(tabs: List<TabUi>, here: CategoryId?, counts: Boolean, onPi
                     val spoken = if (counts && tab.unread > 0) tab.name + ", " + pluralStringResource(DesignR.plurals.common_unread_count, tab.unread, tab.unread) else tab.name
                     Box(
                         Modifier.weight(1f).clip(AppTheme.shapes.field).tap(press = 0.96f) { onPick(tab) }.semantics(mergeDescendants = true) { selected = on; contentDescription = spoken }
-                            .drawBehind { drawRect(if (on) colors.accentSoft else colors.track) }.heightIn(min = 80.dp).padding(8.dp),
+                            .drawBehind { drawRect(if (on) colors.accentSoft else colors.track) }.heightIn(min = 80.dp).padding(if (AppTheme.bigText) 2.dp else 8.dp, 8.dp),
                         Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             IconTile(tab.icon, color = tab.color)
-                            AppText(tab.name, style = AppTheme.type.buttonSmall, color = if (on) colors.onAccentSoft else colors.ink, maxLines = 2, align = TextAlign.Center)
+                            WholeWords(tab.name, AppTheme.type.buttonSmall.copy(textAlign = TextAlign.Center), { if (on) colors.onAccentSoft else colors.ink }, maxLines = 2)
                         }
                         if (counts && tab.unread > 0) com.dhananjaytech.messages.design.component.UnreadBadge(tab.unread, Modifier.align(Alignment.TopEnd))
                     }
@@ -94,21 +99,48 @@ internal fun TabGrid(tabs: List<TabUi>, here: CategoryId?, counts: Boolean, onPi
     }
 }
 
-/** Where should these chats go? With one sender the choice can be kept as a rule. */
+/**
+ * Where should these chats go? With one company the choice can be kept as a rule; it is never kept unasked. When the row is a
+ * [payment], the same sheet also changes what the money was for: that is the category of the payment, not the place of the chat.
+ */
 @Composable
-internal fun MoveSheet(rows: List<RowUi>, count: Int, tabs: List<TabUi>, onMove: (TabUi, Boolean) -> Unit, onDismiss: () -> Unit) {
+internal fun MoveSheet(
+    rows: List<RowUi>, count: Int, tabs: List<TabUi>, onMove: (TabUi, Boolean) -> Unit,
+    payment: MoneyEntry? = null, onSpend: (MoneyEntry, String, always: Boolean) -> Unit = { _, _, _ -> }, onDismiss: () -> Unit,
+) {
     val one = rows.singleOrNull()?.takeIf { count == 1 }
-    var always by rememberSaveable { mutableStateOf(one?.company == true) }
-    val colors = AppTheme.colors
-    val title = if (one != null) stringResource(R.string.inbox_move_one, one.title) else pluralStringResource(R.plurals.inbox_move_many, count, count)
+    var always by rememberSaveable { mutableStateOf(false) }
+    var part by rememberSaveable { mutableIntStateOf(0) }
+    val spends = payment != null && part == 1
+    val title = when {
+        spends -> stringResource(DesignR.string.common_category)
+        one != null -> stringResource(R.string.inbox_move_one, one.title)
+        else -> pluralStringResource(R.plurals.inbox_move_many, count, count)
+    }
     AppSheet(onDismiss, title = title) { closer ->
-        if (one != null) AppCard(Modifier.padding(bottom = 12.dp)) { ToggleRow(stringResource(DesignR.string.common_always_for, one.title), always, { always = it }) }
-        TabGrid(tabs.filter { it.id != CategoryId.ALL }, one?.category, counts = false) { tab ->
-            if (tab.id == one?.category) closer.close { } else { onMove(tab, always && one != null); closer.close { } }
-        }
-        // Without this line a code from a sender in Spam looks like a mistake.
-        if (one?.company == true && always && tabs.any { it.id == CategoryId.SPAM }) {
-            AppText(stringResource(R.string.inbox_spam_keeps), Modifier.fillMaxWidth().padding(top = 12.dp), AppTheme.type.meta, colors.inkSoft, align = TextAlign.Center)
+        if (payment != null) SegmentedSwitch(
+            listOf(stringResource(DesignR.string.common_move), stringResource(DesignR.string.common_category)), part, { part = it; always = false }, Modifier.padding(bottom = 12.dp),
+        )
+        // The one chat of a person stays where it is put. Of a company the switch means the messages that come to this tab.
+        val rule = if (spends) payment.counterparty?.takeIf { it.isNotBlank() && payment.teaches }
+        else one?.takeIf { it.split }?.let { row -> listOfNotNull(row.title, tabs.firstOrNull { it.id == row.category }?.name).joinToString(" · ") }
+        if (rule != null) AppCard(Modifier.padding(bottom = 12.dp)) { ToggleRow(stringResource(DesignR.string.common_always_for, rule), always, { always = it }) }
+        val keep = always && rule != null
+        if (spends) {
+            val now = CategoryIcon.of(payment.spendCategory)
+            TabGrid(CategoryIcon.entries.map { TabUi(CategoryId(it.key), stringResource(it.label), it.ref, Color.Unspecified) }, CategoryId(now.key), counts = false) { tab ->
+                if (tab.id.value != now.key || keep) onSpend(payment, tab.id.value, keep)
+                closer.close { }
+            }
+        } else {
+            TabGrid(tabs.filter { it.id != CategoryId.ALL }, one?.category, counts = false) { tab ->
+                if (tab.id != one?.category) onMove(tab, keep)
+                closer.close { }
+            }
+            // Without this line a code from a sender in Spam looks like a mistake.
+            if (keep && tabs.any { it.id == CategoryId.SPAM }) {
+                AppText(stringResource(R.string.inbox_spam_keeps), Modifier.fillMaxWidth().padding(top = 12.dp), AppTheme.type.meta, AppTheme.colors.inkSoft, align = TextAlign.Center)
+            }
         }
     }
 }
@@ -122,13 +154,13 @@ internal fun TabsSheet(
         TabGrid(tabs, here, counts = true) { tab -> onOpen(tab); closer.close { } }
         AppCard(Modifier.padding(top = 12.dp)) {
             Row(Modifier.padding(6.dp)) {
-                Place(LineIcons.Star, stringResource(DesignR.string.common_starred_list), places.starred) { closer.close(nav.openStarred) }
-                Place(LineIcons.Archive, stringResource(DesignR.string.common_archive_place), places.archive) { closer.close(nav.openArchive) }
-                Place(LineIcons.Trash, stringResource(DesignR.string.common_bin), places.bin) { closer.close(nav.openBin) }
+                Place(LineIcons.Star, stringResource(DesignR.string.common_starred_list), places.starred) { closer.act(nav.openStarred) }
+                Place(LineIcons.Archive, stringResource(DesignR.string.common_archive_place), places.archive) { closer.act(nav.openArchive) }
+                Place(LineIcons.Trash, stringResource(DesignR.string.common_bin), places.bin) { closer.act(nav.openBin) }
             }
             ToggleRow(stringResource(R.string.inbox_one_line_list), oneLine, onLine, divider = true)
         }
-        AppButton(stringResource(R.string.inbox_edit_tabs), { closer.close(nav.openTabs) }, Modifier.fillMaxWidth().padding(top = 14.dp), ButtonKind.Quiet, LineIcons.Pencil)
+        AppButton(stringResource(R.string.inbox_edit_tabs), { closer.act(nav.openTabs) }, Modifier.fillMaxWidth().padding(top = 14.dp), ButtonKind.Quiet, LineIcons.Pencil)
     }
 }
 
@@ -184,7 +216,7 @@ internal fun SectionSheet(name: String, canMove: Boolean, onHide: () -> Unit, on
         AppCard {
             SettingRow(stringResource(R.string.inbox_hide), leading = { SolidTile(LineIcons.EyeOff.ref, color = TileTint.Grey) }, arrow = false, onClick = { onHide(); closer.close { } })
             if (canMove) SettingRow(stringResource(DesignR.string.common_move), leading = { SolidTile(LineIcons.Swap.ref, color = TileTint.Purple) }, divider = true, arrow = false, onClick = { onMove(); closer.close { } })
-            if (onEdit != null) SettingRow(stringResource(R.string.inbox_edit_home), leading = { SolidTile(LineIcons.Gear.ref) }, divider = true, onClick = { closer.close(onEdit) })
+            if (onEdit != null) SettingRow(stringResource(R.string.inbox_edit_home), leading = { SolidTile(LineIcons.Gear.ref) }, divider = true, onClick = { closer.act(onEdit) })
         }
     }
 }
@@ -216,7 +248,7 @@ internal fun RemindSheet(row: RowUi, now: Long, words: Words, onPick: (Long) -> 
             choices.forEachIndexed { index, (label, at) ->
                 SettingRow(stringResource(label), value = words.time(at), divider = index > 0, arrow = false, onClick = { onPick(at); closer.close { } })
             }
-            SettingRow(stringResource(R.string.inbox_other_time), divider = true, onClick = { closer.close(onOther) })
+            SettingRow(stringResource(R.string.inbox_other_time), divider = true, onClick = { closer.act(onOther) })
         }
     }
 }
@@ -248,7 +280,7 @@ internal fun ScheduledSheet(model: InboxModel, words: Words, onOpen: (Conversati
                 val at = message.sendAt ?: message.at
                 val text = if (locks == Locks(word = locks.word)) message.body.trim() else maker?.let { locks.text(message, it) } ?: locks.word
                 val time = if (today == null) words.time(at) else words.get(DesignR.string.common_pair, words.near(words.date(at), today), words.time(at))
-                SettingRow(text, value = time, divider = n > 0, onClick = { closer.close { onOpen(message.conversationId) } })
+                SettingRow(text, value = time, divider = n > 0, onClick = { closer.act { onOpen(message.conversationId) } })
             }
         }
     }

@@ -82,15 +82,4 @@ internal suspend fun readText(context: Context, uri: Uri): String? = withContext
     }.getOrNull()
 }
 
-internal suspend fun writeText(context: Context, uri: Uri, text: String): Boolean = withContext(Dispatchers.IO) {
-    runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }.isSuccess
-}
-
 private const val MaxFile = 1024 * 1024
-
-/**
- * The settings reader takes any JSON object as "all defaults", so a wrong file is caught here first. A file with only a
- * version is right: it is the export of an app with nothing changed.
- */
-internal fun isSettingsFile(text: String): Boolean =
-    runCatching { SettingsCodec.json.parseToJsonElement(text).jsonObject }.getOrNull()?.let { "version" in it && ("settings" in it || it.size == 1) } == true

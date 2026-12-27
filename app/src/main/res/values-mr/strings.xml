@@ -2,6 +2,11 @@
 <!-- Generated from the translation table of this language. -->
 <resources>
     <string name="settings_not_stored">फोनमध्ये जागा नाही. बदल सेव्ह राहण्यासाठी थोडी जागा मोकळी करा.</string>
+    <string name="update_there">नवीन अपडेट उपलब्ध आहे</string>
+    <string name="update_now">अपडेट करा</string>
+    <string name="update_later">नंतर</string>
+    <string name="update_ready">अपडेट डाउनलोड झाले आहे</string>
+    <string name="update_restart">अपडेटसाठी रीस्टार्ट करा</string>
     <plurals name="undo_done">
         <item quantity="one">झाले</item>
         <item quantity="other">झाले</item>
@@ -29,6 +34,10 @@
     <plurals name="undo_read">
         <item quantity="one">वाचले म्हणून मार्क केले</item>
         <item quantity="other">%1$d वाचले म्हणून मार्क केले</item>
+    </plurals>
+    <plurals name="undo_ignored">
+        <item quantity="one">दुर्लक्ष केले</item>
+        <item quantity="other">%1$d कडे दुर्लक्ष केले</item>
     </plurals>
     <plurals name="undo_pin">
         <item quantity="one">चॅटचे पिन बदलले</item>

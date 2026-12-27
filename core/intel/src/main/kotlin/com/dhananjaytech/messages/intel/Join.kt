@@ -44,6 +44,8 @@ internal class Joiner(private val input: SmsInput, private val rules: SmsInsight
     /** The end of a message can turn its meaning, so one that was cut says nothing about money. */
     private val moneySaid = model.money.takeIf { !model.cut && isShare(it.confidence) && good(it) }
     private val waySaid = model.direction.takeIf { !model.cut && isShare(it.confidence) && good(it) && it.value != ModelDirection.NONE }
+    /** The money moved, but the message does not say in which direction: then a direction of the rules is a guess. */
+    private val noWay = moneySaid?.value == ModelMoney.DONE && isShare(model.direction.confidence) && model.direction.value == ModelDirection.NONE && good(model.direction)
     private val veto = model.veto && !model.cut && isShare(model.money.confidence) && model.money.value != ModelMoney.DONE
 
     /** Fraud and advertising never count as money, whoever says so. */
@@ -108,8 +110,9 @@ internal class Joiner(private val input: SmsInput, private val rules: SmsInsight
         }
     }
 
-    /** A code that the user waits for must not disappear: the model takes the message away from the codes only when it sees no code, or when the new detail shows it. */
+    /** A code that the user waits for must not disappear: the model takes the message away from the codes only when it sees no code, or when the new detail shows it. A sure word of fraud about a stranger's message counts more. */
     private fun losesCode(said: ModelAnswer<MessageKind>): Boolean {
+        if (said.value == MessageKind.SCAM && m.sender.info.isPhoneNumber) return false
         val code = (rules.detail as? Detail.Otp)?.code ?: return false
         return values.any { it.role == ModelRole.CODE && sameCode(plain(it), plain(code)) } && (said.value != MessageKind.ORDER || code() == null)
     }
@@ -137,14 +140,21 @@ internal class Joiner(private val input: SmsInput, private val rules: SmsInsight
             MessageKind.TRANSACTION -> payment(own as? Detail.Transaction, fits) ?: if (own is Detail.Balance || fits) balance(own as? Detail.Balance) else null
             MessageKind.OTP -> if (own is Detail.Otp? && fits) otp(own) else own
             MessageKind.BILL -> if (own is Detail.Bill? && fits) bill(own) else own
-            MessageKind.TRAVEL -> if (own is Detail.Trip? && fits) trip(own) else own
-            MessageKind.APPOINTMENT -> if (own is Detail.Event? && fits) event(own) else own
+            // The driver at the door or the technician wants the code; without a day or a time there is nothing better to show.
+            MessageKind.TRAVEL -> if (own is Detail.Trip? && fits) (if (noDay && own?.departsAt == null && (own == null || own.mode == Detail.Trip.Mode.CAB || bare(own)) && !m.sender.sectorIs("air", "rail", "bus")) spoken("cab") else null) ?: trip(own) ?: spoken("cab") else own
+            MessageKind.APPOINTMENT -> if (own is Detail.Event? && fits) (if (noDay && own?.at == null && own?.type in VISITS) spoken("service") else null) ?: event(own) else own
             MessageKind.ORDER -> if (own is Detail.Parcel? && fits) parcel(own) else own
             MessageKind.OFFER -> if (own is Detail.Offer? && fits) offer(own) else own
-            MessageKind.SERVICE -> if (own is Detail.Balance? && fits) balance(own) else own
+            MessageKind.SERVICE -> if (own is Detail.Balance? && fits) balance(own) ?: spoken() else own
             else -> own
         }
     }
+
+    /** A card with nothing but a vehicle: "Your car TN 01 AB 1234 is here". */
+    private fun bare(t: Detail.Trip) = (t.status == null || t.status == "Arriving") && t.from == null && t.to == null && t.arrivesAt == null && t.reference == null && t.seats.isEmpty()
+
+    /** No day, time or seat that the model is good at. */
+    private val noDay get() = values.none { it.role in WHEN && (it.alone || it.overRules) }
 
     /** The rules' own reading for a kind that they did not choose. */
     private fun read(kind: MessageKind): Detail? = when (kind) {
@@ -186,7 +196,7 @@ internal class Joiner(private val input: SmsInput, private val rules: SmsInsight
         if (d.status == Status.DONE) {
             // The rules' own payment stays out of the sums when the model denies it, or does not say "done" surely enough.
             val unproved = own.status == Status.DONE && !model.cut && (model.money.confidence < model.payDoubt || model.payDoubt > 0f && model.money.value != ModelMoney.DONE)
-            if (veto || unproved && d.directionSure) { d = d.copy(directionSure = false); doubt = true }
+            if (veto || (unproved || noWay) && d.directionSure) { d = d.copy(directionSure = false); doubt = true }
             val incoming = waySaid?.let { it.value == ModelDirection.IN }
             if (incoming != null && incoming != d.incoming && d.directionSure) {
                 if (waySaid.overRules && state == ModelMoney.DONE) d = d.copy(incoming = incoming) else { d = d.copy(directionSure = false); doubt = true }
@@ -194,7 +204,8 @@ internal class Joiner(private val input: SmsInput, private val rules: SmsInsight
             if (unwanted) d = d.copy(directionSure = false)
         }
         if (!fits) return d
-        if (sum != null && sum.it.money != d.amount) { if (sum.over && sum.it.hasCurrency) d = d.copy(amount = sum.it.money) else doubt = true }
+        // A fee, a tax or a discount never takes the place of the total.
+        if (sum != null && sum.it.money != d.amount) { if (sum.over && sum.it.hasCurrency && !(beside(sum.it.at) && m.amounts.filter { it.money == d.amount }.let { all -> all.isEmpty() || !all.all(::beside) })) d = d.copy(amount = sum.it.money) else doubt = true }
         val named = d.counterparty
         d = timed(d.copy(
             counterparty = pick(d.counterparty, otherSide(), ::sameName), accountEnding = pick(d.accountEnding, account(), ::sameEnding),
@@ -202,6 +213,8 @@ internal class Joiner(private val input: SmsInput, private val rules: SmsInsight
         ))
         return if (d.counterparty == named) d else d.copy(spendCategory = Readers.payments.category(m, d.incoming, d.instrument, d.counterparty, null))
     }
+
+    private fun beside(a: Amount) = Readers.payments.isAside(m, a) || m.labels.items.any { it.amount === a && (it.label == Label.BALANCE || it.label == Label.LIMIT) }
 
     private fun timed(d: Detail.Transaction): Detail.Transaction {
         val t = moment { m.time.startOf(it.date) }?.takeIf { !it.it.dayGuessed } ?: return d
@@ -240,6 +253,60 @@ internal class Joiner(private val input: SmsInput, private val rules: SmsInsight
         // Two numbers fit. A wrong code is worse than none.
         doubt = true
         return own.takeIf { rules.kind == MessageKind.OTP && rules.confidence >= SURE }
+    }
+
+    /**
+     * A code to say or type at a gate, a door or a lock, in a message that has nothing else to show. Only from a company with a registered or known name, never in advertising or beside a sign of fraud.
+     * A company of the [trade] says "Share the start OTP with the driver" or "Give the happy code to the technician" at every visit; anybody else who asks for a code shows none.
+     */
+    private fun spoken(trade: String? = null): Detail.Otp? {
+        val from = m.sender.info
+        if (from.isPhoneNumber || from.suffix == SenderSuffix.PROMOTIONAL || !m.sender.isRegistered && from.brand == null || unwanted) return null
+        val visit = trade != null && m.sender.isRegistered && m.sender.sectorIs(trade) && !m.has(Tag.SCAM_APP, Tag.SCAM_KYC, Tag.SCAM_THREAT)
+        if (if (visit) scam.reasons.any { it != ScamReason.ASKS_FOR_SECRET } else scam.reasons.isNotEmpty() || wantsSecret || m.has(Tag.SCAM_SECRET, Tag.SECRET_WORD)) return null
+        val said = code() ?: return null
+        // One doubtful place of this number ("Customer ID 330-918", a link) is enough to show nothing.
+        val spots = values.filter { it.role == ModelRole.CODE && plain(it).let { t -> sameCode(t, said.it.code) || sameCode(t.substringAfter('-'), said.it.code) } }
+        if (spots.none { it.overRules }) return null
+        val places = (spots.map(::placed) + placesOf(said.it.code.lowercase())).map { it ?: return null }
+        if (places.any { Readers.codes.isTaken(m, it.first, it.last + 1) || CodePlace.isOther(m, it.first, it.last + 1) }) return null
+        // Letters in front belong to it here ("check-in key LT-88204"); a sign-in code is typed without them. Two keys that differ in them are no answer.
+        val heads = places.map(::headOf).distinct()
+        if (heads.size != 1) return null
+        // A keypad wants its signs too: "door code 3917#".
+        val end = if (places.any { m.text.getOrNull(it.last + 1) == '#' }) "#" else ""
+        val start = if (end != "" && places.any { m.text.getOrNull(it.first - 1) == '*' }) "*" else ""
+        return Detail.Otp(start + whole(said.it.code, heads[0]) + end, party()?.it, null, Readers.codes.expiry(m, said.it))
+    }
+
+    private fun whole(code: String, head: String) = if (code.startsWith(head)) code else head + code
+
+    /** The number from [at] on is the postal code of an address: "PIN code is 797001". Not when somebody is to be told it: "share PIN code 482913". */
+    private fun postal(at: Int): Boolean {
+        val front = m.low.substring(maxOf(0, at - 40), at).trimEnd(' ', ':', '-', '(').removeSuffix(" is").removeSuffix(".").removeSuffix(" no")
+        return POSTAL.any(front::endsWith) && SAY_IT.none(front::contains)
+    }
+
+    /** The capitals and the hyphen in front of the digits of a key: "LT-" of "LT-88204". Empty without them. [tight]: "IS - 4821" is a sentence, no key. */
+    private fun headOf(place: IntRange, tight: Boolean = false): String {
+        val digit = (place.first..place.last).firstOrNull { m.text[it].isDigit() } ?: return ""
+        val front = m.text.substring(0, digit).removeSuffix(" ")
+        if (!front.endsWith('-')) return ""
+        val word = front.dropLast(1).removeSuffix(" ")
+        if (tight && word.length != digit - 1) return ""
+        val head = word.takeLastWhile { it in 'A'..'Z' }
+        val before = word.getOrNull(word.length - head.length - 1)
+        return if (head.length in 1..3 && head !in NO_HEAD && before?.isLetterOrDigit() != true) "$head-" else ""
+    }
+
+    /** Every place of [code] in the text, also with up to three spaces or hyphens between its characters. */
+    private fun placesOf(code: String): List<IntRange> = m.low.indices.mapNotNull { from ->
+        var at = from
+        for ((i, c) in code.filter { it !in " -" }.withIndex()) {
+            if (i > 0) { val gap = at; while (at < m.low.length && at < gap + 3 && m.low[at] in " -") at++ }
+            if (m.low.getOrNull(at++) != c) return@mapNotNull null
+        }
+        from until at
     }
 
     private fun bill(own: Detail.Bill?): Detail.Bill? {
@@ -308,7 +375,9 @@ internal class Joiner(private val input: SmsInput, private val rules: SmsInsight
         // Money that comes back, or a voucher, is not what the order costs.
         val cost = sum(ModelRole.AMOUNT)?.takeIf { model.direction.value != ModelDirection.IN && model.money.value != ModelMoney.OFFER && model.money.value != ModelMoney.PENDING }
         val courier = party()
-        val code = code()
+        // Who hands over a parcel wants the whole key: "F-3462". The PIN code of an address is none.
+        val code = code()?.takeUnless { it.it.code.length == 6 && postal(it.it.start) }
+        val whole = code?.let { Said(whole(it.it.code, headOf(it.it.start until it.it.end, tight = true)), it.over) }
         val by = moment { m.time.endOf(it.date) }
         if (own == null && tracking == null && order == null && courier == null && code == null && by == null) return null
         var d = own ?: Loose.parcel(m).also { guess = true }
@@ -319,7 +388,7 @@ internal class Joiner(private val input: SmsInput, private val rules: SmsInsight
         val here = d.stage == Detail.Parcel.Stage.DELIVERED || d.stage == Detail.Parcel.Stage.RETURNED
         val number = pick(d.trackingId, tracking, ::sameCode)
         val new = d.copy(
-            trackingId = number, courier = pick(d.courier, courier, ::sameName), deliveryCode = pick(d.deliveryCode, code?.let { Said(it.it.code, it.over) }, ::sameCode),
+            trackingId = number, courier = pick(d.courier, courier, ::sameName), deliveryCode = pick(d.deliveryCode?.let { if (code != null && sameCode(it, code.it.code)) whole!!.it else it }, whole, ::sameCode),
             orderId = pick(d.orderId, order, ::sameCode)?.takeUnless { number != null && sameCode(it, number) }, amount = pick(d.amount, cost?.let { Said(it.it.money, it.over) }),
         )
         return if (by != null && !here && !by.it.dayGuessed && better(d.expectedAt, d.dayOnly, by)) new.copy(expectedAt = by.it.at, dayOnly = by.it.dayOnly) else new
@@ -371,7 +440,7 @@ internal class Joiner(private val input: SmsInput, private val rules: SmsInsight
             val at = placed(v)
             val text = plain(v)
             val digits = CODE_DIGITS.matchAt(text, 0)?.groupValues?.get(1)?.filter { it in '0'..'9' }?.takeIf { it.length in 3..8 }
-            val word = digits ?: v.text.takeIf { CODE_LETTERS.matches(it) && it.any(Char::isDigit) }
+            val word = digits ?: v.text.map { it.digitToIntOrNull()?.digitToChar() ?: it }.joinToString("").takeIf { CODE_LETTERS.matches(it) && it.any(Char::isDigit) }
             if (at == null || word == null || touchesNumber(v) || Readers.codes.isTaken(m, at.first, at.last + 1) || !v.overRules && CodePlace.isOther(m, at.first, at.last + 1)) null else word.also { if (place == null) place = at }
         } ?: return null
         return Said(OtpFound(code.it, place!!.first, place.last + 1, 0, OtpFound.Use.SIGN_IN), code.over)
@@ -465,9 +534,14 @@ internal class Joiner(private val input: SmsInput, private val rules: SmsInsight
         val CLASH = mapOf(ModelRole.AMOUNT to 0.8f, ModelRole.CODE to 0.9f)
         val PAID = setOf(MessageKind.TRANSACTION, MessageKind.BILL)
         val UNWANTED = setOf(MessageKind.SCAM, MessageKind.SPAM)
+        val VISITS = setOf(null, Detail.Event.Type.SERVICE, Detail.Event.Type.OTHER)
+        val WHEN = setOf(ModelRole.DATE, ModelRole.TIME, ModelRole.SEAT)
         val STATES = mapOf(ModelMoney.DONE to Status.DONE, ModelMoney.FAILED to Status.FAILED, ModelMoney.PENDING to Status.PENDING, ModelMoney.REQUEST to Status.PENDING, ModelMoney.UPCOMING to Status.UPCOMING)
         val OWED = setOf(ModelMoney.DUE, ModelMoney.UPCOMING, ModelMoney.REQUEST, ModelMoney.FAILED)
         val MONEY_WORDS = arrayOf(Tag.TXN_DEBIT, Tag.TXN_CREDIT, Tag.TXN_REFUND, Tag.TXN_REQUEST, Tag.TXN_ACCOUNT, Tag.MEAN_MONEY, Tag.MEAN_IN, Tag.MEAN_OUT, Tag.MEAN_BACK, Tag.MEAN_BILL, Tag.MEAN_PAYBY, Tag.BILL_WORD, Tag.BILL_DUE)
+        val NO_HEAD = setOf("OTP", "PIN", "PWD", "NO", "ID", "KEY", "BOX", "BAY", "LOT", "IS", "FOR", "TO", "USE", "PM")
+        val POSTAL = listOf("pin code", "pincode", "postal code")
+        val SAY_IT = listOf("share ", "tell ", "give ", "show ", "enter ")
         /** From here on a bare number is an amount because the model says so. */
         const val PLAIN = 0.8f
         val PLAIN_AMOUNT = Rx("""\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d{1,9}(?:\.\d{1,2})?""")

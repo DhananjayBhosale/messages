@@ -198,10 +198,10 @@ class PartsTest {
             AppTheme(light) {
                 Page {
                     Column(Modifier.padding(13.dp), Arrangement.spacedBy(12.dp)) {
-                        CodeTicket("₹2,499 at Myntra", "482 916", "HDFC Bank · 4:08 left", {}, size = TicketSize.Small)
-                        CodeTicket("₹2,499 at Myntra", "482 916", "HDFC Bank · 4:08 left", {}, size = TicketSize.Small, copied = true)
-                        CodeTicket("₹2,499 at Myntra", "482 916", "HDFC Bank · 4:08 left", {})
-                        CodeTicket("₹2,499 at Myntra", "482 916", "HDFC Bank · 4:08 left", {}, size = TicketSize.Large)
+                        CodeTicket(MyntraPay, "482 916", "HDFC Bank · 4:08 left", {}, size = TicketSize.Small)
+                        CodeTicket(MyntraPay, "482 916", "HDFC Bank · 4:08 left", {}, size = TicketSize.Small, copied = true)
+                        CodeTicket(MyntraPay, "482 916", "HDFC Bank · 4:08 left", {})
+                        CodeTicket(MyntraPay, "482 916", "HDFC Bank · 4:08 left", {}, size = TicketSize.Large)
                         CodeTicket("Net banking", "4829 1634 07", "HDFC Bank", {}, Modifier.width(292.dp))
                     }
                 }

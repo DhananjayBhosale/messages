@@ -90,6 +90,7 @@
     <string name="common_film">ਫ਼ਿਲਮ</string>
     <string name="common_fix">ਠੀਕ ਕਰੋ</string>
     <string name="common_flight">ਫਲਾਈਟ</string>
+    <string name="common_google_drive">Google Drive</string>
     <string name="common_hide_codes_in_list">ਸੂਚੀ ਵਿੱਚ ਕੋਡ ਲੁਕਾਓ</string>
     <string name="common_home_layout">ਹੋਮ ਲੇਆਉਟ</string>
     <plurals name="common_hours">
@@ -101,9 +102,13 @@
     <string name="common_last_day">ਆਖਰੀ ਦਿਨ</string>
     <string name="common_locked">ਲਾਕ ਹੈ</string>
     <string name="common_look">ਦਿੱਖ</string>
+    <string name="common_looking_on_drive">Google Drive \'ਤੇ ਲੱਭਿਆ ਜਾ ਰਿਹਾ ਹੈ</string>
     <string name="common_mark_all_read">ਸਾਰੇ ਪੜ੍ਹ ਲਏ</string>
     <string name="common_mark_done">ਹੋ ਗਿਆ</string>
+    <string name="common_ignore">ਅਣਡਿੱਠ ਕਰੋ</string>
+    <string name="common_ignored">ਅਣਡਿੱਠ ਕੀਤੇ</string>
     <string name="common_mark_paid">ਭਰਿਆ ਮਾਰਕ ਕਰੋ</string>
+    <string name="common_mark_delivered">ਡਿਲੀਵਰ ਹੋਇਆ ਮਾਰਕ ਕਰੋ</string>
     <string name="common_message">ਮੈਸੇਜ</string>
     <string name="common_messages">ਮੈਸੇਜ</string>
     <plurals name="common_minutes">
@@ -133,9 +138,12 @@
     <string name="common_new_message">ਨਵਾਂ ਮੈਸੇਜ</string>
     <string name="common_new_reminder">ਨਵਾਂ ਰਿਮਾਈਂਡਰ</string>
     <string name="common_no">ਨਹੀਂ</string>
+    <string name="common_no_backup_on_drive">Google Drive \'ਤੇ ਕੋਈ ਬੈਕਅੱਪ ਨਹੀਂ ਮਿਲਿਆ</string>
     <string name="common_no_balance_yet">ਅਜੇ ਕੋਈ ਬੈਲੇਂਸ ਨਹੀਂ</string>
     <string name="common_no_date">ਕੋਈ ਤਾਰੀਖ ਨਹੀਂ</string>
+    <string name="common_no_internet_connection">ਇੰਟਰਨੈੱਟ ਕਨੈਕਸ਼ਨ ਨਹੀਂ ਹੈ</string>
     <string name="common_no_messages_yet">ਅਜੇ ਕੋਈ ਮੈਸੇਜ ਨਹੀਂ</string>
+    <string name="common_no_wifi_connection">Wi-Fi ਕਨੈਕਸ਼ਨ ਨਹੀਂ ਹੈ</string>
     <string name="common_not_default_app">ਇਹ ਤੁਹਾਡੀ ਡਿਫਾਲਟ SMS ਐਪ ਨਹੀਂ ਹੈ</string>
     <string name="common_not_now">ਹੁਣ ਨਹੀਂ</string>
     <string name="common_not_spam">ਸਪੈਮ ਨਹੀਂ</string>
@@ -190,6 +198,7 @@
     <string name="common_scheduled_list">ਸ਼ਡਿਊਲ ਕੀਤੇ</string>
     <string name="common_search">ਖੋਜੋ</string>
     <string name="common_seat">ਸੀਟ</string>
+    <string name="common_seats">ਸੀਟਾਂ</string>
     <string name="common_select">ਚੁਣੋ</string>
     <string name="common_sender">ਭੇਜਣ ਵਾਲਾ</string>
     <string name="common_set_default_app">ਡਿਫਾਲਟ SMS ਐਪ ਬਣਾਓ</string>
@@ -198,6 +207,7 @@
     <string name="common_settings_imported">ਸੈਟਿੰਗਾਂ ਇੰਪੋਰਟ ਹੋ ਗਈਆਂ</string>
     <string name="common_shortcuts">ਸ਼ਾਰਟਕੱਟ</string>
     <string name="common_show">ਦਿਖਾਓ</string>
+    <string name="common_sign_in_to_drive_again">Google Drive ਵਿੱਚ ਦੁਬਾਰਾ ਸਾਈਨ ਇਨ ਕਰੋ</string>
     <string name="common_sim">SIM</string>
     <string name="common_sim_slot">SIM %1$d</string>
     <string name="common_sms_access_is_off">SMS ਦੀ ਆਗਿਆ ਬੰਦ ਹੈ</string>
@@ -239,30 +249,30 @@
     <string name="common_weekly">ਹਰ ਹਫ਼ਤੇ</string>
     <string name="common_yesterday">ਬੀਤਿਆ ਕੱਲ੍ਹ</string>
     <string-array name="common_steps_xiaomi">
-        <item>DT Messages ਐਪ ਲਈ ਆਟੋਸਟਾਰਟ ਚਾਲੂ ਕਰੋ</item>
+        <item>%1$s ਐਪ ਲਈ ਆਟੋਸਟਾਰਟ ਚਾਲੂ ਕਰੋ</item>
         <item>ਐਪ ਜਾਣਕਾਰੀ, ਫਿਰ ਬੈਟਰੀ ਸੇਵਰ ਖੋਲ੍ਹੋ ਅਤੇ “ਕੋਈ ਪਾਬੰਦੀ ਨਹੀਂ” ਚੁਣੋ</item>
-        <item>ਹਾਲੀਆ ਐਪਾਂ ਖੋਲ੍ਹੋ, DT Messages ਐਪ ਨੂੰ ਦਬਾ ਕੇ ਰੱਖੋ ਅਤੇ ਲਾਕ ਕਰੋ</item>
+        <item>ਹਾਲੀਆ ਐਪਾਂ ਖੋਲ੍ਹੋ, %1$s ਐਪ ਨੂੰ ਦਬਾ ਕੇ ਰੱਖੋ ਅਤੇ ਲਾਕ ਕਰੋ</item>
     </string-array>
     <string-array name="common_steps_samsung">
         <item>ਐਪ ਜਾਣਕਾਰੀ, ਫਿਰ ਬੈਟਰੀ ਖੋਲ੍ਹੋ ਅਤੇ “ਗੈਰ-ਪ੍ਰਤਿਬੰਧਿਤ” ਚੁਣੋ</item>
-        <item>ਬੈਟਰੀ, ਫਿਰ ਬੈਕਗ੍ਰਾਊਂਡ ਵਰਤੋਂ ਦੀਆਂ ਸੀਮਾਵਾਂ ਖੋਲ੍ਹੋ ਅਤੇ DT Messages ਐਪ ਨੂੰ “ਕਦੇ ਨਾ ਸੌਣ ਵਾਲੀਆਂ ਐਪਾਂ” ਵਿੱਚ ਸ਼ਾਮਲ ਕਰੋ</item>
+        <item>ਬੈਟਰੀ, ਫਿਰ ਬੈਕਗ੍ਰਾਊਂਡ ਵਰਤੋਂ ਦੀਆਂ ਸੀਮਾਵਾਂ ਖੋਲ੍ਹੋ ਅਤੇ %1$s ਐਪ ਨੂੰ “ਕਦੇ ਨਾ ਸੌਣ ਵਾਲੀਆਂ ਐਪਾਂ” ਵਿੱਚ ਸ਼ਾਮਲ ਕਰੋ</item>
     </string-array>
     <string-array name="common_steps_vivo">
-        <item>DT Messages ਐਪ ਲਈ ਆਟੋਸਟਾਰਟ ਚਾਲੂ ਕਰੋ</item>
-        <item>ਬੈਟਰੀ, ਫਿਰ ਬੈਕਗ੍ਰਾਊਂਡ ਬੈਟਰੀ ਖਪਤ ਖੋਲ੍ਹੋ ਅਤੇ DT Messages ਐਪ ਨੂੰ ਆਗਿਆ ਦਿਓ</item>
-        <item>ਹਾਲੀਆ ਐਪਾਂ ਖੋਲ੍ਹੋ ਅਤੇ DT Messages ਐਪ ਨੂੰ ਲਾਕ ਕਰੋ</item>
+        <item>%1$s ਐਪ ਲਈ ਆਟੋਸਟਾਰਟ ਚਾਲੂ ਕਰੋ</item>
+        <item>ਬੈਟਰੀ, ਫਿਰ ਬੈਕਗ੍ਰਾਊਂਡ ਬੈਟਰੀ ਖਪਤ ਖੋਲ੍ਹੋ ਅਤੇ %1$s ਐਪ ਨੂੰ ਆਗਿਆ ਦਿਓ</item>
+        <item>ਹਾਲੀਆ ਐਪਾਂ ਖੋਲ੍ਹੋ ਅਤੇ %1$s ਐਪ ਨੂੰ ਲਾਕ ਕਰੋ</item>
     </string-array>
     <string-array name="common_steps_oppo">
-        <item>DT Messages ਐਪ ਲਈ ਆਟੋ ਲਾਂਚ ਚਾਲੂ ਕਰੋ</item>
+        <item>%1$s ਐਪ ਲਈ ਆਟੋ ਲਾਂਚ ਚਾਲੂ ਕਰੋ</item>
         <item>ਐਪ ਜਾਣਕਾਰੀ, ਫਿਰ ਬੈਟਰੀ ਵਰਤੋਂ ਖੋਲ੍ਹੋ ਅਤੇ ਬੈਕਗ੍ਰਾਊਂਡ ਵਿੱਚ ਚੱਲਣ ਦੀ ਆਗਿਆ ਦਿਓ</item>
-        <item>ਹਾਲੀਆ ਐਪਾਂ ਖੋਲ੍ਹੋ ਅਤੇ DT Messages ਐਪ ਨੂੰ ਲਾਕ ਕਰੋ</item>
+        <item>ਹਾਲੀਆ ਐਪਾਂ ਖੋਲ੍ਹੋ ਅਤੇ %1$s ਐਪ ਨੂੰ ਲਾਕ ਕਰੋ</item>
     </string-array>
     <string-array name="common_steps_huawei">
-        <item>ਐਪ ਲਾਂਚ ਖੋਲ੍ਹੋ ਅਤੇ DT Messages ਐਪ ਲਈ ਆਟੋਮੈਟਿਕ ਕੰਟਰੋਲ ਬੰਦ ਕਰੋ</item>
+        <item>ਐਪ ਲਾਂਚ ਖੋਲ੍ਹੋ ਅਤੇ %1$s ਐਪ ਲਈ ਆਟੋਮੈਟਿਕ ਕੰਟਰੋਲ ਬੰਦ ਕਰੋ</item>
         <item>ਆਟੋ-ਲਾਂਚ, ਸੈਕੰਡਰੀ ਲਾਂਚ ਅਤੇ ਬੈਕਗ੍ਰਾਊਂਡ ਵਿੱਚ ਚੱਲਣ ਦੀ ਆਗਿਆ ਦਿਓ</item>
     </string-array>
     <string-array name="common_steps_transsion">
-        <item>ਫ਼ੋਨ ਮਾਸਟਰ ਖੋਲ੍ਹੋ ਅਤੇ DT Messages ਐਪ ਲਈ ਆਟੋਸਟਾਰਟ ਚਾਲੂ ਕਰੋ</item>
+        <item>ਫ਼ੋਨ ਮਾਸਟਰ ਖੋਲ੍ਹੋ ਅਤੇ %1$s ਐਪ ਲਈ ਆਟੋਸਟਾਰਟ ਚਾਲੂ ਕਰੋ</item>
         <item>ਐਪ ਜਾਣਕਾਰੀ, ਫਿਰ ਬੈਟਰੀ ਖੋਲ੍ਹੋ ਅਤੇ “ਗੈਰ-ਪ੍ਰਤਿਬੰਧਿਤ” ਚੁਣੋ</item>
     </string-array>
     <string-array name="common_steps_other">

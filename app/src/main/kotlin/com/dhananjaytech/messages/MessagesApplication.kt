@@ -23,6 +23,9 @@ class MessagesApplication : HostApplication() {
     fun graph(): Deferred<AppGraph> =
         made ?: scope.async { createGraph(this@MessagesApplication) }.also { made = it } // debug: src/debug/GraphChoice.kt, release: src/release/GraphChoice.kt
 
+    /** Null = this app did not come from Google Play. For the main thread. */
+    internal val updates: Updates? by lazy { playUpdates(this) } // src/play or src/noPlay
+
     /** Debug builds only: the next use of [graph] makes a new one. */
     @Synchronized
     internal fun forgetGraph() { made = null }

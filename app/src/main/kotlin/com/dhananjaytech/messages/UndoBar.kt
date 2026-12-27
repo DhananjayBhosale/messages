@@ -36,6 +36,7 @@ fun UndoBar(graph: AppGraph, modifier: Modifier = Modifier) {
             UndoKind.PIN -> R.plurals.undo_pin
             UndoKind.MUTE -> R.plurals.undo_mute
             UndoKind.REMINDER_DONE -> R.plurals.undo_reminder_done
+            UndoKind.IGNORE -> R.plurals.undo_ignored
             UndoKind.SEND -> R.plurals.undo_send
             UndoKind.OTHER -> R.plurals.undo_done
         }

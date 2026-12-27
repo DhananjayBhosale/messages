@@ -66,6 +66,7 @@ import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.model.Category
 import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.ConversationKind
 import com.dhananjaytech.messages.model.Correction
 import com.dhananjaytech.messages.model.settings.OtpAutoDelete
 import java.time.LocalDate
@@ -78,9 +79,10 @@ internal fun SpendingSheet(ui: DetailUi, onDismiss: () -> Unit) {
     val now = when (detail) {
         is Detail.Transaction -> spendIcon(detail.spendCategory)
         is Detail.Bill -> spendIcon(detail.spendCategory)
-        else -> spendIcon(ui.state.spend) ?: CategoryIcon.Shopping
+        else -> spendIcon(ui.state.spend ?: ui.message.insight?.topic) ?: CategoryIcon.Shopping
     } ?: CategoryIcon.Other
-    val payee = (detail as? Detail.Transaction)?.counterparty
+    // From the chat of a person nothing is learned.
+    val payee = (detail as? Detail.Transaction)?.counterparty?.takeIf { ui.state.entry?.teaches != false }
     var always by rememberSaveable { mutableStateOf(false) }
     AppSheet(onDismiss, title = stringResource(DesignR.string.common_category), scrolls = false) { closer ->
         if (payee != null) AppCard(Modifier.padding(bottom = 10.dp)) { ToggleRow(stringResource(DesignR.string.common_always_for, payee), always, { always = it }) }
@@ -89,7 +91,7 @@ internal fun SpendingSheet(ui: DetailUi, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items(CategoryIcon.entries, key = { it.key }) { icon ->
-                SpendingTile(icon, icon == now) { closer.close { if (icon != now || always) ui.model.spendCategory(icon.key, always) } }
+                SpendingTile(icon, icon == now) { closer.act { if (icon != now || always) ui.model.spendCategory(icon.key, always) } }
             }
         }
     }
@@ -115,13 +117,17 @@ private fun SpendingTile(icon: CategoryIcon, chosen: Boolean, onClick: () -> Uni
 @Composable
 internal fun MoveSheet(ui: DetailUi, tabs: List<Category>, onDismiss: () -> Unit) {
     var always by rememberSaveable { mutableStateOf(false) }
+    val chat = ui.state.chat
     AppSheet(onDismiss, title = stringResource(R.string.chat_move_to)) { closer ->
-        AppCard { ToggleRow(stringResource(DesignR.string.common_always_for, ui.title), always, { always = it }) }
-        Spacer(Modifier.height(10.dp))
+        // The one chat of a person stays where it is put. Of a company the switch means the messages that come to this tab.
+        if (chat?.kind == ConversationKind.COMPANY && !chat.canReply) {
+            AppCard { ToggleRow(stringResource(DesignR.string.common_always_for, listOfNotNull(ui.title, tabs.firstOrNull { it.id == chat.category }?.label()).joinToString(" · ")), always, { always = it }) }
+            Spacer(Modifier.height(10.dp))
+        }
         AppCard {
             tabs.filter { it.id != CategoryId.ALL }.forEachIndexed { i, tab ->
-                val here = tab.id == ui.state.chat?.category
-                RadioRow(tab.label(), here, { closer.close { if (!here || always) ui.model.move(tab.id, always) } }, leading = { IconTile(tab.icon, color = Color(tab.colour), size = 32.dp) }, divider = i > 0)
+                val here = tab.id == chat?.category
+                RadioRow(tab.label(), here, { closer.act { if (!here || always) ui.model.move(tab.id, always) } }, leading = { IconTile(tab.icon, color = Color(tab.colour), size = 32.dp) }, divider = i > 0)
             }
         }
     }
@@ -131,7 +137,7 @@ internal fun MoveSheet(ui: DetailUi, tabs: List<Category>, onDismiss: () -> Unit
 internal fun AutoDeleteSheet(ui: DetailUi, onDismiss: () -> Unit) = AppSheet(onDismiss, title = stringResource(R.string.chat_delete_codes)) { closer ->
     AppCard {
         OtpAutoDelete.entries.forEachIndexed { i, choice ->
-            RadioRow(choice.words(), choice == ui.settings.otp.autoDelete, { closer.close { ui.model.autoDelete(choice) } }, divider = i > 0)
+            RadioRow(choice.words(), choice == ui.settings.otp.autoDelete, { closer.act { ui.model.autoDelete(choice) } }, divider = i > 0)
         }
     }
 }
@@ -172,7 +178,7 @@ internal fun CorrectSheet(ui: DetailUi, detail: Detail, onDismiss: () -> Unit) {
     }
     var amount by rememberSaveable { mutableStateOf(money?.typed().orEmpty()) }
     var name by rememberSaveable { mutableStateOf(oldName) }
-    var incoming by rememberSaveable { mutableStateOf((detail as? Detail.Transaction)?.incoming == true) }
+    var incoming by rememberSaveable { mutableStateOf((detail as? Detail.Transaction)?.takeIf { it.directionSure }?.incoming) } // null: not sure, so neither is marked
     var later by rememberSaveable { mutableStateOf(false) }
     val moment = remember(detail) {
         Moment(
@@ -201,7 +207,7 @@ internal fun CorrectSheet(ui: DetailUi, detail: Detail, onDismiss: () -> Unit) {
             }
             Labelled(stringResource(nameLabel)) { AppTextField(name, { name = it }, stringResource(nameLabel), Modifier.fillMaxWidth()) }
             if (detail is Detail.Transaction) {
-                SegmentedSwitch(listOf(stringResource(R.string.chat_expense), stringResource(R.string.chat_income)), if (incoming) 1 else 0, { incoming = it == 1 }, Modifier.fillMaxWidth())
+                SegmentedSwitch(listOf(stringResource(R.string.chat_expense), stringResource(R.string.chat_income)), when (incoming) { null -> -1; true -> 1; false -> 0 }, { incoming = it == 1 }, Modifier.fillMaxWidth())
             }
             AppCard {
                 val dayLabel = when (detail) {
@@ -217,7 +223,7 @@ internal fun CorrectSheet(ui: DetailUi, detail: Detail, onDismiss: () -> Unit) {
             AppButton(
                 stringResource(DesignR.string.common_save),
                 {
-                    closer.close {
+                    closer.act {
                         val at = moment.changed
                         val title = name.trim().ifEmpty { null }
                         when (detail) {
@@ -239,7 +245,7 @@ internal fun CorrectSheet(ui: DetailUi, detail: Detail, onDismiss: () -> Unit) {
                 Modifier.fillMaxWidth(), enabled = !wrongAmount,
             )
             if (detail is Detail.Transaction) {
-                AppButton(stringResource(R.string.chat_not_a_payment), { closer.close { ui.model.correct(Correction(notMoney = true), later) } }, Modifier.fillMaxWidth(), ButtonKind.Quiet)
+                AppButton(stringResource(R.string.chat_not_a_payment), { closer.act { ui.model.correct(Correction(notMoney = true), later) } }, Modifier.fillMaxWidth(), ButtonKind.Quiet)
             }
         }
     }

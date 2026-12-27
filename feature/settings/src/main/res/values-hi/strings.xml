@@ -66,6 +66,7 @@
     <string name="settings_buttons">बटन</string>
     <string name="settings_buttons_title">ज़्यादा से ज़्यादा तीन बटन</string>
     <string name="settings_preview">मैसेज दिखाएं</string>
+    <string name="settings_sticky">OTP टिकाए रखें</string>
     <string name="settings_quiet">रात में साइलेंट</string>
     <string name="settings_quiet_hours">%1$s से %2$s तक</string>
     <string name="settings_quiet_note">कोड, निजी मैसेज और धोखाधड़ी की चेतावनी फिर भी बजेंगे।</string>
@@ -90,6 +91,8 @@
     <string name="settings_check_notifications">नोटिफ़िकेशन की अनुमति</string>
     <string name="settings_check_sound">नोटिफ़िकेशन की आवाज़</string>
     <string name="settings_check_battery">बैटरी की पाबंदी नहीं</string>
+    <string name="settings_check_battery_bad">बैटरी पर पाबंदी है</string>
+    <string name="settings_check_battery_look">बैटरी सेटिंग जांचें</string>
     <string name="settings_check_autostart">बैकग्राउंड में चलना</string>
     <string name="settings_check_alarms">रिमाइंडर समय पर</string>
     <string name="settings_check_sim">SIM कार्ड</string>
@@ -207,7 +210,6 @@
     <string name="settings_folder">फ़ोल्डर</string>
     <string name="settings_place_card">मेमोरी कार्ड</string>
     <string name="settings_place_other">कोई और ऐप</string>
-    <string name="settings_drive">Google Drive</string>
     <string name="settings_last_backup">पिछला बैकअप</string>
     <string name="settings_not_yet">अभी तक नहीं</string>
     <string name="settings_just_now">अभी-अभी</string>
@@ -248,8 +250,8 @@
     <string name="settings_restored_of">%2$s में से %1$s वापस आ गए</string>
     <string name="settings_restored_so_far">%1$s वापस आ गए</string>
     <string name="settings_progress">%1$s, %3$s में से %2$s</string>
-    <string name="settings_backup_note">मैसेज इसी फ़ोन पर रहते हैं। सिर्फ़ Google Drive बैकअप उन्हें अपलोड करता है, और वह भी तभी जब वह चालू हो।</string>
-    <string name="settings_backup_note_card">बैकअप मेमोरी कार्ड में जाते हैं। सिर्फ़ Google Drive बैकअप मैसेज अपलोड करता है, और वह भी तभी जब वह चालू हो।</string>
+    <string name="settings_backup_note">ये बैकअप इसी फ़ोन पर रहते हैं।</string>
+    <string name="settings_backup_note_card">ये बैकअप मेमोरी कार्ड में जाते हैं।</string>
     <string name="settings_backup_note_app">ये बैकअप %1$s में रहते हैं और वह इन्हें अपलोड कर सकता है।</string>
     <string name="settings_more">और ऑप्शन</string>
     <string name="settings_schedule">अपने आप बैकअप</string>
@@ -266,12 +268,14 @@
     <string name="settings_export">एक्सपोर्ट करें</string>
     <string name="settings_exported">फ़ाइल सेव हो गई</string>
     <string name="settings_drive_ask">Google Drive पर बैकअप लें?</string>
-    <string name="settings_drive_what">आपके मैसेज आपके अपने Google Drive पर अपलोड होंगे।</string>
+    <string name="settings_drive_what">आपके मैसेज इसी फ़ोन पर एन्क्रिप्ट होकर आपके अपने Google Drive पर अपलोड होंगे।</string>
+    <string name="settings_drive_password_why">Google Drive के बैकअप इस पासवर्ड से एन्क्रिप्ट होते हैं। पासवर्ड और रिकवरी कुंजी दोनों खो जाएं, तो उन्हें कोई नहीं खोल सकता।</string>
+    <string name="settings_password_remove_drive">Google Drive पर बैकअप बंद हो जाएगा।</string>
+    <string name="settings_drive_copies">Google Drive के बैकअप</string>
+    <string name="settings_drive_delete_all">Google Drive के सभी बैकअप मिटाएं</string>
+    <string name="settings_sign_out">साइन आउट करें</string>
     <string name="settings_choose_account">अकाउंट चुनें</string>
     <string name="settings_choose_folder">फ़ोल्डर चुनें</string>
-    <string name="settings_error_network">इंटरनेट कनेक्शन नहीं है</string>
-    <string name="settings_error_wifi">Wi-Fi कनेक्शन नहीं है</string>
-    <string name="settings_error_sign_in">Google Drive में फिर से साइन इन करें</string>
     <string name="settings_error_space">बैकअप के लिए जगह कम है</string>
     <string name="settings_error_phone_space">फ़ोन में जगह कम है</string>
     <string name="settings_free_up">जगह खाली करें</string>
@@ -285,8 +289,6 @@
     <string name="settings_error_not_set_up">इस वर्शन में Google Drive सेट नहीं है</string>
     <string name="settings_error_password_needed">बैकअप के लिए पासवर्ड ज़रूरी है</string>
     <string name="settings_error_newer">यह बैकअप ऐप के नए वर्शन का है</string>
-    <string name="settings_error_default">सिर्फ़ डिफ़ॉल्ट SMS ऐप मैसेज वापस ला सकता है</string>
-    <string name="settings_error_no_drive_backup">Google Drive पर कोई बैकअप नहीं मिला</string>
     <string name="settings_password">पासवर्ड</string>
     <string name="settings_new_password">नया पासवर्ड</string>
     <string name="settings_password_again">वही पासवर्ड फिर से</string>
@@ -317,7 +319,6 @@
     <string name="settings_fact_pictures">जुड़ने वाली फ़ोटो</string>
     <string name="settings_not_in_backup">इस बैकअप में नहीं है</string>
     <string name="settings_import_pictures">जोड़ी गई फ़ोटो</string>
-    <string name="settings_reading_drive">Google Drive पर खोजा जा रहा है</string>
     <string name="settings_delete_backup">यह बैकअप मिटाएं?</string>
     <string name="settings_delete_named">%1$s मिटाएं</string>
     <string name="settings_fact_dates">तारीखें</string>
@@ -335,13 +336,15 @@
     <string name="settings_policy">प्राइवेसी पॉलिसी</string>
     <string name="settings_policy_web">वेब पर खोलें</string>
     <string-array name="settings_policy_text">
-        <item>आपके मैसेज इसी फ़ोन पर रहते हैं। ऐप उन्हें यहीं पढ़ता है, ताकि उन्हें छांट सके, कोड, बिल और यात्राएं ढूंढ सके और आपको धोखाधड़ी की चेतावनी दे सके। ऐप उन्हें किसी को नहीं भेजता, ऐप बनाने वालों को भी नहीं।</item>
+        <item>ऐप आपके मैसेज इसी फ़ोन पर पढ़ता और छांटता है, ताकि कोड, बिल और यात्राएं ढूंढ सके और आपको धोखाधड़ी की चेतावनी दे सके। ऐप बनाने वालों को वे नहीं मिलते।</item>
         <item>इसमें न कोई अकाउंट है, न विज्ञापन और न ट्रैकिंग। आप ऐप का इस्तेमाल कैसे करते हैं, इसकी जानकारी ऐप इकट्ठा नहीं करता।</item>
-        <item>ऐप सिर्फ़ Google Drive बैकअप के लिए इंटरनेट से जुड़ता है, और वह भी तभी जब आप उसे चालू करें। बैकअप आपके अपने Google अकाउंट में जाता है। पासवर्ड लगाने पर उसे कोई और नहीं पढ़ सकता।</item>
-        <item>SMS और फ़ोटो मैसेज आपकी मोबाइल कंपनी के ज़रिए जाते हैं, जैसा हर SMS ऐप में होता है।</item>
-        <item>संपर्कों का इस्तेमाल नाम दिखाने के लिए होता है। उन्हें न कॉपी किया जाता है, न भेजा जाता है।</item>
-        <item>आप सब कुछ मिटा सकते हैं: मैसेज ऐप में, बैकअप \"बैकअप\" पेज में, और सभी सेटिंग ऐप को हटाकर।</item>
+        <item>ऐप सिर्फ़ Google Drive बैकअप के लिए इंटरनेट से जुड़ता है, और वह भी तभी जब आप उसे चालू करें। बैकअप आपके अपने Google अकाउंट में जाता है। वह हमेशा आपके पासवर्ड से एन्क्रिप्ट होता है, इसलिए उसे कोई और नहीं पढ़ सकता।</item>
+        <item>बैकअप और एक्सपोर्ट आपकी चुनी हुई जगह पर जाते हैं। अगर वह जगह किसी और ऐप की है, जैसे क्लाउड ऐप की, तो वह उन्हें अपलोड कर सकता है। पासवर्ड न हो, तो फ़ाइल पाने वाला कोई भी उसे पढ़ सकता है। एक्सपोर्ट पर कभी पासवर्ड नहीं होता।</item>
+        <item>SMS और फ़ोटो मैसेज आपकी मोबाइल कंपनी के ज़रिए जाते हैं, जैसा हर SMS ऐप में होता है। जो आप भेजते, शेयर करते या रिपोर्ट करते हैं, वह फ़ोन से बाहर जाता है।</item>
+        <item>संपर्कों का इस्तेमाल नाम और फ़ोटो दिखाने के लिए होता है। ऐप उनकी एक कॉपी इसी फ़ोन पर रखता है। संपर्क तभी भेजा जाता है जब आप उसे किसी मैसेज में जोड़ते हैं।</item>
+        <item>आप मैसेज ऐप में और बैकअप उनके फ़ोल्डर में मिटा सकते हैं। ऐप हटाने पर उसकी सेटिंग और उसकी निकाली हुई जानकारी मिट जाती है।</item>
     </string-array>
+    <string name="settings_policy_offline">इस वर्शन के पास इंटरनेट की अनुमति नहीं है।</string>
     <string name="settings_source">सोर्स कोड</string>
     <string name="settings_report">समस्या की रिपोर्ट करें</string>
     <string name="settings_rate">ऐप को रेटिंग दें</string>
@@ -351,8 +354,9 @@
     <string name="settings_reset_ask">सभी सेटिंग रीसेट करें?</string>
     <string name="settings_reset_what">आपके मैसेज बने रहेंगे। लुक, टैब, सिग्नेचर, झटपट जवाब और ऐप लॉक शुरुआत जैसे हो जाएंगे।</string>
     <string name="settings_reset_done">सेटिंग रीसेट हो गईं</string>
-    <string name="settings_privacy_phone">मैसेज इसी फ़ोन पर रहते हैं</string>
-    <string name="settings_privacy_online">ऐप सिर्फ़ Google Drive बैकअप के लिए इंटरनेट से जुड़ता है, और वह भी तभी जब आप उसे चालू करें</string>
+    <string name="settings_privacy_phone">मैसेज इसी फ़ोन पर छांटे जाते हैं</string>
+    <string name="settings_privacy_online">ऐप सिर्फ़ आपके अपने Google Drive पर एन्क्रिप्ट किए गए बैकअप के लिए इंटरनेट से जुड़ता है, और वह भी तभी जब आप उसे चालू करें</string>
+    <string name="settings_privacy_offline">ऐप के पास इंटरनेट की अनुमति नहीं है</string>
     <string name="settings_privacy_tracking">न विज्ञापन, न ट्रैकिंग</string>
     <string name="settings_licences">फ़ॉन्ट और लाइसेंस</string>
     <string name="settings_show_developer">डेवलपर ऑप्शन दिखाएं</string>

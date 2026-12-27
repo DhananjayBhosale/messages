@@ -311,6 +311,13 @@ class SystemTest {
         eventually("sent too") { phone.radio.sent.map { it.sub } == listOf(2, 1, 1) }
     }
 
+    @Config(sdk = [26])
+    @Test fun `Android 8 - a message starts the app, off the main thread`() {
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) { TelephonyHost.of(app); phone.deliver(phone.sms("Your code is 482916", from = "VM-EXAMPL")) }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("482 916", phone.shown.single().notification.title())
+    }
+
     /** Robolectric has no default SIM for SMS on Android 8. */
     @org.robolectric.annotation.Implements(android.telephony.SmsManager::class)
     class DefaultSim {
@@ -343,6 +350,7 @@ class SystemTest {
         runBlocking { phone.deliver(phone.sms("Your code is 482916", from = "JD-SWIGGY-T")) }
         assertEquals("482 916", phone.shown.single().notification.title())
         broadcast(phone.shown.single().notification.intentOf("Copy"))
+        eventually("copied") { app.getSystemService(android.content.ClipboardManager::class.java).hasPrimaryClip() }
         assertEquals("482916", app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
         assertNotNull(DefaultApp(app).request().action)
         assertTrue(AppPermission.NOTIFICATIONS in phone.telephony.health.state().granted, "no such permission on this Android, but they are on")
@@ -354,7 +362,7 @@ class SystemTest {
         runBlocking { phone.deliver(phone.sms("Your code is 482916", from = "JD-SWIGGY-T")) }
         assertEquals("482 916", phone.shown.single().notification.title())
         broadcast(phone.shown.single().notification.intentOf("Copy"))
-        eventually("says so") { phone.shown.single().notification.buttons().first() == "Copied" }
+        eventually("gone") { phone.shown.isEmpty() }
         check()
     }
 }

@@ -315,6 +315,15 @@ class ReviewTest : DataTest() {
         assertEquals(1, data.cleanUp.purge())
     }
 
+    /** The bin shows the days that are left from [binnedAt], so it must begin again together with the end. */
+    @Test fun theDaysOfARestoredBinBeginAgain() = test {
+        val ref = Ref(Source.SMS, phone.sms("+919000000061", "old", NOW - 300 * DAY))
+        data.syncer.sync()
+        data.userData.keepMarks(mapOf(ref to UserData.Mark(binnedAt = NOW - 200 * DAY)))
+        assertEquals(NOW, inbox(folder = Folder.BIN).single().binnedAt)
+        assertEquals(listOf("${NOW + 30 * DAY}"), rows("SELECT purgeAt FROM message WHERE binned = 1"))
+    }
+
     @Test fun r14_aMessageFoundAgainKeepsItsStarAfterTheNextComparison() = test {
         val old = phone.sms("+919876500001", "keep", NOW - DAY)
         phone.sms("+919876500001", "newer", NOW - MIN)
@@ -553,7 +562,7 @@ class ReviewTest : DataTest() {
     }
 
     @Test fun servicesHaveTheirOwnTabAlsoAfterAnUpdate() = test {
-        val order = listOf(CategoryId.ORDERS, CategoryId.SERVICES, CategoryId.OFFERS)
+        val order = listOf(CategoryId.ORDERS, CategoryId("spend-health"), CategoryId("spend-food"), CategoryId.SERVICES, CategoryId.OFFERS)
         suspend fun tabs() = data.categories.categories.first().map { it.id }
         assertEquals(order, tabs().let { it.subList(it.indexOf(CategoryId.ORDERS), it.indexOf(CategoryId.OFFERS) + 1) })
         // A phone with tabs from before: the user's own order, and no Services.

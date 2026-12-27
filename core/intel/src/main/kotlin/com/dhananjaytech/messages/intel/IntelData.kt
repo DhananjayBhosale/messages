@@ -100,6 +100,10 @@ internal class IntelData(private val read: (String) -> ByteArray) {
 
     fun brandOf(header: String): Brand? = byHeader[header]
 
+    /** AXISBANK is the name of a company, not the header ISBANK. */
+    fun isName(sender: String): Boolean = names.any { sender.startsWith(it) || it.startsWith(sender) }
+    private val names by lazy { (brands.map { it.name } + brands.flatMap { it.headers }).map { n -> n.uppercase().filter(Char::isLetterOrDigit) }.filterTo(HashSet()) { n -> n.length > 4 && n.take(2) in SenderReader.OPERATORS } }
+
     /** A known header that differs in one place from [header], such as HDFCBX for HDFCBK. */
     fun lookalikeOf(header: String): Brand? {
         if (header.length !in 5..11 || byHeader.containsKey(header)) return null

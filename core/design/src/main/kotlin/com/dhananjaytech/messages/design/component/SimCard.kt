@@ -75,7 +75,7 @@ private val SimShape = GenericShape { size, direction ->
 
 /**
  * One SIM as a big card in its own colour, for Look, Dual SIM and the first start. When it is chosen the card turns once
- * and its chip catches the light; [name] and [slot] stay upright and can be read again after 140 ms. A new [color] only
+ * and its chip catches the light; [name] and [slot] stand still over it and can always be read. A new [color] only
  * fades. Playful jumps and rocks a little after the turn, Calm turns only the gold chip.
  */
 @Composable
@@ -94,16 +94,19 @@ fun SimCard(name: String, slot: String, color: Color, selected: Boolean, onSelec
     LaunchedEffect(selected) {
         if (was == selected) return@LaunchedEffect
         was = selected
-        if (!selected || !motion.full) {
+        if (!motion.full) {
             spin.snapTo(1f)
+            shine.snapTo(1f)
             return@LaunchedEffect
         }
+        // A card that still turns goes on to the end of its turn, whatever is chosen meanwhile.
+        val starts = selected && spin.value >= 1f
         if (motion.lively) launch {
-            shine.snapTo(0f)
-            shine.animateTo(1f, motion.tween(if (motion.playful) 620 else 420, delay = CardOut, easing = LinearEasing))
+            if (starts) shine.snapTo(0f)
+            shine.animateTo(1f, motion.tween(((1f - shine.value) * if (motion.playful) 620 else 420).toInt(), delay = if (starts) CardOut else 0, easing = LinearEasing))
         }
-        spin.snapTo(0f)
-        spin.animateTo(1f, motion.tween(time, easing = LinearEasing))
+        if (starts) spin.snapTo(0f)
+        spin.animateTo(1f, motion.tween(((1f - spin.value) * time).toInt(), easing = LinearEasing))
     }
     val ink = { readableOn(fill.value) }
     Box(
@@ -117,6 +120,8 @@ fun SimCard(name: String, slot: String, color: Color, selected: Boolean, onSelec
                 if (motion.playful) translationY = -12.dp.toPx() * sin((spin.value * time / 280f).coerceAtMost(1f) * PI.toFloat())
             }
             .clip(SimShape)
+            // The dark side of the card, under the words while the card turns.
+            .drawBehind { if (motion.lively && spin.value < 1f) drawRect(fill.value.mixInto(Color(0xFF05050F), 0.82f)) }
             .tap(role = Role.RadioButton, haptic = false, ink = false) { if (!selected) haptics.tick(); onSelect() }
             .semantics(mergeDescendants = true) { this.selected = selected },
     ) {
@@ -140,14 +145,7 @@ fun SimCard(name: String, slot: String, color: Color, selected: Boolean, onSelec
                 }
             },
         )
-        // The words get narrow with the card and are gone while it stands on its edge.
-        Box(
-            Modifier.matchParentSize().graphicsLayer {
-                val face = cos(angle() * PI.toFloat() / 180f)
-                scaleX = face.coerceAtLeast(0f)
-                alpha = (face * 1.6f - 0.3f).coerceIn(0f, 1f)
-            },
-        ) {
+        Box(Modifier.matchParentSize()) {
             Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = if (editable) 44.dp else 14.dp, bottom = 12.dp), Arrangement.spacedBy(2.dp)) {
                 val style = AppTheme.type.figure.capped(1.5f)
                 BasicText(
@@ -155,7 +153,7 @@ fun SimCard(name: String, slot: String, color: Color, selected: Boolean, onSelec
                     // A long name gets smaller before it is cut.
                     autoSize = remember(style.fontSize) { TextAutoSize.StepBased(style.fontSize * 0.7f, style.fontSize, 0.5.sp) },
                 )
-                AppText(slot, { ink().copy(alpha = 0.86f) }, style = AppTheme.type.label, maxLines = 1)
+                AppText(slot, ink, style = AppTheme.type.label, maxLines = 1)
             }
             // Every card that can be edited shows it; on one that is not chosen it is smaller and paler.
             if (editable) AppIcon(

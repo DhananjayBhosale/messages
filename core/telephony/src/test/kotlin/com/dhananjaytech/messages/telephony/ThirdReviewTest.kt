@@ -211,10 +211,14 @@ class ThirdReviewTest {
         runBlocking { phone.telephony.resume() }
         assertTrue(bodies().isEmpty())
         assertNotNull(phone.alarm(SystemAlarms.RECOVER))
-        // Another message in between must not switch it off.
-        broadcast(Intent(SystemAlarms.RECOVER, null, app, AlarmReceiver::class.java))
+        var ended = false
+        val end = object : android.content.BroadcastReceiver() { override fun onReceive(context: android.content.Context, intent: Intent) { ended = true } }
+        app.sendOrderedBroadcast(Intent(SystemAlarms.RECOVER, null, app, AlarmReceiver::class.java), null, end, null, 0, null, null)
+        // It works in the background. Still at it when the disk is good again, it would take the message in.
+        eventually("the alarm has tried it") { shadowOf(android.os.Looper.getMainLooper()).idle(); ended }
         assertNotNull(phone.alarm(SystemAlarms.RECOVER))
         trigger(null)
+        // Another message in between must not switch it off.
         deliver("Hello", RAVI)
         assertNotNull(phone.alarm(SystemAlarms.RECOVER))
         broadcast(Intent(SystemAlarms.RECOVER, null, app, AlarmReceiver::class.java))
@@ -369,48 +373,48 @@ class ThirdReviewTest {
 
     private fun bill() = Reminder(ReminderId("bill"), ReminderKind.BILL, "Airtel", null, amount = Money(69_900), sourceMessageId = ports.messageId(StoredRef(Store.SMS, store.rows("sms").last()["_id"]!!.toLong())))
 
-    @Test fun `7 - Paid before the index has the bill - done only when the bill is really paid`() {
+    private fun delayedBill() {
         val gate = hold()
         ports.sorting = { gate.await() }
         ports.previewing = {}
         receive("bill of 699", "JD-AIRTEL-T")
-        eventually("shown") { "Paid" in only.buttons() }
-        tap("Paid")
-        Thread.sleep(3_500)
-        assertTrue("Paid" in only.buttons(), "still to press: ${only.text()}")
+        eventually("ordinary notification") { phone.shown.singleOrNull()?.notification?.extras?.containsKey(Notifier.RANG) == true }
+        assertFalse("Paid" in only.buttons() || "Remind me" in only.buttons())
         assertEquals("0", store.rows("sms").single()["read"])
+        assertTrue(ports.remindersState.value.isEmpty())
         ports.remindersState.value = listOf(bill())
         gate.complete(Unit)
-        eventually("the index has it") { phone.journal.open().isEmpty() }
-        if (ports.remindersState.value.none { it.done }) tap("Paid")
+        eventually("the bill card") { phone.shown.size == 1 && "Paid" in only.buttons() && "Remind me" in only.buttons() }
+        assertTrue(only.isSilent())
+        assertFalse(ports.remindersState.value.single().done)
+    }
+
+    @Test fun `7 - Paid before the index has the bill - done only when the bill is really paid`() {
+        delayedBill()
+        tap("Paid")
         eventually("paid") { ports.remindersState.value.single().done && only.buttons().isEmpty() }
         eventually("read") { store.rows("sms").single()["read"] == "1" }
     }
 
     @Test fun `7 - Remind me before the index has the bill - no second reminder`() {
-        val gate = hold()
-        ports.sorting = { gate.await() }
-        ports.previewing = {}
-        receive("bill of 699", "JD-AIRTEL-T")
-        eventually("shown") { "Remind me" in only.buttons() }
+        delayedBill()
         tap("Remind me")
         eventually("when") { only.buttons().any { it.startsWith("Tomorrow") } }
-        val press = only
-        tap("Tomorrow", on = press)
-        Thread.sleep(3_500)
-        assertTrue(ports.remindersState.value.isEmpty(), "${ports.remindersState.value}")
-        ports.remindersState.value = listOf(bill())
-        gate.complete(Unit)
-        eventually("the index has it") { phone.journal.open().isEmpty() }
-        if (ports.remindersState.value.single().snoozedUntil == null) tap("Tomorrow", on = press)
+        tap("Tomorrow")
         eventually("the bill itself") { ports.remindersState.value.single().run { id.value == "bill" && snoozedUntil != null } }
     }
 
-    @Test fun `7 - a bill without a reminder - Paid is only a note, so it is done`() {
+    @Test fun `Paid cannot confirm a missing or ignored reminder`() {
         deliver("bill of 699", "JD-AIRTEL-T")
-        tap("Paid")
-        eventually("done") { only.buttons().isEmpty() }
-        eventually("read") { store.rows("sms").single()["read"] == "1" }
+        val press = assertNotNull(ButtonPress.read(only.intentOf("Paid")))
+        runBlocking { phone.telephony.buttons.press(press) }
+        assertTrue("Paid" in only.buttons())
+        ports.remindersState.value = listOf(bill())
+        ports.ignored = { true }
+        runBlocking { phone.telephony.buttons.press(press) }
+        assertFalse(ports.remindersState.value.single().done)
+        assertTrue("Paid" in only.buttons())
+        assertEquals("0", store.rows("sms").single()["read"])
     }
 
     // ---- 8 A part that cannot be read

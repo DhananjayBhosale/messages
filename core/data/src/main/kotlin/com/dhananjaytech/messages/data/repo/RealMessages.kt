@@ -82,6 +82,8 @@ class RealMessages(private val indexer: Indexer, private val mapper: Mapper, pri
         return if (sent.isEmpty()) rows else (rows + sent.flatMap { m -> indexer.sameSending(m).map { it.row } }).distinct()
     }
 
+    override fun isSending(): Flow<Boolean> = dao.isSending(indexer.clock.now() - 10 * 60_000L).distinctUntilChanged()
+
     override suspend fun download(id: MessageId) { rowNow(id)?.let { downloads.start(it) } }
 
     override suspend fun emptyBin() { marks.eraseNow(dao.allBinned()) }

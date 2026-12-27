@@ -54,7 +54,7 @@ internal fun CodeTop(ui: DetailUi, otp: Detail.Otp) {
     val copy = { torn = true; ui.copy(otp.code, true) }
     if (rememberPassed(ui.graph.clock, otp.endFor(ui.message))) QuietCode(purpose, code, meta, torn, copy)
     else TurnOver(rememberTurned(ui.message.id), { turn -> CodeTicket(purpose, code, meta, copy, turn, timeLeft = share, copied = torn) }) { turn ->
-        TicketBack(ui.text, AppTheme.colors.accentTone, turn)
+        TicketBack(ui.text, AppTheme.colors.accentTone, turn, code = otp)
     }
 }
 
@@ -103,7 +103,7 @@ internal fun EventTop(ui: DetailUi, event: Detail.Event) {
     )
     Facts(
         listOfNotNull(
-            event.seats.takeIf { it.isNotEmpty() }?.let { Fact(LineIcons.Film.ref, ui.tint, stringResource(R.string.chat_seats), it.joinToString(", "), arrow = false, onClick = words.second?.let { place -> { ui.point(place) } }) },
+            event.seats.takeIf { it.isNotEmpty() }?.let { Fact(LineIcons.Film.ref, ui.tint, stringResource(DesignR.string.common_seats), it.joinToString(", "), arrow = false, onClick = words.second?.let { place -> { ui.point(place) } }) },
             event.reference?.let { copyFact(ui, stringResource(R.string.chat_booking_number), it) },
             event.place?.let { Fact(LineIcons.OpenExternal.ref, colors.moneyIn, stringResource(R.string.chat_directions)) { ui.openNow("geo:0,0?q=" + android.net.Uri.encode(it)) } },
             remindFact(ui), correctFact(ui),

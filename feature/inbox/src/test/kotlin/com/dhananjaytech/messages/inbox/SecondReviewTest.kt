@@ -23,10 +23,14 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
@@ -151,6 +155,7 @@ class SecondReviewTest : Stage() {
             }.flow
         }
         override fun count(query: SearchQuery): Flow<Int> = flowOf(all.size)
+        override suspend fun all(query: SearchQuery) = all.associate { it.message.id to it.message.conversationId }
     }
     private fun paged(settings: AppSettings, payments: Int, others: Int): AppGraph {
         val base = graph(settings)
@@ -168,6 +173,18 @@ class SecondReviewTest : Stage() {
         rule.onNode(hasSetTextAction()).performTextInput("a")
         await("Plain number 0.", true)
         assertEquals(1, reads)
+    }
+
+    /** "All" stopped at 2,000 results and then offered Clear, as if everything was picked. */
+    @Test fun allPicksEveryResult() {
+        show { SearchScreen(paged(AppSettings(startDone = true), payments = 0, others = 2_600), list) }
+        rule.onNode(hasSetTextAction()).performTextInput("a")
+        await("Plain number 0.", true)
+        rule.onAllNodes(hasContentDescription("Plain number 1.", substring = true)).onFirst().performTouchInput { longClick() }
+        await("1 selected")
+        rule.onNodeWithText("All 2600").performClick()
+        await("2600 selected")
+        rule.onNodeWithText("Clear").assertExists()
     }
 
     // ---------- 5 ----------

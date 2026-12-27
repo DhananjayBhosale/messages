@@ -22,6 +22,7 @@ enum class BackupProblem(val shown: BackupError, val worthRetry: Boolean = false
     NEWER_FILE(BackupError.NEWER_FILE),
     NO_BACKUP_FOUND(BackupError.BAD_FILE),
     NOT_DEFAULT_APP(BackupError.NOT_DEFAULT_APP),
+    SMS_ACCESS_OFF(BackupError.SMS_ACCESS_OFF),
     /** Android ended the app or the job before the backup was ready. */
     STOPPED(BackupError.STOPPED, worthRetry = true),
     OTHER(BackupError.OTHER),

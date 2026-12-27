@@ -1,6 +1,16 @@
 package com.dhananjaytech.messages.inbox
 
+import android.content.Context
+import android.content.res.Configuration
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.core.app.ApplicationProvider
+import com.dhananjaytech.messages.design.text.payAmount
+import com.dhananjaytech.messages.design.text.payee
+import com.dhananjaytech.messages.fake.FakeAppGraph
+import com.dhananjaytech.messages.fake.FakeData
+import com.dhananjaytech.messages.inbox.home.SectionMaker
+import com.dhananjaytech.messages.inbox.home.TicketUi
+import com.dhananjaytech.messages.inbox.row.Locks
 import com.dhananjaytech.messages.inbox.row.RowMaker
 import com.dhananjaytech.messages.inbox.row.RowPrefs
 import com.dhananjaytech.messages.inbox.row.companyLetters
@@ -19,16 +29,22 @@ import com.dhananjaytech.messages.inbox.text.dots
 import com.dhananjaytech.messages.inbox.text.signed
 import com.dhananjaytech.messages.inbox.text.spaced
 import com.dhananjaytech.messages.inbox.text.text
+import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.ChatMark
 import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.HomeContent
 import com.dhananjaytech.messages.model.SimFilter
 import com.dhananjaytech.messages.model.SimId
 import com.dhananjaytech.messages.model.settings.CodeGrouping
+import com.dhananjaytech.messages.model.settings.HomeSection
+import com.dhananjaytech.messages.model.settings.HomeSectionKind
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -132,5 +148,32 @@ class LogicTest {
         )
         assertEquals(chats.groupBy({ if (it.pinned) Picks.PINNED else maker.group(it.at).key }, { it.id }).mapValues { it.value.toSet() }, picks.groups)
         assertFalse("no empty choice", Pick.CODES in maker.picks(chats.filter { !it.code }) { false }.quick)
+    }
+
+    /** How much and to whom, marked for their colours in the list and on the ticket. What hides the amount leaves no mark. */
+    @Test fun aCodeForAPaymentSaysHowMuchAndToWhom() {
+        val chat = runBlocking { FakeAppGraph().conversations.conversation(ConversationId("t1")).first()!! }
+        val message = chat.last!!
+        val otp = message.insight!!.detail as Detail.Otp
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        fun AnnotatedString.said() = payAmount?.let(text::substring) to payee?.let(text::substring)
+        for (tag in listOf("en", "hi", "mr", "gu", "bn", "ta", "te", "kn", "ml", "pa")) {
+            val locale = Locale.forLanguageTag("$tag-IN")
+            val words = Words(app.createConfigurationContext(Configuration(app.resources.configuration).apply { setLocale(locale) }), ZoneId.of(FakeData.ZONE), locale, false)
+            fun maker(prefs: RowPrefs) = RowMaker(words, LocalDate.of(2026, 12, 25), prefs, FakeData.categories, FakeData.NOW)
+            fun ticket(prefs: RowPrefs) = SectionMaker(maker(prefs)).ticket(HomeContent.Code(HomeSection(HomeSectionKind.CODE_TICKET), message, otp, chat.title))
+            assertEquals(tag, "₹2,499" to "Myntra", maker(RowPrefs()).row(chat).snippet.said())
+            assertEquals(tag, "₹2,499" to "Myntra", ticket(RowPrefs()).purpose.said())
+            assertEquals("the words of the bank", "Rs 2,499.00" to "MYNTRA", maker(RowPrefs(facts = false)).row(chat).snippet.said())
+            for (prefs in listOf(RowPrefs(hideAmounts = true), RowPrefs(hideAmounts = true, facts = false))) {
+                assertEquals(tag, null to null, maker(prefs).row(chat).snippet.said())
+                assertEquals(tag, null to null, ticket(prefs).purpose.said())
+            }
+            val locked = maker(RowPrefs(moneyLock = true)).row(chat).quiet!!.snippet
+            assertEquals(tag, null to null, locked.said())
+            val covered = Locks(money = true).sections(listOf(ticket(RowPrefs(moneyLock = true)))).single() as TicketUi
+            assertEquals(tag, null to null, covered.purpose.said())
+            assertFalse(tag, "2,499" in locked.text + covered.purpose.text)
+        }
     }
 }

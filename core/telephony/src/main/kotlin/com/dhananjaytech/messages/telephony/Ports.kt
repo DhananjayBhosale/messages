@@ -15,6 +15,7 @@ import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.MessageRepository
 import com.dhananjaytech.messages.model.ReminderRepository
+import com.dhananjaytech.messages.model.mayHoldCode
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.telephony.receive.IncomingSms
 import kotlinx.coroutines.flow.Flow
@@ -25,7 +26,10 @@ enum class Store { SMS, MMS, OUTBOX }
 data class StoredRef(val store: Store, val id: Long)
 
 /** A new message after the index has read and sorted it. */
-data class Arrival(val conversation: Conversation, val message: Message) {
+data class Arrival(val conversation: Conversation, val message: Message, /** The AI model still reads it, and its text may hold a code. */ val mayBeCode: Boolean = false) {
+    /** The same while the answer of the AI model is not there yet: "Hide codes" must not wait for it. */
+    internal fun unanswered() = if (!isSureCode && message.body.mayHoldCode()) copy(mayBeCode = true) else this
+
     /** The rules are sure of a code: somebody waits for it, and the AI model has no say in its notification. */
     internal val isSureCode: Boolean get() = message.insight?.let { it.kind == MessageKind.OTP && it.detail is Detail.Otp && it.confidence >= SURE } == true
     internal val isFromContact: Boolean get() = conversation.participants.any { it.isSavedContact }
@@ -40,6 +44,7 @@ data class Arrival(val conversation: Conversation, val message: Message) {
 interface TelephonyPorts {
     /** Sends nothing until the settings file is read, so a cold start by a message does not use the defaults. */
     val settings: Flow<AppSettings>
+    val binned: Flow<List<StoredRef>> get() = kotlinx.coroutines.flow.emptyFlow()
     val categories: Flow<List<Category>>
 
     /**
@@ -80,6 +85,8 @@ interface TelephonyPorts {
     suspend fun changed(ref: StoredRef, was: StoredRef? = null)
 
     fun messageId(ref: StoredRef): MessageId
+    /** Only after indexing can a follow-up inherit Ignore from an earlier bill. */
+    suspend fun isIgnored(id: MessageId): Boolean
     /** Where this message is now. Null = unknown or gone. */
     suspend fun ref(id: MessageId): StoredRef?
 

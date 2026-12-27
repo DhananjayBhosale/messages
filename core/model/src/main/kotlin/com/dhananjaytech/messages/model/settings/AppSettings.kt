@@ -94,7 +94,10 @@ data class NotificationSettings(
     val preview: Boolean = true,
     /** No sound and no vibration during [QuietNight]. Codes, Personal and scam warnings still ring. */
     val quietAtNight: Boolean = false,
-)
+) {
+    /** Health and Food hold payments that came from Transactions, so they sound like it until the user chooses for them. */
+    fun modeOf(id: CategoryId): NotifyMode = categories[id] ?: categories[CategoryId.MONEY].takeIf { id == CategoryId.HEALTH || id == CategoryId.FOOD } ?: NotifyMode.SOUND
+}
 
 /** The hours of [NotificationSettings.quietAtNight], for the page that names them and the rule that obeys them. */
 object QuietNight {
@@ -158,6 +161,8 @@ data class OtpSettings(
     val grouping: CodeGrouping = CodeGrouping.AUTO,
     /** The code ticket leaves Home after this many minutes. Null = when the code is no longer valid. */
     val ticketMinutes: Int? = null,
+    /** The notification of a code stays until it is copied or swiped away, and is a banner for as long as Android allows. */
+    val sticky: Boolean = false,
 )
 
 @Serializable

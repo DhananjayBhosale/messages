@@ -49,6 +49,7 @@ import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppButton
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.SimStyle
+import com.dhananjaytech.messages.design.component.marked
 import com.dhananjaytech.messages.design.component.TextAction
 import com.dhananjaytech.messages.design.component.capped
 import com.dhananjaytech.messages.design.component.withText
@@ -84,7 +85,8 @@ internal fun LookPage(graph: AppGraph, state: StartState, mini: MiniPose, settin
         val own = settings.sims.looks[sim.id.value]
         SimView(sim, own?.label ?: sim.label ?: sim.carrier, own?.colour ?: sim.colour)
     }
-    val tags = sims.map { SimStyle(it.name, Color(it.colour)) }
+    // Two SIMs of one company get 1 and 2, as in the inbox.
+    val tags = sims.map { SimStyle(it.name, Color(it.colour), settings.sims.looks[it.sim.id.value]?.shortName ?: it.sim.shortName) }.marked()
 
     val step = state.step
     val importing = step == Step.IMPORT
@@ -106,13 +108,13 @@ internal fun LookPage(graph: AppGraph, state: StartState, mini: MiniPose, settin
     // A phone with almost no SMS is most likely a new one: the last step then offers the backup.
     val chats by remember(graph) { graph.conversations.count(ConversationFilter()) }.collectAsStateWithLifecycle(-1)
     val offersRestore = sorted && system.isDefaultSmsApp && chats in 0 until FewChats
+    // Before the role, the sample shows a name. After it, the truth: a number until contacts are allowed.
+    val named = step == null || step == Step.RCS || step == Step.RESTRICTED || AppPermission.CONTACTS in system.granted
     val banner = when (step) {
-        Step.NOTIFICATIONS -> MiniBanner(LineIcons.Bell, stringResource(R.string.start_banner_notify))
+        Step.NOTIFICATIONS -> MiniBanner(LineIcons.Bell, stringResource(if (named) R.string.start_banner_notify else DesignR.string.common_new_message))
         Step.BATTERY -> MiniBanner(LineIcons.Bolt, stringResource(R.string.start_banner_battery))
         else -> null
     }
-    // Before the role, the sample shows a name. After it, the truth: a number until contacts are allowed.
-    val named = step == null || step == Step.RCS || step == Step.RESTRICTED || AppPermission.CONTACTS in system.granted
 
     StartPage(
         stage = { scrolls ->
@@ -165,7 +167,7 @@ internal fun LookPage(graph: AppGraph, state: StartState, mini: MiniPose, settin
                 else -> R.string.start_skip
             }
             AppButton(stringResource(first), state::primary, Modifier.fillMaxWidth())
-            if (second != null) TextAction(stringResource(second), state::secondary, Modifier.fillMaxWidth().height(48.dp.withText(1.3f)))
+            if (second != null) TextAction(stringResource(second), state::secondary, Modifier.fillMaxWidth().height(48.dp.withText(1.3f)), style = AppTheme.type.bodyStrong.capped(1.3f))
         },
         // On a short screen the phone gives way, so the SIM cards look out above the button.
         minStage = if (shortScreen()) 190.dp else 230.dp,
@@ -240,7 +242,10 @@ private fun Words(text: String, modifier: Modifier = Modifier.padding(bottom = 1
     AppText(text, modifier.padding(horizontal = 24.dp), style = AppTheme.type.bubble)
 
 @Composable
-private fun Steps(@ArrayRes lines: Int) = NumberedSteps(stringArrayResource(lines).asList(), Modifier.padding(horizontal = 24.dp).padding(bottom = 10.dp))
+private fun Steps(@ArrayRes lines: Int) {
+    val app = stringResource(DesignR.string.app_name)
+    NumberedSteps(stringArrayResource(lines).map { it.format(app) }, Modifier.padding(horizontal = 24.dp).padding(bottom = 10.dp))
+}
 
 /** The count that rises while the old messages are read. The user never has to wait for it. */
 @Composable

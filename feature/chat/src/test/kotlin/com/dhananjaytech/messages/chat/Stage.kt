@@ -124,7 +124,7 @@ internal class OneChat(private val fake: FakeAppGraph, val chat: Conversation, v
     }
 }
 
-private val idle = LoadStates(LoadState.NotLoading(true), LoadState.NotLoading(true), LoadState.NotLoading(true))
+internal val idle = LoadStates(LoadState.NotLoading(true), LoadState.NotLoading(true), LoadState.NotLoading(true))
 
 /** A phone with [count] of the two dummy SIMs. */
 internal class WithSims(private val fake: AppGraph, count: Int) : AppGraph by fake {
@@ -184,7 +184,7 @@ abstract class Stage {
     )
     internal val freshNav = NewMessageNav({ opened += "back" }, { opened += "chat ${it.value}" })
     internal val detailNav = DetailNav(
-        { opened += "back" }, { chat, message -> opened += "chat ${chat.value} ${message.value}" }, { reminder, message -> opened += "reminder ${reminder?.value} ${message?.value}" }, { opened += "money" },
+        { opened += "back" }, { chat, message -> opened += "chat ${chat.value} ${message.value}" }, { reminder, message -> opened += "reminder ${reminder?.value} ${message?.value}" }, { opened += "account ${it.value}" },
     )
 
     internal fun graph(settings: AppSettings = Proto, now: Long? = null): FakeAppGraph {
@@ -216,6 +216,14 @@ abstract class Stage {
         rule.waitForIdle()
     }
 
+    /** Two taps so quick that nothing is drawn between them. */
+    internal fun tapTwice(text: String, part: Boolean = false) {
+        rule.mainClock.autoAdvance = false
+        repeat(2) { rule.onAllNodes(named(text, part) and tappable).onLast().performClick() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+    }
+
     internal fun type(text: String) {
         rule.onAllNodes(hasSetTextAction()).onLast().performTextReplacement(text)
         rule.waitForIdle()
@@ -230,6 +238,10 @@ abstract class Stage {
 
     internal fun clip(): String? =
         ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
+
+    /** Its text stays out of the previews of the keyboard and of Android. */
+    internal fun clipIsSecret(): Boolean =
+        ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java).primaryClipDescription?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
 
     /** Where an object lies in memory, such as "@1f4821ac". Its figures are nothing that is shown. */
     private val address = Regex("@[0-9a-f]{5,8}\\b|0x[0-9a-f]+")

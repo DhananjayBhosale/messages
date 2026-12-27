@@ -45,6 +45,7 @@ import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.DesignSpec
 import com.dhananjaytech.messages.design.theme.MotionLevel
 import com.dhananjaytech.messages.design.theme.ThemeMode
+import com.dhananjaytech.messages.testing.intoView
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assert.assertEquals
@@ -130,6 +131,20 @@ class LiveTest {
         rule.onNodeWithText("Done").performClick()
         rule.waitForIdle()
         assertTrue(!open)
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun longBackupQuestionCanBeAnsweredAtDoubleTextSize() {
+        var deleted = false
+        rule.setContent {
+            AppTheme(light.copy(textScale = 2f)) {
+                AppDialog("Delete all backups on Google Drive", {}, "Delete", { deleted = true },
+                    text = (1..20).joinToString { "Test phone $it" }, cancel = "Cancel", danger = true)
+            }
+        }
+        rule.onNodeWithText("Cancel").intoView().assertIsDisplayed()
+        rule.onNodeWithText("Delete").intoView().assertIsDisplayed().performClick()
+        rule.runOnIdle { assertTrue(deleted) }
     }
 
     @Test fun dialogAndToast() {

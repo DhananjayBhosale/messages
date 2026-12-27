@@ -39,8 +39,17 @@ class SystemAlarms(private val context: Context, private val now: () -> Long = S
     }
 
     val outbox = object : OutboxAlarm {
-        override fun set(at: Long, failures: Int) = inSteps(OUTBOX, at, failures)
-        override fun cancel() = manager.cancel(intent(OUTBOX))
+        override fun set(at: Long, failures: Int, scheduled: Boolean) {
+            // Revoking exact alarms ends the process. Arm the fallback first, even for a shorter intervening job.
+            if (Build.VERSION.SDK_INT >= 31 && canBeExact() && (scheduled || at - now() > BACKUP_AFTER)) {
+                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at + BACKUP_AFTER, intent(OUTBOX_BACKUP, failures))
+            } else manager.cancel(intent(OUTBOX_BACKUP))
+            inSteps(OUTBOX, at, failures)
+        }
+        override fun cancel() {
+            manager.cancel(intent(OUTBOX))
+            manager.cancel(intent(OUTBOX_BACKUP))
+        }
     }
 
     val reminders = object : ReminderAlarm {
@@ -73,10 +82,12 @@ class SystemAlarms(private val context: Context, private val now: () -> Long = S
     companion object {
         const val RECOVER = "com.dhananjaytech.messages.telephony.RECOVER"
         const val OUTBOX = "com.dhananjaytech.messages.telephony.OUTBOX"
+        const val OUTBOX_BACKUP = "com.dhananjaytech.messages.telephony.OUTBOX_BACKUP"
         const val REMINDERS = "com.dhananjaytech.messages.telephony.REMINDERS"
         const val FAILURES = "failures"
         /** So near, one alarm is enough: at most 22 seconds late. */
         private const val LAST_STEP = 30_000L
+        private const val BACKUP_AFTER = 600_000L
     }
 }
 
@@ -90,14 +101,14 @@ class AlarmReceiver : BroadcastReceiver() {
         val pause = pauseAfter(failures)
         when (intent.action) {
             SystemAlarms.RECOVER -> alarms.recovery.arm(pause, failures + 1)
-            SystemAlarms.OUTBOX -> alarms.outbox.set(System.currentTimeMillis() + pause, failures + 1)
+            SystemAlarms.OUTBOX, SystemAlarms.OUTBOX_BACKUP -> alarms.outbox.set(System.currentTimeMillis() + pause, failures + 1)
             SystemAlarms.REMINDERS -> alarms.reminders.set(System.currentTimeMillis() + pause, failures + 1)
         }
         inBackground {
             val telephony = TelephonyHost.of(context)
             when (intent.action) {
                 SystemAlarms.RECOVER -> telephony.resume(failures)
-                SystemAlarms.OUTBOX -> telephony.outbox.tick(failures)
+                SystemAlarms.OUTBOX, SystemAlarms.OUTBOX_BACKUP -> telephony.outbox.tick(failures)
                 SystemAlarms.REMINDERS -> telephony.reminders.tick(failures)
             }
         }

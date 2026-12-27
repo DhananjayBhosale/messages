@@ -40,6 +40,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
@@ -47,8 +48,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.Page
 import com.dhananjaytech.messages.design.component.PageHeader
@@ -88,9 +91,24 @@ internal fun <T : Enum<T>> LookFrame(
         if (lowWindow()) Row(Modifier.weight(1f).fillMaxWidth().imePadding(), Arrangement.spacedBy(10.dp)) {
             preview(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp, top = 8.dp, bottom = 10.dp).navigationBarsPadding(), typing)
             panel(Modifier.weight(1f).fillMaxHeight())
-        } else Column(Modifier.weight(1f).fillMaxWidth().imePadding(), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
-            preview(Modifier.weight(if (typing) 0.3f else 0.56f).widthIn(max = 640.dp).fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp), typing)
-            panel(Modifier.weight(if (typing) 0.7f else 0.44f).fillMaxWidth())
+        } else Layout(
+            {
+                Box(contentAlignment = Alignment.TopCenter) { preview(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp), typing) }
+                Box { panel(Modifier.fillMaxSize()) }
+            },
+            Modifier.weight(1f).fillMaxWidth().imePadding(),
+        ) { (above, below), room ->
+            // The preview gives up its height along with the keyboard, not all at once when the first line of it shows.
+            val open = (keyboard.getBottom(this) / 200.dp.toPx()).coerceIn(0f, 1f)
+            val gap = 10.dp.roundToPx()
+            val free = (room.maxHeight - gap).coerceAtLeast(0)
+            val high = (free * lerp(0.56f, 0.3f, open)).roundToInt()
+            val first = above.measure(Constraints.fixed(room.maxWidth, high))
+            val second = below.measure(Constraints.fixed(room.maxWidth, free - high))
+            layout(room.maxWidth, room.maxHeight) {
+                first.place(0, 0)
+                second.place(0, high + gap)
+            }
         }
     }
     ToastHost(toast, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp))

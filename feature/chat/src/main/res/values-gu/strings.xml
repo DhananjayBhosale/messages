@@ -56,7 +56,7 @@
     <string name="chat_scam_looks_like">આ છેતરપિંડી જેવું લાગે છે</string>
     <string name="chat_report">રિપોર્ટ કરો</string>
     <string name="chat_report_to">%1$s ને રિપોર્ટ કરો</string>
-    <string name="chat_report_sent">રિપોર્ટ મોકલાયો</string>
+    <string name="chat_report_sending">રિપોર્ટ મોકલાય છે</string>
     <string name="chat_send_sms">SMS મોકલો</string>
     <string name="chat_send_sms_with">%1$s થી SMS મોકલો</string>
     <string name="chat_sender_promotional">જાહેરાત</string>
@@ -141,7 +141,6 @@
     <string name="chat_until">%1$s સુધી</string>
     <string name="chat_ends">ક્યાં સુધી</string>
     <string name="chat_not_paid">હજી ચૂકવ્યું નથી</string>
-    <string name="chat_mark_delivered">ડિલિવર થઈ ગયું</string>
     <string name="chat_not_delivered">હજી ડિલિવર થયું નથી</string>
     <string name="chat_open_details">વિગતો ખોલો</string>
     <string name="chat_balance_after">આ પછીનું બૅલેન્સ</string>
@@ -167,7 +166,7 @@
     <string name="chat_ferry">ફેરી</string>
     <string name="chat_number_plate">નંબર પ્લેટ</string>
     <string name="chat_coach_seat">કોચ અને સીટ</string>
-    <string name="chat_seats">સીટ</string>
+    <string name="chat_coach_seats">કોચ અને સીટ</string>
     <string name="chat_pnr">PNR</string>
     <string name="chat_booking_number">બુકિંગ નંબર</string>
     <string name="chat_copy_number">નંબર કૉપિ કરો</string>

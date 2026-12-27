@@ -82,6 +82,8 @@ internal const val REAL_GRAPH = true
 internal suspend fun realGraph(app: Application): AppGraph {
     val parts = (app as HostApplication).parts
     parts.settled()
+    // Setup can offer a pending restore immediately. Keep its first file read off the UI thread.
+    if (!parts.data.settings.settings.value.startDone) parts.backup
     return parts.graph
 }
 
@@ -147,12 +149,13 @@ internal class RealParts(app: Application) {
             override val categories = data.categories
             override val home = data.home
             override val reminders = data.reminders
+            override val ignored = data.ignored
             override val money = data.money
             override val search = data.search
             override val spam = data.spam
             override val cleanUp = data.cleanUp
             override val contacts = data.contacts
-            override val backup = this@RealParts.backup
+            override val backup get() = this@RealParts.backup
             override val lock = data.lock
             override val system: SystemRepository = RealSystem(data, telephony).let { standIn?.system(it) ?: it }
             override val undo = data.undo
@@ -211,7 +214,8 @@ private fun Ref.toStored() = StoredRef(Store.entries[source], id)
 /** What telephony needs from the index. */
 internal class Ports(private val data: DataLayer, override val model: ModelReader?, private val settled: suspend () -> Unit) : TelephonyPorts {
     // Nothing is sent or shown with the default settings while the file is still being read, or with the SIM choices of another phone.
-    override val settings: Flow<AppSettings> = flow { settled(); emitAll(data.settings.settings) }
+    override val settings: Flow<AppSettings> = flow { settled(); data.settings.verified(); emitAll(data.settings.settings) }
+    override val binned = data.conversations.binned.map { refs -> refs.map { it.toStored() } }
     override val categories: Flow<List<Category>> get() = data.categories.categories
     // The notification of a new SMS does not wait for the index; `index` follows it.
     override suspend fun preview(sms: IncomingSms, receivedAt: Long): Arrival? = previewed(sms, receivedAt, null)
@@ -224,6 +228,7 @@ internal class Ports(private val data: DataLayer, override val model: ModelReade
     private fun DataLayer.Arrived.toStored() = Arrival(conversation, message)
     override suspend fun changed(ref: StoredRef, was: StoredRef?) { data.changed(ref.toData(), was?.toData()) }
     override fun messageId(ref: StoredRef): MessageId = data.messageId(ref.toData())
+    override suspend fun isIgnored(id: MessageId) = data.ignored.isIgnored(id).first()
     // A message that the index has not read yet still has its place in its id.
     override suspend fun ref(id: MessageId): StoredRef? = (data.place(id) ?: data.ref(id))?.toStored()
     // From the index alone, so telephony can respect a blocked, silent or hidden chat before the message is sorted.

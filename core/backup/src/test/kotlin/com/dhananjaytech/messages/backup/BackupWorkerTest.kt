@@ -58,7 +58,7 @@ class BackupWorkerTest {
         jobs = WorkManagerJobs(app) { time }
         app.backupEngine = BackupEngine(
             store = phone.store, content = phone.content, settings = phone.settings, documents = documents, sealer = TestSealer, jobs = jobs, scope = scope,
-            files = temp.newFolder("private"), scratch = temp.newFolder("scratch"), google = null, accessFor = null,
+            files = temp.newFolder("private"), scratch = temp.newFolder("scratch"), google = null,
             network = { Network.FREE }, freeBytes = { Long.MAX_VALUE }, device = "Test phone", appVersion = "1",
         )
         phone.store.add(mms(1), picture(5_000))

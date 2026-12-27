@@ -99,7 +99,7 @@ internal data class InsightJson(
     val suffix: SenderSuffix = SenderSuffix.NONE, val phone: Boolean = false, val detail: DetailJson? = null,
     val scam: List<ScamReason> = emptyList(), val spans: List<Int> = emptyList(), val links: List<String> = emptyList(),
     val hint: List<Long> = emptyList(), val replies: List<String> = emptyList(), val why: List<WhyJson> = emptyList(), val sector: String? = null,
-    /** Only when it is not the brand. */ val name: String? = null, val account: AccountJson? = null,
+    /** Only when it is not the brand. */ val name: String? = null, val account: AccountJson? = null, val topic: String? = null,
 )
 
 @Serializable internal data class AccountJson(val e: String, val t: AccountType? = null, val closed: Boolean = false, val left: MoneyJson? = null)
@@ -112,7 +112,7 @@ internal fun insightText(i: SmsInsight): String = dataJson.encodeToString(
         i.scamReasons, i.scamSpans.flatMap { listOf(it.first, it.last) }, i.links,
         i.reminderHint?.let { listOf(it.at, it.spanStart.toLong(), it.spanEnd.toLong()) }.orEmpty(), i.quickReplies,
         i.why.map { WhyJson(it.code.name, it.evidence) }, i.sender.sector, i.sender.name.takeIf { it != i.sender.brand },
-        i.account?.let { AccountJson(it.ending, it.type, it.closed, it.available?.json()) },
+        i.account?.let { AccountJson(it.ending, it.type, it.closed, it.available?.json()) }, i.topic,
     ),
 )
 
@@ -122,7 +122,7 @@ internal fun insightOf(text: String?): SmsInsight? = decodeOrNull(InsightJson.se
         j.spans.chunked(2).filter { it.size == 2 }.map { it[0]..it[1] }, j.links,
         j.hint.takeIf { it.size == 3 }?.let { ReminderHint(it[0], it[1].toInt(), it[2].toInt()) }, j.replies,
         j.why.mapNotNull(WhyJson::model), engineVersion = 0, // The mapper says which one, see `Mapper`.
-        account = j.account?.let { AccountHint(it.e, it.t, it.closed, it.left?.model()) },
+        account = j.account?.let { AccountHint(it.e, it.t, it.closed, it.left?.model()) }, topic = j.topic,
     )
 }
 
@@ -145,13 +145,14 @@ internal fun filesOf(text: String?): List<Attachment> =
 @Serializable
 internal data class CorrectionJson(
     val amount: MoneyJson? = null, val incoming: Boolean? = null, val at: Long? = null, val account: String? = null,
-    val with: String? = null, val spend: String? = null, val notMoney: Boolean = false,
+    val with: String? = null, val spend: String? = null, val notMoney: Boolean = false, val ignored: Boolean = false,
+    val inheritedDuringRestore: Boolean = false,
 )
-internal fun correctionText(c: Correction): String = dataJson.encodeToString(
-    CorrectionJson.serializer(), CorrectionJson(c.amount?.json(), c.incoming, c.at, c.accountId?.value, c.counterparty, c.spendCategory, c.notMoney),
+internal fun correctionText(c: Correction, inheritedDuringRestore: Boolean = false): String = dataJson.encodeToString(
+    CorrectionJson.serializer(), CorrectionJson(c.amount?.json(), c.incoming, c.at, c.accountId?.value, c.counterparty, c.spendCategory, c.notMoney, c.ignored, inheritedDuringRestore),
 )
 internal fun correctionOf(text: String?): Correction? = decodeOrNull(CorrectionJson.serializer(), text)
-    ?.let { Correction(it.amount?.model(), it.incoming, it.at, it.account?.let(::AccountId), it.with, it.spend, it.notMoney) }
+    ?.let { Correction(it.amount?.model(), it.incoming, it.at, it.account?.let(::AccountId), it.with, it.spend, it.notMoney, it.ignored) }
 
 @Serializable internal data class AlertJson(val d: Int, val m: Int, val before: Int? = null, val auto: Boolean = false)
 internal fun alertsText(alerts: List<ReminderAlert>): String = dataJson.encodeToString(ListSerializer(AlertJson.serializer()), alerts.map { AlertJson(it.daysBefore, it.minuteOfDay, it.minutesBefore, it.automatic) })

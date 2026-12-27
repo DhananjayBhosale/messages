@@ -18,6 +18,9 @@ internal data class AmountRange(val from: Long?, val to: Long?)
 @Immutable
 internal data class DayRange(val from: LocalDate, val to: LocalDate)
 
+/** The chips in their usual order. */
+internal enum class Filter { PERSON, AMOUNT, DATE, SIM, CATEGORY, LINKS, CODES, STARRED }
+
 @Immutable
 internal data class Filters(
     val person: Pair<ConversationId, String>? = null,
@@ -31,14 +34,26 @@ internal data class Filters(
 ) {
     val any get() = this != Filters()
 
-    fun query(text: String, zone: ZoneId, inChat: ConversationId?): SearchQuery {
+    fun has(filter: Filter) = when (filter) {
+        Filter.PERSON -> person != null
+        Filter.AMOUNT -> amount != null
+        Filter.DATE -> days != null
+        Filter.SIM -> sim != SimFilter.All
+        Filter.CATEGORY -> category != null
+        Filter.LINKS -> links
+        Filter.CODES -> codes
+        Filter.STARRED -> starred
+    }
+
+    /** [given] = the SIM that came along from Home. The user did not ask for it here. */
+    fun query(text: String, zone: ZoneId, inChat: ConversationId?, given: SimFilter = SimFilter.All): SearchQuery {
         val query = SearchQuery(
             text = text.trim(), category = category, sim = sim, conversationId = inChat ?: person?.first,
             from = days?.from?.atStartOfDay(zone)?.toInstant()?.toEpochMilli(), until = days?.to?.plusDays(1)?.atStartOfDay(zone)?.toInstant()?.toEpochMilli(),
             minAmount = amount?.from?.let { Money(it * 100) }, maxAmount = amount?.to?.let { Money(it * 100) }, hasCode = codes, hasLink = links, starredOnly = starred,
         )
         // A person or a SIM alone is a question too: "everything from here".
-        return if (query.isEmpty && (person != null || sim != SimFilter.All)) query.copy(from = 0) else query
+        return if (query.isEmpty && (person != null || sim != SimFilter.All && sim != given)) query.copy(from = 0) else query
     }
 }
 

@@ -10,6 +10,8 @@ internal class TripReader {
     private val flightNumber = Rx("""(?<![a-z0-9])(6e|ai|ix|qp|sg|uk|i5|g8|9i|s5|nh|jl|qf|jq|va|nz|ek|ey|qr|sq|lh|ba|ul|tg|ak|fz|g9|wy|9w|ua|aa|dl|af|kl|mh|tk|sv|gf|cx|vs|ac|qf)[ -]?(\d{2,4})(?![a-z0-9])""")
     private val pnr = Rx("""(?:pnr|booking ref(?:erence)?|booking id|bkg id|tkt no|ticket no|ticket id|booking no|trip id|crn|पीएनआर|પીએનઆર|பிஎன்ஆர்|పిఎన్ఆర్|পিএনআর|ಪಿಎನ್ಆರ್|പിഎൻആർ|ਪੀਐਨਆਰ)(?: no| number| is)?[ .:#-]{0,4}([a-z0-9]{2,4}-?[a-z0-9]{3,12})(?![a-z0-9])""")
     private val berth = Rx("""(?<![a-z0-9])([sbacdegm][0-9]{0,2}|h[ab]?[0-9]|he[0-9]|2s[0-9]?|ea?[0-9])[ ,/-]{1,3}(\d{1,3})(?![\d:.%]|[ ]?(?:am|pm|hrs))(?:[ ,/-]{1,2}(?:lb|ub|mb|sl|su|ws|ms|as|lower|upper|middle|cnf))?""")
+    /** "Coach B2 Berth 34", "Coach B2 Seats 34, 35": the word stands between the coach and its numbers. */
+    private val berthWord = Rx("""(?<![a-z0-9])([sbacdegm][0-9]{1,2}|h[ab]?[0-9]|he[0-9]|2s[0-9]|ea?[0-9])[ ,/-]{1,3}(?:berths?|seats?)(?: no| nos| number)?[ .:#-]{1,3}(?=\d)""")
     private val seat = Rx("""seats?(?: no| nos| number|\(s\))?s?[ .:#-]{0,3}((?:[a-z]{0,2}\d{1,3}[a-z]{0,2})(?:[ ,&/]{1,3}(?:and )?(?:[a-z]{0,2}\d{1,3}[a-z]{0,2})(?![\d:.]|[ ]?(?:am|pm|hrs)))*)""")
     private val vehicle = Rx("""(?<![a-z0-9])([a-z]{2}[ -]?\d{1,2}[ -]?[a-z]{1,3}[ -]?\d{4})(?!\d)""")
     private val fromTo = Rx("""(?:from|frm|between|से)?[ :]*(?<![\p{L}\p{N}])(\p{Lu}[\p{L}.]*(?: \p{Lu}[\p{L}.]*){0,2})(?: ?\([A-Za-z]{3,4}\))? ?(?: to | nach | and |-|→|->|–|>| - )\s?(\p{Lu}[\p{L}.]*(?: \p{Lu}[\p{L}.]*){0,2})(?: ?\([A-Za-z]{3,4}\))?""")
@@ -175,13 +177,62 @@ internal class TripReader {
     private fun seats(m: Message, mode: Mode): List<String> {
         if (mode == Mode.CAB || mode == Mode.METRO) return emptyList()
         if (mode == Mode.TRAIN) {
-            val found = berth.findAll(m.f).filter { b -> m.time.dates.none { !it.relative && it.start < b.range.last && b.range.first < it.end } }
-                .map { it.groupValues[1].uppercase() + " " + it.groupValues[2] }.distinct().take(8).toList()
+            fun isDay(from: Int, to: Int) = m.time.dates.any { !it.relative && it.start < to && from < it.end }
+            val plain = berth.findAll(m.f).filter { b -> b.groups[2]!!.range.let { !isDay(b.range.first, b.range.last) && !isOther(m, it.first, it.last + 1) && berthEnd(m.low, it.first, false) > 0 && !(b.groupValues[1] in TRAVEL_CLASSES && isDayMonth(m.low, it.first)) } }
+                .flatMap { b -> berths(m, b.groups[2]!!.range.first, ",/&").map { it.first to b.groupValues[1].uppercase() + " " + it.second } }
+            val worded = berthWord.findAll(m.f).flatMap { b -> berths(m, b.range.last + 1).map { it.first to b.groupValues[1].uppercase() + " " + it.second } }
+            val found = (plain + worded).sortedBy { it.first }.map { it.second }.distinct().take(10).toList()
             if (found.isNotEmpty()) return found
         }
         m.hits.all(Tag.SEAT_WORD).firstOrNull { isIndic(m.low[it.start]) }?.let { h -> return Seats.after(m, h.end) }
         val s = seat.find(m.f) ?: return emptyList()
-        return Regexes2.seatToken.findAll(s.groupValues[1]).map { it.value.uppercase() }.distinct().take(10).toList()
+        val start = s.groups[1]!!.range.first
+        if (mode == Mode.TRAIN && m.low[start].isDigit()) return berths(m, start).map { it.second }.distinct()
+        return Regexes2.seatToken.findAll(s.groupValues[1]).filter { mode != Mode.TRAIN || !isOther(m, start + it.range.first, start + it.range.last + 1) }.map { it.value.uppercase() }.distinct().take(10).toList()
+    }
+
+    /** A date, a time or a sum of money stands here. */
+    private fun isOther(m: Message, from: Int, to: Int) = m.time.dates.any { !it.relative && it.start < to && from < it.end } || m.time.times.any { it.start < to && from < it.end } || m.amounts.any { it.start < to && from < it.end }
+
+    /** The numbers of a list from [start] on, with their places. The first one that is no berth ends the list; one of [joints] stands between two. */
+    private fun berths(m: Message, start: Int, joints: String = " ,/&"): List<Pair<Int, String>> {
+        val low = m.low
+        val found = ArrayList<Pair<Int, String>>()
+        var at = start
+        while (found.size < 10) {
+            val end = berthEnd(low, at, found.isEmpty())
+            if (end < 0 || isOther(m, at, end) || found.isNotEmpty() && (low.substring(at, end) in TRAVEL_CLASSES || low[at - 1] != '/' && isDayMonth(low, at))) break
+            found += at to low.substring(at, end).uppercase()
+            at = end
+            while (at < low.length && at < end + 3 && low[at] in " ,&/") at++
+            val and = low.startsWith("and ", at)
+            if (!and && low.substring(end, at).none { it in joints }) break
+            if (and) at += 4
+        }
+        return found
+    }
+
+    /** The end of a berth at [at], such as "34" or "34lb", or -1: a time or a share, and, except for the [first] number, a class or a count of people ("2 adults", "3-tier"). */
+    private fun berthEnd(low: String, at: Int, first: Boolean): Int {
+        var end = at
+        while (end < low.length && low[end] in '0'..'9') end++
+        if (end - at !in 1..3) return -1
+        val side = low.substring(end).takeWhile { it in 'a'..'z' }
+        if (side.length > 1 && side !in BERTH_SIDES) return -1
+        end += side.length
+        val next = low.getOrNull(end) ?: return end
+        if (next.isDigit() || next == '%' || next in ":." && low.getOrNull(end + 1)?.isDigit() == true) return -1
+        val word = low.substring(if (next == ' ' || next == '-') end + 1 else end).takeWhile { it in 'a'..'z' || it == '.' }
+        val other = word.trimEnd('.') in CLOCK || UNITS.any(word::startsWith) || !first && low.substring(at, end).toIntOrNull()?.let { it <= 10 } == true && (word == "ac" || COUNTED.any(word::startsWith))
+        return if (other) -1 else end
+    }
+
+    /** "28/12", "28-12": a day and a month. Two berths such as 35/36 are none. */
+    private fun isDayMonth(low: String, at: Int): Boolean {
+        val day = low.substring(at).takeWhile { it in '0'..'9' }
+        if (day.length > 2 || low.getOrNull(at + day.length) !in setOf('/', '-')) return false
+        val month = low.substring(at + day.length + 1).takeWhile { it in '0'..'9' }
+        return month.length in 1..2 && day.toInt() in 1..31 && month.toInt() in 1..12
     }
 
     private object Regexes2 { val seatToken = Rx("""[a-z]{0,2}\d{1,3}[a-z]{0,2}""") }
@@ -200,6 +251,12 @@ internal class TripReader {
 
     private companion object {
         val AIRLINES = mapOf("6E" to "IndiGo", "AI" to "Air India", "IX" to "Air India Express", "QP" to "Akasa Air", "SG" to "SpiceJet", "UK" to "Vistara", "EK" to "Emirates", "EY" to "Etihad", "QR" to "Qatar Airways", "SQ" to "Singapore Airlines", "LH" to "Lufthansa", "BA" to "British Airways", "S5" to "Star Air", "9I" to "Alliance Air", "FZ" to "flydubai", "G9" to "Air Arabia", "TG" to "Thai Airways", "UL" to "SriLankan Airlines")
+        val TRAVEL_CLASSES = setOf("1a", "2a", "3a", "3e", "2s")
+        val BERTH_SIDES = setOf("lb", "ub", "mb", "sl", "su", "ws", "ms", "as")
+        val CLOCK = setOf("am", "pm", "a.m", "p.m")
+        val UNITS = listOf("hr", "hour", "min", "km", "night", "day")
+        /** What a small number counts when it is no berth: "3-tier", "2 children". */
+        val COUNTED = listOf("tier", "class", "pax", "adult", "passenger", "child", "kid", "infant", "senior", "person", "people", "member", "guest", "ticket")
         val PARTICLES = setOf("mein", "me", "में", "મા", "માં", "ਵਿੱਚ", "madhye", "मध्ये", "ல்", "லో", "కు")
         val RESCHEDULED = listOf("reschedul", "now depart", "time changed", "departure changed", "previously", "earlier ", "समय बदल", "वेळ बदल", "સમય બદલ", "நேரம் மாற்ற", "సమయం మార", "সময় পরিবর্তন", "ಸಮಯ ಬದಲ", "സമയം മാറ്റ", "ਸਮਾਂ ਬਦਲ", "変更")
         val NOT_DRIVER = setOf("Your", "Driver", "Captain", "Cab", "Ride", "Dear", "Uber", "Ola", "Details", "The")

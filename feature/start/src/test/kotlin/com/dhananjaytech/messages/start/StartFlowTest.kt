@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -26,9 +29,13 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import com.dhananjaytech.messages.model.RestorePreview
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -39,6 +46,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import com.dhananjaytech.messages.design.R as DesignR
@@ -127,6 +135,22 @@ class StartFlowTest {
         rule.onNodeWithText("Start").assertIsDisplayed().performClick()
         rule.mainClock.autoAdvance = true
         rule.onNodeWithText("Your old SMS come along").assertIsDisplayed()
+    }
+
+    @Test
+    fun welcomeTouchLeavesTheComparisonSweepForTheSecondPage() {
+        show(motion = MotionLevel.Full)
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Start").performTouchInput { click() }
+        rule.mainClock.advanceTimeBy(400)
+        val seam = rule.onNodeWithContentDescription("Compare before and after")
+        fun sorted() = seam.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        val before = sorted()
+        assertTrue(before < 4f)
+        seam.performTouchInput { click() }
+        rule.mainClock.advanceTimeBy(700)
+        assertEquals(before, sorted())
     }
 
     @Test
@@ -272,8 +296,9 @@ class StartFlowTest {
     fun theBatteryStepShowsTheStepsOfThisPhonesMakerAndCanBeSkipped() {
         val graph = firstStartGraph(AllSet.copy(batteryUnrestricted = false))
         show(graph, page = 2, saved = onStep(Step.BATTERY, opened = true), env = PlainEnvironment(maker = Maker.OPPO))
-        val lines = RuntimeEnvironment.getApplication().resources.getStringArray(DesignR.array.common_steps_oppo)
-        lines.forEachIndexed { number, line -> rule.onNodeWithText("${number + 1}. $line").assertIsDisplayed() }
+        val words = RuntimeEnvironment.getApplication().resources
+        val app = words.getString(DesignR.string.app_name)
+        words.getStringArray(DesignR.array.common_steps_oppo).forEachIndexed { number, line -> rule.onNodeWithText("${number + 1}. ${line.format(app)}").assertIsDisplayed() }
         rule.onNodeWithText("Try again").assertIsDisplayed()
         rule.onNodeWithContentDescription("Back").assertDoesNotExist()
         rule.onNodeWithText("Skip").performClick()
@@ -319,10 +344,10 @@ class StartFlowTest {
     @Test
     fun withTheSwitchOffTheBackupKeepsItsLookAndSettings() {
         val base = firstStartGraph(AllSet)
-        val asked = mutableListOf<Boolean>()
+        val asked = mutableListOf<Boolean?>()
         val graph = object : AppGraph by base {
             override val backup: BackupRepository = object : BackupRepository by base.backup {
-                override suspend fun startRestore(withSettings: Boolean) {
+                override suspend fun startRestore(withSettings: Boolean?) {
                     asked += withSettings
                 }
             }
@@ -339,7 +364,65 @@ class StartFlowTest {
         rule.onNode(isToggleable()).assertIsOn().performClick().assertIsOff()
         rule.onNodeWithText("Restore").performClick()
         rule.waitUntil(5_000) { asked.isNotEmpty() }
-        assertEquals(listOf(false), asked)
+        assertEquals(listOf<Boolean?>(false), asked)
+    }
+
+    /** Only in a build that has a client for Google Drive. */
+    @Test
+    fun aBackupOnGoogleDriveCanBeChosen() {
+        val base = firstStartGraph(AllSet)
+        var ready by mutableStateOf(false)
+        var read: String? = null
+        val graph = object : AppGraph by base {
+            override val backup: BackupRepository = object : BackupRepository by base.backup {
+                override val isDriveSetUp get() = ready
+                override suspend fun prepareRestore(uri: String?, secret: String?) = base.backup.prepareRestore(uri, secret).also { read = uri }
+            }
+        }
+        var state: StartState? = null
+        rule.setContent {
+            Themed(graph) {
+                val scope = rememberCoroutineScope()
+                val start = remember { StartState(graph, PlainEnvironment(), scope, { }, onStep(Step.IMPORT)).also { state = it } }
+                Page { RestoreSheet(graph, start) { } }
+            }
+        }
+        rule.runOnIdle { state!!.secondary() }
+        rule.onNodeWithText("Choose a file").assertIsDisplayed()
+        rule.onNodeWithText("Google Drive").assertDoesNotExist()
+        ready = true
+        rule.onNodeWithText("Google Drive").performClick()
+        rule.onNodeWithText("Pixel 6a").performClick()
+        rule.waitForIdle()
+        assertEquals("drive:copy-2", read)
+        rule.onNodeWithText("Restore").assertIsEnabled()
+        // Back to the list, not to the files of the phone.
+        rule.onNodeWithText("Choose another file").performClick()
+        rule.onNodeWithText("Pixel 9").assertIsDisplayed()
+    }
+
+    /** The app was installed again and the phone still has every message: the look, the settings and lost pictures are what is missing. */
+    @Test
+    fun aBackupWithoutNewMessagesCanStillBringTheRest() {
+        for ((pictures, withSettings) in listOf(0 to true, 2 to false)) assertTrue(RestorePreview(1, "Pixel 9", 9, 0, 1, 2, pictures, false, picturesToAdd = pictures).brings(withSettings))
+        val base = firstStartGraph(AllSet)
+        val graph = object : AppGraph by base {
+            override val backup: BackupRepository = object : BackupRepository by base.backup {
+                override suspend fun prepareRestore(uri: String?, secret: String?) = base.backup.prepareRestore(uri, secret)!!.copy(new = 0)
+            }
+        }
+        var state: StartState? = null
+        rule.setContent {
+            Themed(graph) {
+                val scope = rememberCoroutineScope()
+                val start = remember { StartState(graph, PlainEnvironment(), scope, { }, onStep(Step.IMPORT)).also { state = it } }
+                Page { RestoreSheet(graph, start) { } }
+            }
+        }
+        rule.runOnIdle { state!!.backupPicked("content://backups/phone.backup") }
+        rule.onNodeWithText("Restore").assertIsEnabled()
+        rule.onNode(isToggleable()).performClick()
+        rule.onNodeWithText("Restore").assertIsNotEnabled()
     }
 
     @Test
@@ -387,11 +470,11 @@ class StartFlowTest {
     }
 
     @Test
-    fun withFullMotionTheSmallPhoneGrowsAndThenTheInboxOpensOnce() {
+    fun withFullMotionTheInboxOpensBeforeTheNextFrame() {
         val graph = StagedGraph(firstStartGraph(AllSet), IndexState(IndexPhase.FIRST_READ, 10, 20))
         show(graph, page = 2, motion = MotionLevel.Full, saved = onStep(Step.IMPORT))
+        rule.mainClock.autoAdvance = false
         rule.onNodeWithText("Open inbox").performClick()
-        rule.waitForIdle()
         assertEquals(1, opened)
     }
 

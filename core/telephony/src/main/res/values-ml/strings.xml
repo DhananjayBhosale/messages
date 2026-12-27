@@ -14,6 +14,7 @@
     <string name="tel_category_spam">സ്‌പാം</string>
     <string name="tel_category_other">മറ്റുള്ളവ</string>
     <string name="tel_channel_new">പുതിയ മെസേജുകൾ</string>
+    <string name="tel_channel_sticky">OTP മായാതെ നിർത്തുക</string>
     <string name="tel_channel_scam">തട്ടിപ്പ് മുന്നറിയിപ്പുകൾ</string>
     <string name="tel_channel_reminders">റിമൈൻഡറുകൾ</string>
     <string name="tel_channel_failed">അയച്ചിട്ടില്ല</string>

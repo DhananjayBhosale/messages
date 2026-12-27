@@ -14,6 +14,7 @@ import com.dhananjaytech.messages.design.icon.icon
 import com.dhananjaytech.messages.design.phone.SafeWrites
 import com.dhananjaytech.messages.inbox.common.PlaceCounts
 import com.dhananjaytech.messages.inbox.common.placeCounts
+import com.dhananjaytech.messages.inbox.effectiveSim
 import com.dhananjaytech.messages.inbox.home.TabUi
 import com.dhananjaytech.messages.inbox.row.Makers
 import com.dhananjaytech.messages.inbox.row.Picture
@@ -30,14 +31,19 @@ import com.dhananjaytech.messages.model.ConversationAction
 import com.dhananjaytech.messages.model.ConversationFilter
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.ConversationKind
+import com.dhananjaytech.messages.model.Folder
 import com.dhananjaytech.messages.model.MessageAction
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.SearchHit
 import com.dhananjaytech.messages.model.SearchQuery
+import com.dhananjaytech.messages.model.SimFilter
 import java.time.LocalDate
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,8 +56,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 
 /** One message found. [matches] are places in [text]. */
@@ -77,35 +84,51 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
     var text by mutableStateOf("")
         private set
     private val typed = MutableStateFlow("")
-    val filters = MutableStateFlow(Filters())
+    /** The SIM of Home: the search finds what Home shows. [change] forgets it when the user picks another one. */
+    private var given = if (inChat == null) settings.value.effectiveSim(sims.value.map { it.id }) else SimFilter.All
+    val filters = MutableStateFlow(Filters(sim = given))
 
     fun type(value: String) { text = value; typed.value = value }
-    fun change(edit: (Filters) -> Filters) { filters.value = edit(filters.value) }
+    fun change(edit: (Filters) -> Filters) { val new = edit(filters.value); if (new.sim != filters.value.sim) given = SimFilter.All; filters.value = new }
 
     private fun <T> Flow<T>.keep(first: T): StateFlow<T> = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), first)
 
     val query: StateFlow<SearchQuery> = combine(typed, filters, locks, zone) { words, f, l, z ->
         // Payments that a lock hides are not asked for, or every page of them is read before the first result.
-        (if (l.money) f.copy(amount = null) else f).query(words, z, inChat).copy(withoutPayments = l.money)
-    }.distinctUntilChanged().keep(Filters().query("", zone.value, inChat))
+        (if (l.money) f.copy(amount = null) else f).query(words, z, inChat, given).copy(withoutPayments = l.money)
+    }.distinctUntilChanged().keep(filters.value.query("", zone.value, inChat, given))
 
     /** The question whose results the list went to the top for. The same question again, after a visit to a chat, keeps its place. */
     var top: SearchQuery? = null
 
-    val hits: Flow<PagingData<HitUi>> = combine(query.flatMapLatest { if (it.isEmpty) flowOf(PagingData.empty()) else graph.search.search(it) }.cachedIn(viewModelScope), makers.maker.filterNotNull(), locks, makers.changes) { data, m, l, _ ->
-        // Even the fact that a word was found says something about a locked message.
-        data.filter { !l.hides(it.message.conversationId, it.message.isMoney) }.map { hit ->
-            val chat = makers.chat(hit.message.conversationId)
-            hit(hit, m.row((chat ?: hit.orphan()).copy(last = hit.message, unreadCount = 0, pinned = false, draft = null)), m)
+    /** One question with its results. It lives here and not on the page, so the results and the place in them are still there after a visit to a chat. */
+    class Answer(val query: SearchQuery, val hits: Flow<PagingData<HitUi>>, val count: StateFlow<Int?>)
+
+    /** A new question ends everything that still works on the one before it. */
+    val answer: StateFlow<Answer> = query.transformLatest { q ->
+        coroutineScope {
+            emit(Answer(q, hits(q, this), count(q).stateIn(this, SharingStarted.WhileSubscribed(5_000), null)))
+            awaitCancellation()
         }
-    }.cachedIn(viewModelScope + work)
+    }.stateIn(viewModelScope, SharingStarted.Lazily, Answer(query.value, flowOf(PagingData.empty()), MutableStateFlow(null)))
+
+    private fun hits(query: SearchQuery, scope: CoroutineScope): Flow<PagingData<HitUi>> {
+        if (query.isEmpty) return flowOf(PagingData.empty())
+        return combine(graph.search.search(query).cachedIn(scope), makers.maker.filterNotNull(), locks, makers.changes) { data, m, l, _ ->
+            // Even the fact that a word was found says something about a locked message.
+            data.filter { !l.hides(it.message.conversationId, it.message.isMoney) }.map { hit ->
+                val chat = makers.chat(hit.message.conversationId)
+                hit(hit, m.row((chat ?: hit.orphan()).copy(last = hit.message, unreadCount = 0, pinned = false, draft = null)), m)
+            }
+        }.cachedIn(scope + work)
+    }
 
     /** Null while a new question is being answered, and while Money is locked: then nobody knows how many messages it hides. */
-    val count: StateFlow<Int?> = combine(query, locks, ::Pair).flatMapLatest { (q, l) ->
+    private fun count(q: SearchQuery): Flow<Int?> = locks.flatMapLatest { l ->
         if (q.isEmpty || l.money) return@flatMapLatest flowOf(null)
-        val hidden = l.chats.filter { q.conversationId == null || q.conversationId == it }.map { graph.search.count(q.copy(conversationId = it)) }
-        combine(listOf(graph.search.count(q)) + hidden) { n -> (n.first() - n.drop(1).sum()).coerceAtLeast(0) as Int? }.onStart { emit(null) }
-    }.keep(null)
+        // The store leaves out the locked chats itself.
+        graph.search.count(q)
+    }
 
     private fun hit(hit: SearchHit, row: RowUi, m: com.dhananjaytech.messages.inbox.row.RowMaker): HitUi {
         val body = hit.message.body
@@ -127,7 +150,7 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
     val recent = graph.search.recent.keep(emptyList())
 
     /** Real senders of this phone, so a tap always finds something. */
-    val ideas: StateFlow<List<String>> = graph.conversations.top(ConversationFilter(), 24).map { list -> list.map { it.title }.filter { t -> t.any(Char::isLetter) }.distinct().take(4) }.distinctUntilChanged().keep(emptyList())
+    val ideas: StateFlow<List<String>> = filters.map { it.sim }.distinctUntilChanged().flatMapLatest { graph.conversations.top(ConversationFilter(sim = it), 24) }.map { list -> list.map { it.title }.filter { t -> t.any(Char::isLetter) }.distinct().take(4) }.distinctUntilChanged().keep(emptyList())
 
     val places: StateFlow<PlaceCounts> = graph.placeCounts().keep(PlaceCounts())
 
@@ -137,8 +160,12 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
     private val asked = MutableStateFlow("")
     fun ask(name: String) { asked.value = name }
 
+    /** A name that is typed is looked for in all chats, also in the archive. */
+    private fun known(newest: Boolean) = if (newest) graph.conversations.top(ConversationFilter(), 100) else
+        combine(graph.conversations.top(ConversationFilter(), Int.MAX_VALUE), graph.conversations.top(ConversationFilter(Folder.ARCHIVE), Int.MAX_VALUE)) { a, b -> (a + b).distinctBy { it.id } }
+
     /** People and companies for the Person filter, newest first. */
-    val people: StateFlow<List<RowUi>> = combine(graph.conversations.top(ConversationFilter(), 1_000), asked, makers.maker.filterNotNull()) { list, name, m ->
+    val people: StateFlow<List<RowUi>> = combine(asked.map { it.isBlank() }.distinctUntilChanged().flatMapLatest(::known), asked, makers.maker.filterNotNull()) { list, name, m ->
         val wanted = name.trim()
         list.asSequence().filter { c -> wanted.isEmpty() || c.title.contains(wanted, ignoreCase = true) || c.participants.any { it.address.contains(wanted, ignoreCase = true) } }.take(60).map(m::row).toList()
     }.flowOn(work).keep(emptyList())
@@ -158,9 +185,20 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
         if (selection.on) selection.toggle(hit.id) else selection.start(hit.id)
     }
 
-    fun pick(all: List<HitUi>) {
-        all.forEach { chats[it.id] = it.chat }
-        selection.set(all.mapTo(LinkedHashSet()) { it.id })
+    /** How many "All" found, for the time when nobody counts. */
+    var everything by mutableStateOf<Int?>(null)
+        private set
+
+    /** All results of the question that is on the screen now, also those that are not loaded yet. */
+    fun pickAll() {
+        val asked = query.value
+        viewModelScope.launch {
+            val all = graph.search.all(asked)
+            if (!selection.on || asked != query.value) return@launch
+            chats += all
+            everything = all.size
+            selection.set(all.keys)
+        }
     }
 
     /** Only the picked messages. */

@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
@@ -27,12 +26,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dhananjaytech.messages.design.component.AppButton
+import com.dhananjaytech.messages.design.component.AppCard
 import com.dhananjaytech.messages.design.component.AppSheet
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.AppTextField
 import com.dhananjaytech.messages.design.component.AppToggle
-import com.dhananjaytech.messages.design.component.TextAction
-import com.dhananjaytech.messages.design.component.withText
+import com.dhananjaytech.messages.design.component.ButtonKind
+import com.dhananjaytech.messages.design.component.SettingRow
 import com.dhananjaytech.messages.design.text.rememberTimes
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
@@ -44,7 +44,7 @@ import com.dhananjaytech.messages.design.R as DesignR
 internal fun countFormat(): NumberFormat = NumberFormat.getIntegerInstance(Locale.forLanguageTag("en-IN"))
 
 /**
- * "Restore a backup" on the last step: where the backups are, then what the chosen file holds, its password if it
+ * "Restore a backup" on the last step: where the backups are, or the list from Google Drive, then what the chosen one holds, its password if it
  * has one, the switch for the look and settings, and "Restore".
  * The backup engine checks the file and writes the messages; this sheet only asks. While the messages are written
  * the sheet is closed and the step shows the count.
@@ -76,19 +76,39 @@ internal fun RestoreSheet(graph: AppGraph, state: StartState, onClosed: () -> Un
         title = stringResource(DesignR.string.common_restore_a_backup),
     ) { closer ->
         Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
-            val other: @Composable (main: Boolean) -> Unit = { main ->
+            val other: @Composable (main: Boolean, drive: Boolean) -> Unit = { main, drive ->
                 val text = stringResource(R.string.start_restore_other)
-                val pick = { closer.close { state.pickBackup() } }
-                if (main) AppButton(text, pick, Modifier.fillMaxWidth())
-                else TextAction(text, pick, Modifier.fillMaxWidth().height(48.dp.withText(1.3f)))
+                val pick = if (drive) state::pickFromDrive else ({ closer.close { state.pickBackup() } })
+                AppButton(text, pick, Modifier.fillMaxWidth(), if (main) ButtonKind.Primary else ButtonKind.Quiet)
+            }
+            val drive: @Composable () -> Unit = {
+                if (graph.backup.isDriveSetUp) AppButton(stringResource(DesignR.string.common_google_drive), state::pickFromDrive, Modifier.fillMaxWidth(), ButtonKind.Soft)
             }
             when (stage) {
                 Restore.Choose -> {
                     // After the app was installed again Android does not show it the old files: the user picks one.
                     AppText(stringResource(R.string.start_restore_where), style = AppTheme.type.bubble)
                     AppButton(stringResource(DesignR.string.common_choose_a_file), state::pickBackup, Modifier.fillMaxWidth())
+                    drive()
                 }
-                Restore.Checking -> AppText(stringResource(DesignR.string.common_reading_the_file), style = AppTheme.type.bubble, color = colors.inkSoft)
+                Restore.Checking -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                    val running = graph.backup.state.collectAsStateWithLifecycle().value.running
+                    AppText(stringResource(DesignR.string.common_reading_the_file), Modifier.weight(1f), style = AppTheme.type.bubble, color = colors.inkSoft)
+                    if (running != null && running.total > 0) AppText(stringResource(DesignR.string.common_percent, running.done * 100 / running.total), style = AppTheme.type.bubble, color = colors.inkSoft)
+                }
+                is Restore.Copies -> {
+                    val copies = stage.list
+                    if (copies.isNullOrEmpty()) AppText(
+                        stringResource(if (copies == null) DesignR.string.common_looking_on_drive else DesignR.string.common_no_backup_on_drive),
+                        style = AppTheme.type.bubble, color = colors.inkSoft,
+                    ) else AppCard {
+                        copies.forEachIndexed { i, copy ->
+                            val made = times.day(copy.madeAt, graph.clock.now())
+                            SettingRow(copy.device.ifEmpty { made }, value = made.takeIf { copy.device.isNotEmpty() }, divider = i > 0, onClick = { state.copyPicked(copy) })
+                        }
+                    }
+                    if (copies != null) other(copies.isEmpty(), false)
+                }
                 is Restore.Ready -> {
                     val file = stage.preview
                     AppText(
@@ -116,9 +136,9 @@ internal fun RestoreSheet(graph: AppGraph, state: StartState, onClosed: () -> Un
                             restores = true
                             closer.close { state.startRestore(withSettings) }
                         },
-                        Modifier.fillMaxWidth(), enabled = file.new > 0,
+                        Modifier.fillMaxWidth(), enabled = file.brings(withSettings),
                     )
-                    other(false)
+                    other(false, state.fromDrive)
                 }
                 is Restore.Locked -> {
                     var typed by rememberSaveable { mutableStateOf("") }
@@ -134,7 +154,7 @@ internal fun RestoreSheet(graph: AppGraph, state: StartState, onClosed: () -> Un
                         transformation = PasswordVisualTransformation(),
                     )
                     AppButton(stringResource(DesignR.string.common_unlock_file), ::open, Modifier.fillMaxWidth(), enabled = typed.isNotEmpty())
-                    other(false)
+                    other(false, state.fromDrive)
                 }
                 is Restore.Failed -> {
                     AppText(
@@ -143,12 +163,16 @@ internal fun RestoreSheet(graph: AppGraph, state: StartState, onClosed: () -> Un
                                 BackupError.BAD_FILE -> R.string.start_restore_bad
                                 BackupError.NEWER_FILE -> R.string.start_restore_newer
                                 BackupError.NO_SPACE -> DesignR.string.design_phone_full
+                                BackupError.SIGN_IN_NEEDED -> DesignR.string.common_sign_in_to_drive_again
+                                BackupError.NO_NETWORK ->
+                                    if (stage.loading && settings.backup.wifiOnly) DesignR.string.common_no_wifi_connection else DesignR.string.common_no_internet_connection
                                 else -> R.string.start_restore_failed
                             },
                         ),
                         style = AppTheme.type.bubble,
                     )
-                    other(true)
+                    other(true, false)
+                    drive()
                 }
                 Restore.Running -> Unit
             }

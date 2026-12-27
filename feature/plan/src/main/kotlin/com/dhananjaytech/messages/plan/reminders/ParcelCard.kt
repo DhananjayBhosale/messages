@@ -69,12 +69,12 @@ internal fun ParcelCard(reminder: Reminder, parcel: Detail.Parcel, world: CardWo
     val big = AppTheme.bigText
     val trouble = parcel.stage == Stage.DELAYED || parcel.stage == Stage.RETURNED
     val code = parcel.deliveryCode
+    // Beside the steps there is room for a short word only.
+    val ownRow = big || reminder.finishWord().length > 20
     // What went back does not come any more.
     val late = reminder.at?.let { world.dates.date(it) < world.today } == true
     // Of a day that has passed the hour says nothing any more.
     val by = reminder.at?.takeIf { parcel.stage != Stage.RETURNED }?.let { world.dates.by(it, world.today, reminder.allDay || late) }
-    // With a code the steps have no names, so the line under the title says the step. Without one the steps say it.
-    val names = !big && code == null && !trouble
     // The brown of the Orders tab, as on Home.
     val brown = world.colours.of(reminder.kind)
     AppCard {
@@ -86,33 +86,33 @@ internal fun ParcelCard(reminder: Reminder, parcel: Detail.Parcel, world: CardWo
                     WholeWords(item, type.cardTitle) { StrikeText(item, struck, style = it, maxLines = 3) }
                     val stage = stringResource(parcel.stage.label())
                     val small = type.sub
-                    if (!names) AppText(
+                    AppText(
                         if (big && by != null) stringResource(DesignR.string.common_pair, stage, by.inside()) else stage,
                         { if (big && late) colors.error else if (trouble) colors.warn else colors.inkSoft }, style = small,
                     )
                     reminder.snoozed(world)?.let { AppText(it, { colors.inkSoft }, style = small) }
                 }
-                if (!big) Column(Modifier.widthIn(max = 132.dp), Arrangement.spacedBy(4.dp), Alignment.End) {
-                    if (by != null) AppText(by, { if (late) colors.error else colors.ink }, style = type.cardFigure, maxLines = 2, align = TextAlign.End)
-                    ReceivedButton(reminder, world, struck, enabled)
-                }
+                if (!big && by != null) AppText(by, { if (late) colors.error else colors.ink }, Modifier.widthIn(max = 132.dp), type.cardFigure, maxLines = 2, align = TextAlign.End)
             }
-            // The line above says the step already, for TalkBack and at 200% text.
-            if (!trouble) StepLine(
-                stops.map { stringResource(it) }, parcel.stage.ordinal, if (names) Modifier.padding(top = 4.dp) else Modifier.padding(top = 4.dp).clearAndSetSemantics { },
-                rider = CategoryIcon.Shopping.ref, showNames = names,
-            )
+            Row(Modifier.fillMaxWidth().padding(top = if (trouble) 8.dp else 2.dp), Arrangement.spacedBy(12.dp, Alignment.End), Alignment.Bottom) {
+                // The words above say the step already, also for TalkBack.
+                if (!trouble) StepLine(
+                    stops.map { stringResource(it) }, parcel.stage.ordinal, Modifier.weight(1f).clearAndSetSemantics { }, rider = CategoryIcon.Shopping.ref, showNames = false,
+                )
+                if (!ownRow) DeliveredButton(reminder, world, struck, enabled)
+            }
             if (code != null) DoorCode(code, brown, Modifier.padding(top = 8.dp))
-            if (big) Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.End) { ReceivedButton(reminder, world, struck, enabled) }
+            if (ownRow) Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.End) { DeliveredButton(reminder, world, struck, enabled) }
         }
     }
 }
 
 @Composable
-private fun ReceivedButton(reminder: Reminder, world: CardWorld, struck: () -> Float, enabled: Boolean) {
+private fun DeliveredButton(reminder: Reminder, world: CardWorld, struck: () -> Float, enabled: Boolean) {
     val haptics = AppTheme.haptics
-    val spoken = stringResource(if (reminder.returned) R.string.plan_mark_done_named else R.string.plan_mark_received_named, reminder.title)
-    SmallButton(reminder.finishWord(), { if (enabled) { haptics.confirm(); world.onFinish(reminder) } }, Modifier.underStamp(struck), soft = true, spoken = spoken)
+    val word = reminder.finishWord()
+    val spoken = if (reminder.returned) stringResource(R.string.plan_mark_done_named, reminder.title) else "$word, ${reminder.title}"
+    SmallButton(word, { if (enabled) { haptics.tick(); world.onFinish(reminder) } }, Modifier.underStamp(struck), soft = true, spoken = spoken)
 }
 
 /** The delivery code. A tap anywhere copies it; a long press shows it large, for the person at the door. */

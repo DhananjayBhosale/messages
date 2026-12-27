@@ -46,7 +46,6 @@ import com.dhananjaytech.messages.chat.common.phoneSaysCopied
 import com.dhananjaytech.messages.chat.common.rememberKey
 import com.dhananjaytech.messages.chat.talk.LinkSheet
 import com.dhananjaytech.messages.chat.talk.ReportSheet
-import com.dhananjaytech.messages.chat.talk.hasCode
 import com.dhananjaytech.messages.chat.talk.hiddenWhenShared
 import com.dhananjaytech.messages.chat.talk.rememberToday
 import com.dhananjaytech.messages.chat.talk.sharedMessage
@@ -84,6 +83,7 @@ import com.dhananjaytech.messages.model.ConversationAction
 import com.dhananjaytech.messages.model.MessageAction
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.ReminderKind
+import com.dhananjaytech.messages.model.hasCode
 
 @Composable
 internal fun MessageDetail(graph: AppGraph, id: MessageId, nav: DetailNav, modifier: Modifier) {
@@ -103,7 +103,7 @@ internal fun MessageDetail(graph: AppGraph, id: MessageId, nav: DetailNav, modif
                 EmptyState(stringResource(R.string.chat_message_gone), LineIcons.Message.ref, Modifier.align(Alignment.Center))
             }
             else -> LockGate(graph, state.message.conversationId, { part -> Page(modifier) { LockedPage(part, unlock, nav.back) } }, state.isPayment) {
-                LaunchedEffect(model) { model.read() }
+                LaunchedEffect(model, state.message.waiting == null) { model.read() }
                 DetailPage(graph, model, nav, state, modifier) { leaving = it }
             }
         }
@@ -135,7 +135,7 @@ private fun DetailPage(graph: AppGraph, model: DetailModel, nav: DetailNav, stat
     val ui = DetailUi(
         graph, model, nav, state, category, sims, settings, today, tint, context,
         copy = { text, secret ->
-            context.copyText(text, secret)
+            context.copyText(text, secret, message.id)
             haptics.confirm()
             if (!phoneSaysCopied) toast.show(copied)
         },
@@ -166,6 +166,8 @@ private fun DetailPage(graph: AppGraph, model: DetailModel, nav: DetailNav, stat
                     Modifier.weight(1f).verticalScroll(rememberScrollState()).widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     Arrangement.spacedBy(10.dp),
                 ) {
+                    val first = state.smsFirst(scam)
+                    if (first) OriginalCard(ui, scam)
                     if (scam || detail != null || spam) Column(Modifier.fillMaxWidth().sharedMessage(message.id), Arrangement.spacedBy(10.dp)) {
                         when {
                             scam -> ScamTop(ui, reasons)
@@ -180,10 +182,10 @@ private fun DetailPage(graph: AppGraph, model: DetailModel, nav: DetailNav, stat
                             else -> SpamButtons(ui)
                         }
                     }
-                    OriginalCard(ui, scam, alone = !scam && detail == null && !spam)
+                    if (!first) OriginalCard(ui, scam, alone = !scam && detail == null && !spam && !state.ignored)
                     if (scam) AppButton(stringResource(R.string.chat_not_a_scam), { model.notScam() }, Modifier.fillMaxWidth(), ButtonKind.Quiet, height = 54.dp)
-                    else if (!spam && (detail == null || detail is Detail.Offer)) Facts(listOf(similarOrRemind(ui)))
-                    if (!scam && detail is Detail.Otp) Facts(listOf(Fact(LineIcons.Clock.ref, colors.accentTone, stringResource(R.string.chat_delete_codes), settings.otp.autoDelete.words()) { over = DetailOver.AutoDelete }))
+                    else if (!spam && !state.ignored && (detail == null || detail is Detail.Offer)) Facts(listOf(similarOrRemind(ui)))
+                    if (!scam && detail is Detail.Otp && message.insight?.kind == MessageKind.OTP) Facts(listOf(Fact(LineIcons.Clock.ref, colors.accentTone, stringResource(R.string.chat_delete_codes), settings.otp.autoDelete.words()) { over = DetailOver.AutoDelete }))
                     Spacer(Modifier.height(glassBarTop() + 16.dp))
                 }
             }
@@ -204,9 +206,9 @@ private fun DetailPage(graph: AppGraph, model: DetailModel, nav: DetailNav, stat
             onNumber = { model.forward(listOf(it), null) { chat -> nav.openChat(chat, message.id) } },
         )
         DetailOver.AutoDelete -> AutoDeleteSheet(ui, dismiss)
-        DetailOver.Correct -> state.detail?.let { CorrectSheet(ui, it, dismiss) }
+        DetailOver.Correct -> remember { state.detail }?.let { CorrectSheet(ui, it, dismiss) }
         DetailOver.Report -> {
-            val sent = stringResource(R.string.chat_report_sent)
+            val sent = stringResource(R.string.chat_report_sending)
             ReportSheet(graph, message, { words, sim -> model.report(words, sim) { haptics.confirm(); toast.show(sent) } }, dismiss)
         }
         is DetailOver.Link -> LinkSheet(now.link, now.stranger, { model.problem = it }, { if (!phoneSaysCopied) toast.show(copied) }, dismiss)
@@ -216,7 +218,7 @@ private fun DetailPage(graph: AppGraph, model: DetailModel, nav: DetailNav, stat
 /** True when the page has no "Remind me" of its own, as a bill, a ticket, a parcel and an ordinary message have. */
 private fun needsReminder(state: DetailState): Boolean = when (state.shown) {
     is Detail.Transaction, is Detail.Balance, is Detail.Otp -> true
-    is Detail.Offer, null -> state.detail is Detail.Transaction
+    is Detail.Offer, null -> state.ignored || state.detail is Detail.Transaction
     else -> false
 }
 
@@ -270,7 +272,11 @@ private fun More(ui: DetailUi, show: (DetailOver) -> Unit) {
 @Composable
 private fun barActions(ui: DetailUi, reminds: Boolean): List<BarAction> {
     val message = ui.message
-    val copy = BarAction(LineIcons.Copy, stringResource(R.string.chat_copy_text)) { ui.copy(message.body, message.hasCode) }
+    val copy = BarAction(LineIcons.Copy, stringResource(R.string.chat_copy_text)) {
+        // Also after one tap has opened the amounts of this page.
+        val amounts = ui.settings.money.hideAmounts && message.body.withCoveredAmounts("", message.insight?.detail) != message.body
+        ui.copy(message.body, message.hasCode || amounts)
+    }
     if (message.binnedAt != null) {
         return listOf(BarAction(LineIcons.Reset, stringResource(DesignR.string.common_restore)) { ui.model.apply(MessageAction.RESTORE) }, copy)
     }

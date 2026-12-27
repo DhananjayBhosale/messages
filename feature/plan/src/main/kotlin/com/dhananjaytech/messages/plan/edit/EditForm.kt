@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.model.AppGraph
+import com.dhananjaytech.messages.model.ConversationKind
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.Reminder
@@ -17,6 +18,7 @@ import com.dhananjaytech.messages.model.ReminderAlert
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.Repeat
+import com.dhananjaytech.messages.model.reminderTitle
 import com.dhananjaytech.messages.model.isMoney
 import com.dhananjaytech.messages.plan.common.Load
 import com.dhananjaytech.messages.plan.reminders.dayOnly
@@ -32,7 +34,11 @@ import kotlinx.coroutines.flow.first
 internal const val MORNING = 9 * 60
 
 /** What the form begins with. [payment] = its words come from a payment or a bill: they stay covered while Money is locked. */
-internal data class EditStart(val reminder: Reminder, val isNew: Boolean, val payment: Boolean = false)
+internal data class EditStart(
+    val reminder: Reminder, val isNew: Boolean, val payment: Boolean = false,
+    /** What it was made from, newest first. Read with the reminder, so the sheet does not grow while it rises. */
+    val sms: List<Message> = emptyList(),
+)
 
 /**
  * The values while the user edits them. They live through a rotation. [home] is the currency of a new amount. [shown]
@@ -137,10 +143,15 @@ internal fun rememberEditStart(graph: AppGraph, id: ReminderId?, fromMessage: Me
     }.value
 
 private suspend fun find(graph: AppGraph, id: ReminderId?, fromMessage: MessageId?, day: LocalDate?, zone: ZoneId): EditStart? {
-    if (id != null) return graph.reminders.reminder(id).first()?.let { EditStart(it, isNew = false) }
+    suspend fun old(reminder: Reminder) = EditStart(reminder, isNew = false, sms = graph.ignored.messages(reminder.id).first())
+    if (id != null) return graph.reminders.reminder(id).first()?.let { old(it) }
     if (fromMessage != null) {
-        graph.reminders.forMessage(fromMessage).first()?.let { return EditStart(it, isNew = false) }
-        graph.messages.message(fromMessage).first()?.let { return EditStart(draftFrom(it, graph.clock.now(), zone), isNew = true, payment = it.isPayment) }
+        graph.reminders.forMessage(fromMessage).first()?.let { return old(it) }
+        graph.messages.message(fromMessage).first()?.let { message ->
+            val chat = graph.conversations.conversation(message.conversationId).first()
+            val hides = graph.settings.settings.value.money.hideAmounts && !message.outgoing && chat?.kind == ConversationKind.COMPANY
+            return EditStart(draftFrom(message, graph.clock.now(), zone, chat?.title.orEmpty(), hides), isNew = true, payment = message.isPayment)
+        }
     }
     val today = Instant.ofEpochMilli(graph.clock.now()).atZone(zone).toLocalDate()
     // The morning alert of today has already passed: begin with tomorrow.
@@ -165,12 +176,12 @@ private fun Message.eventKind(event: Detail.Event) = when (event.type) {
     else -> ReminderKind.EVENT
 }
 
-/** A new reminder with everything the message already says. */
-internal fun draftFrom(message: Message, now: Long, zone: ZoneId): Reminder {
+/** A new reminder with everything the message already says. [sender] is its title when the text holds a code or an amount that [hidesAmounts] covers. */
+internal fun draftFrom(message: Message, now: Long, zone: ZoneId, sender: String = "", hidesAmounts: Boolean = false): Reminder {
     val detail = message.insight?.detail
     val hint = message.insight?.reminderHint?.at
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
-    val base = blank(hint ?: today).copy(title = message.body.lineSequence().first().trim().take(60), allDay = hint == null, sourceMessageId = message.id,
+    val base = blank(hint ?: today).copy(title = message.reminderTitle(60, hidesAmounts) ?: sender, allDay = hint == null, sourceMessageId = message.id,
         alerts = listOf(ReminderAlert(0, minute(hint?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }))),
     )
     return when (detail) {

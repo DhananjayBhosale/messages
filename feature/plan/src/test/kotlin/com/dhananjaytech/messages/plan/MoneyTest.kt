@@ -1,6 +1,7 @@
 package com.dhananjaytech.messages.plan
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -52,6 +53,12 @@ class MoneyTest : Stage() {
     private fun describe(text: String) = rule.onNodeWithContentDescription(text)
     private fun AppGraph.entry(id: String): MoneyEntry? = runBlocking { money.entry(message(id)).first() }
 
+    @Test fun completedPaymentsSayWhichWayTheMoneyWent() {
+        open()
+        assertEquals("Paid", rule.onNodeWithText("−₹1,856").fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+        assertEquals("Received", rule.onNodeWithText("+₹92,500").fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+    }
+
     @Test fun hidingLeavesNoFigureAnywhere() {
         val graph = open()
         assertTrue("1,73,144" in spoken())
@@ -90,6 +97,7 @@ class MoneyTest : Stage() {
         val graph = open()
         describe("Change category of DMart, now Groceries").performClick()
         await("Always for DMart")
+        rule.onNodeWithText("Always for DMart").performClick()
         rule.onNodeWithText("Shopping").performClick()
         await("Change category of DMart, now Shopping")
         assertEquals("shopping", graph.entry("m3")!!.spendCategory)

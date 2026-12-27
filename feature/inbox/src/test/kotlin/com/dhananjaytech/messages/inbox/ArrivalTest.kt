@@ -131,6 +131,18 @@ class ArrivalTest : Stage() {
         assertEquals(10, graph.now().size)
     }
 
+    @Test fun leavingManyTabsKeepsAtMostThreePagingSubscriptions() {
+        val graph = asked()
+        home(graph)
+        for (name in listOf("Personal", "Bills", "Travel", "Services", "All")) {
+            rule.onNode(hasContentDescription(name, substring = true) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and !hasContentDescription("All tabs")).performScrollTo().performClick()
+            settle()
+        }
+        val pages = graph.now().filterKeys { it.startsWith("paged ") }
+        assertEquals(1, pages["paged all inbox"])
+        assertTrue("still subscribed: $pages", pages.values.sum() <= 3)
+    }
+
     /** A normal start: the messages were sorted long ago. */
     @Test fun aLaterStart() {
         memory().edit().putBoolean("sorted", true).commit()

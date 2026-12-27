@@ -46,8 +46,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 
 private val AGES = listOf(7, 30, 90, 180, 365)
-/** Money and bills are needed for the tax and for complaints, so they stay for at least a year. */
-private fun agesFor(category: CategoryId) = if (category == CategoryId.MONEY || category == CategoryId.BILLS) listOf(365) else AGES
+/** Money and bills are needed for the tax and for complaints, so they stay for at least a year. The tabs of spending categories hold payments too. */
+private fun agesFor(category: CategoryId) = if (category == CategoryId.MONEY || category == CategoryId.BILLS || category.value.startsWith("spend-")) listOf(365) else AGES
 
 /** What people write is never deleted by a rule. */
 private val Category.mayBeCleaned get() = holdsMessages && id != CategoryId.PERSONAL

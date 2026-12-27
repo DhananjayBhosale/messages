@@ -1,11 +1,14 @@
 package com.dhananjaytech.messages.inbox
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.paging.Pager
@@ -65,6 +68,27 @@ class BigListTest : Stage() {
     }
 
     private fun rows() = rule.onAllNodes(hasContentDescription("Person ", substring = true) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)).fetchSemanticsNodes().size
+
+    @Test fun returningToAnEvictedTabRestoresAnIndexPastTheFirstPage() {
+        val (graph, _) = big()
+        home(graph, waitFor = "Person 0,")
+        fun tab(name: String) {
+            rule.onNode(hasContentDescription(name, substring = true) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).performScrollTo().performClick()
+            rule.waitForIdle()
+        }
+        tab("Personal")
+        await("Person 0,", true)
+        val list = rule.onAllNodes(hasScrollToIndexAction()).let { all -> all[all.fetchSemanticsNodes().indexOfFirst { SemanticsProperties.VerticalScrollAxisRange in it.config }] }
+        list.performScrollToIndex(125)
+        await("Person 125,", true)
+        list.performScrollToIndex(170)
+        await("Person 170,", true)
+        tab("Travel")
+        tab("Services")
+        tab("Bills")
+        tab("Personal")
+        await("Person 170,", true)
+    }
 
     @Test fun aLongListStaysLight() {
         val (graph, many) = big()

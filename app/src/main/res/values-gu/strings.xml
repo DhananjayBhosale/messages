@@ -2,6 +2,11 @@
 <!-- Generated from the translation table of this language. -->
 <resources>
     <string name="settings_not_stored">ફોન ભરાઈ ગયો છે. તમારા ફેરફાર સેવ કરવા જગ્યા ખાલી કરો.</string>
+    <string name="update_there">નવું અપડેટ ઉપલબ્ધ છે</string>
+    <string name="update_now">અપડેટ કરો</string>
+    <string name="update_later">પછીથી</string>
+    <string name="update_ready">અપડેટ ડાઉનલોડ થઈ ગયું છે</string>
+    <string name="update_restart">અપડેટ કરવા ફરી શરૂ કરો</string>
     <plurals name="undo_done">
         <item quantity="one">થઈ ગયું</item>
         <item quantity="other">થઈ ગયું</item>
@@ -29,6 +34,10 @@
     <plurals name="undo_read">
         <item quantity="one">વાંચેલું કર્યું</item>
         <item quantity="other">%1$d વાંચેલા કર્યા</item>
+    </plurals>
+    <plurals name="undo_ignored">
+        <item quantity="one">અવગણ્યું</item>
+        <item quantity="other">%1$d અવગણ્યા</item>
     </plurals>
     <plurals name="undo_pin">
         <item quantity="one">પિનમાં ફેરફાર થયો</item>

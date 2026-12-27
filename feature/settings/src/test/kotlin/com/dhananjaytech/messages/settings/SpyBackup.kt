@@ -27,6 +27,10 @@ internal class SpyBackup(private val base: BackupRepository) : BackupRepository 
 
     var driveReady = true
     override val isDriveSetUp get() = driveReady
+    var signIns = 0
+    /** Google's window: the user chooses an account at once. */
+    override fun signInToDrive(email: String?) { signIns++; signedIn() }
+    override suspend fun setDriveAccount(account: String?) { base.setDriveAccount(account); flow.update { it.copy(driveAccount = account, lastDriveAt = null) } }
     fun signedIn() = flow.update { it.copy(driveAccount = "asha@example.com", lastDriveAt = it.lastLocalAt) }
 
     var cancels = 0
@@ -35,6 +39,9 @@ internal class SpyBackup(private val base: BackupRepository) : BackupRepository 
     var dropped = 0
     /** Not null = the file has this password. */
     var locked: String? = null
+    /** Not null = the backup cannot be read, for this reason. */
+    var unreadable: BackupError? = null
+    var prepared = 0
     private var end = CompletableDeferred<Unit>()
 
     val targets = mutableListOf<BackupTarget>()
@@ -76,16 +83,19 @@ internal class SpyBackup(private val base: BackupRepository) : BackupRepository 
     override fun cancel() { cancels++; finish(null) }
 
     override suspend fun prepareRestore(uri: String?, secret: String?): RestorePreview? {
+        prepared++
+        unreadable?.let { jobFailed(it); return null }
         if (locked != null && secret != locked) {
             jobFailed(if (secret == null) BackupError.PASSWORD_NEEDED else BackupError.WRONG_PASSWORD)
             return null
         }
         flow.update { it.copy(error = null, jobError = null) }
-        return base.prepareRestore(uri, secret).also { open.value = ImportResult(0, 0, 0) }
+        return base.prepareRestore(uri, secret)
     }
 
-    val withSettings = mutableListOf<Boolean>()
-    override suspend fun startRestore(withSettings: Boolean) {
+    val withSettings = mutableListOf<Boolean?>()
+    override suspend fun startRestore(withSettings: Boolean?) {
+        open.value = ImportResult(0, 0, 0)
         this.withSettings += withSettings
         started++
         end = CompletableDeferred()
@@ -105,7 +115,7 @@ internal class SpyBackup(private val base: BackupRepository) : BackupRepository 
     fun twoPhones() {
         signedIn()
         val at = flow.value.lastLocalAt!!
-        copies = listOf(DriveCopy("a", "Pixel 9", at, 4_600_000, locked = false, thisPhone = true), DriveCopy("b", "Galaxy A54", at - 9 * 86_400_000L, 3_100_000, locked = true, thisPhone = false))
+        copies = listOf(DriveCopy("a", "Pixel 9", at, 4_600_000, locked = true, thisPhone = true), DriveCopy("b", "Galaxy A54", at - 9 * 86_400_000L, 3_100_000, locked = true, thisPhone = false))
     }
 
     /** The restore that runs reaches its end. */
@@ -117,6 +127,10 @@ internal class SpyBackup(private val base: BackupRepository) : BackupRepository 
     }
 
     private fun jobFailed(error: BackupError) = flow.update { it.copy(running = null, jobError = error, error = error) }
+
+    /** Not null = the file that is imported cannot be read. */
+    var badImport: BackupError? = null
+    override suspend fun importFile(uri: String) = base.importFile(uri).also { badImport?.let(::jobFailed) }
 
     /** The restore that runs fails. As in the real engine it stays open, so that it can go on. */
     fun restoreFails(error: BackupError) { jobFailed(error); end.complete(Unit) }

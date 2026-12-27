@@ -104,8 +104,8 @@ internal fun rememberSlidingMarker(selected: Int): SlidingMarker {
                 return@collect
             }
             val forward = place.left > marker.left.targetValue
-            launch { marker.left.animateTo(place.left, motion.spring(if (forward) Springs.LensLandTrail else Springs.LensLandLead)) }
-            launch { marker.right.animateTo(place.right, motion.spring(if (forward) Springs.LensLandLead else Springs.LensLandTrail)) }
+            launch { marker.left.animateTo(place.left, motion.spring(if (forward) Springs.LensFollowTrail else Springs.Indicator)) }
+            launch { marker.right.animateTo(place.right, motion.spring(if (forward) Springs.Indicator else Springs.LensFollowTrail)) }
         }
     }
     return marker

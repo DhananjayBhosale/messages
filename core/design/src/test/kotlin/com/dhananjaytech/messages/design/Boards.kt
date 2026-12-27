@@ -42,8 +42,12 @@ import com.dhananjaytech.messages.design.motion.RollingText
 import com.dhananjaytech.messages.design.motion.Stamp
 import com.dhananjaytech.messages.design.motion.StrikeText
 import com.dhananjaytech.messages.design.theme.AccentSwatch
+import com.dhananjaytech.messages.design.text.withPay
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.defaultSimColour
+
+/** What the code of a payment is for. */
+internal val MyntraPay = "₹2,499 at Myntra".withPay("₹2,499", "Myntra")
 
 // Every name, number and message here is invented.
 
@@ -112,7 +116,7 @@ internal fun Inbox(copied: Boolean = false, composeOpen: Boolean = true) {
                 trailing = { Box(Modifier.size(48.dp).tap("All categories") {}, Alignment.Center) { AppIcon(LineIcons.Grid, tint = AppTheme.colors.inkSoft) } },
             )
             Column(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), Arrangement.spacedBy(10.dp)) {
-                CodeTicket("₹2,499 at Myntra", "482 916", "HDFC Bank · 4:08 left", {}, timeLeft = 0.82f, copied = copied)
+                CodeTicket(MyntraPay, "482 916", "HDFC Bank · 4:08 left", {}, timeLeft = 0.82f, copied = copied)
                 AppCard {
                     SectionBand("Pinned", action = "Select")
                     MessageRow("Aai", AnnotatedString("Reach by 1, everyone is coming for lunch"), "9:32 AM", { Avatar("Aai", size = AppTheme.sizes.avatar) }, {}, unread = 2, pinned = true, sim = Airtel)

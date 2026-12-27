@@ -26,6 +26,12 @@ internal object MessageKey {
         return hash("M", time, direction(mms.box), text, people(mms), mms.parts.filter { it.contentType.isMedia() }.joinToString("\n") { it.label })
     }
 
+    /**
+     * The name that this app gave to a picture message before it was sent. The network's own name comes later, so a backup
+     * made in between has another key for the same message. Null for a message of another app: its name may not be unique.
+     */
+    fun sent(mms: MmsRecord): String? = mms.transactionId?.takeIf { mms.box != Box.INBOX && OWN_NAME.matches(it) }
+
     /** The sender, or the receivers. The addresses first: they come back the same, the chat's list depends on another table. */
     private fun people(mms: MmsRecord): String {
         val own = mms.addresses.filter { (it.type == MMS_FROM) == (mms.box == Box.INBOX) }.map { it.address }
@@ -58,6 +64,9 @@ internal object MessageKey {
         return ByteBuffer.wrap(digest.digest()).long
     }
 
+    /** As `Outbox` in `:core:telephony` makes it. */
+    private val OWN_NAME = Regex("M[0-9a-f]{32}")
+
     /** Between the people of one SMS in Android's store. */
     const val SEVERAL = ';'
 }
@@ -71,6 +80,11 @@ internal class KnownMessages(expected: Int = 0) {
     private var keys = LongArray(capacityFor(expected))
     private var refs = LongArray(keys.size)
     private val oldKeys = HashMap<Long, MessageRef>()
+    /** What each picture message of the file is on this phone, by its key in the file, in the order of the file. Its key here can be another one. */
+    private val ofFile = HashMap<Long, ArrayList<MessageRef?>>()
+    /** The keys of our own picture messages, by [MessageKey.sent], and the name of each such row. */
+    private val sentKeys = HashMap<String, List<Long>>()
+    private val names = HashMap<MessageRef, String>()
     var size = 0
         private set
 
@@ -87,21 +101,49 @@ internal class KnownMessages(expected: Int = 0) {
     }
 
     /** The first copy that was not taken yet. Null = the phone has no more of them. */
-    fun take(key: Long): MessageRef? {
+    fun take(key: Long): MessageRef? = take(key) { true }
+
+    private inline fun take(key: Long, fits: (MessageRef) -> Boolean): MessageRef? {
         var at = start(key)
         while (refs[at] != EMPTY) {
-            if (keys[at] == key && refs[at] and TAKEN == 0L) { refs[at] = refs[at] or TAKEN; return refOf(refs[at]) }
+            if (keys[at] == key && refs[at] and TAKEN == 0L) refOf(refs[at])?.takeIf(fits)?.let { refs[at] = refs[at] or TAKEN; return it }
             at = after(at)
         }
         return null
     }
 
+    /**
+     * The copy on the phone also when only one side knows the network's name. A copy with the very same key comes first.
+     * Two photos of one second can have one key, so a row with another name of ours is another message.
+     */
+    fun take(mms: MmsRecord): MessageRef? {
+        val key = MessageKey.of(mms)
+        val name = MessageKey.sent(mms) ?: return take(key) { it !in names } ?: take(key)
+        val keys = sentKeys[name].orEmpty().sortedBy { it != key }
+        return keys.firstNotNullOfOrNull { k -> take(k) { names[it] == name } } ?: take(key) { it !in names }
+    }
+
     /** For a link to a message, such as the bill of a reminder: files from before have another key for some messages. */
-    fun findLinked(key: Long, copy: Int = 0): MessageRef? = find(key, copy) ?: oldKeys[key]
+    fun findLinked(key: Long, copy: Int = 0): MessageRef? {
+        // One that could not be written gives no link: another photo of the same second would be the wrong one.
+        ofFile[key]?.let { if (copy < it.size) return it[copy] }
+        return find(key, copy) ?: oldKeys[key]
+    }
+
+    /** Call it for every picture message of the file. [ref] null = it could not be written. */
+    fun note(mms: MmsRecord, ref: MessageRef?) { ofFile.getOrPut(MessageKey.of(mms)) { ArrayList(1) } += ref }
 
     fun add(sms: SmsRecord, ref: MessageRef, taken: Boolean = false) {
         add(MessageKey.of(sms), ref, taken)
         MessageKey.old(sms)?.let { oldKeys.putIfAbsent(it, ref) }
+    }
+
+    fun add(mms: MmsRecord, ref: MessageRef, taken: Boolean = false) {
+        val key = MessageKey.of(mms)
+        add(key, ref, taken)
+        val name = MessageKey.sent(mms) ?: return
+        sentKeys[name] = sentKeys[name].orEmpty() + key
+        names[ref] = name
     }
 
     /** [taken] = it was just written for a message of the file. */
@@ -143,7 +185,7 @@ internal class KnownMessages(expected: Int = 0) {
         suspend fun of(store: MessageStore): KnownMessages {
             val known = KnownMessages(store.counts().total)
             store.readSms { group -> group.forEach { known.add(it.sms, it.ref) } }
-            store.readMms { known.add(MessageKey.of(it.mms), it.ref) }
+            store.readMms { known.add(it.mms, it.ref) }
             return known
         }
     }

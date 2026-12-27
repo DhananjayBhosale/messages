@@ -2,8 +2,11 @@ package com.dhananjaytech.messages.backup
 
 import com.dhananjaytech.messages.backup.appdata.MessageMarks
 import com.dhananjaytech.messages.backup.format.BackupReader
+import com.dhananjaytech.messages.backup.format.FORMAT
 import com.dhananjaytech.messages.backup.format.Limits
 import com.dhananjaytech.messages.backup.format.MessageVisitor
+import com.dhananjaytech.messages.backup.local.BackupFiles
+import com.dhananjaytech.messages.backup.local.DocumentsFolder
 import com.dhananjaytech.messages.backup.store.MessageRef
 import com.dhananjaytech.messages.model.CategoryId
 import kotlinx.coroutines.runBlocking
@@ -50,6 +53,14 @@ class BackupFormatTest {
         assertContentEquals(picture(100_000), read.mms[0].second.single())
         assertEquals(listOf(11, 2, 1), listOf(manifest.sms, manifest.mms, manifest.pictures))
         assertEquals(100_000, manifest.pictureBytes)
+    }
+
+    /** Backups made under an older name of the app must open, so nothing here may follow the name. */
+    @Test fun `files, folder and format do not have the name of the app`() {
+        assertEquals("sms-backup-20261225-030000-4f9c2a.zip", BackupFiles.name(1_798_167_600_000, "4f9c2a", locked = false))
+        assertEquals("sms-backup-20261225-030000-4f9c2a.smsbackup", BackupFiles.name(1_798_167_600_000, "4f9c2a", locked = true))
+        assertTrue(DocumentsFolder.NAME.endsWith("/Messages")) // "Documents" comes from Android
+        assertEquals("sms-backup", FORMAT)
     }
 
     @Test fun `an empty phone gives a valid backup`() = runBlocking { assertEquals(0, readAll(FakePhone().write()).second.messages) }

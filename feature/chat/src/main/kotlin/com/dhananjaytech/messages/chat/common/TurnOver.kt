@@ -38,6 +38,7 @@ import com.dhananjaytech.messages.chat.talk.BubbleText
 import com.dhananjaytech.messages.design.motion.Springs
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.mixInto
+import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.model.MessageId
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineStart
@@ -104,7 +105,7 @@ internal fun TurnOver(turned: MutableState<Boolean>, front: @Composable (Modifie
 
 /** The back of a ticket: the SMS as it arrived. */
 @Composable
-internal fun TicketBack(text: String, color: Color, modifier: Modifier = Modifier, radius: Dp = AppTheme.shapes.ticketRadius) {
+internal fun TicketBack(text: String, color: Color, modifier: Modifier = Modifier, radius: Dp = AppTheme.shapes.ticketRadius, code: Detail.Otp? = null) {
     val colors = AppTheme.colors
     Column(
         modifier.fillMaxWidth().drawBehind {
@@ -114,5 +115,5 @@ internal fun TicketBack(text: String, color: Color, modifier: Modifier = Modifie
             drawRoundRect(color.copy(alpha = 0.42f), Offset(line / 2, line / 2), Size(size.width - line, size.height - line), r, Stroke(line))
         }.padding(horizontal = 18.dp, vertical = 14.dp),
         Arrangement.Center,
-    ) { BubbleText(text, colors.ink, 1f, style = AppTheme.type.body, onLink = null) }
+    ) { BubbleText(text, colors.ink, 1f, style = AppTheme.type.body, code = code, ground = color.mixInto(colors.card, 0.10f), onLink = null) }
 }

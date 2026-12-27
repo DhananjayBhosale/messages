@@ -2,6 +2,7 @@ package com.dhananjaytech.messages.telephony
 
 import android.app.RemoteInput
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import com.dhananjaytech.messages.model.Draft
 import com.dhananjaytech.messages.model.MessageId
@@ -23,7 +24,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -224,6 +228,65 @@ class DraftTest {
         runBlocking { composer.send(request()) }
         assertEquals(1, radio.sent.size)
         assertNull(draft)
+    }
+
+    /** Where the finished picture messages go. A file in the place of the folder refuses every write, as a full disk does. */
+    private fun <T> noRoomForPictures(work: () -> T): T {
+        val folder = File(phone.app.filesDir, "mms").apply { deleteRecursively(); writeText("") }
+        try { return work() } finally { folder.delete() }
+    }
+
+    @Test fun `there is no room for the pictures - Send says that the phone is full, and text and pictures stay`() {
+        val picture = phone.picked(byteArrayOf(1, 2, 3), "application/pdf", "ticket.pdf")
+        val ticket = request("The ticket").copy(attachments = listOf(picture))
+        ports.drafts.value += chat.id to Draft("The ticket", listOf(picture))
+        val error = noRoomForPictures { runCatching { runBlocking { composer.send(ticket) } }.exceptionOrNull() }
+        assertTrue(error is java.io.IOException, "the page knows this one as a full phone: $error")
+        assertEquals(Draft("The ticket", listOf(picture)), draft)
+        assertTrue(waiting().isEmpty() && radio.mms.isEmpty())
+        runBlocking { composer.send(ticket) }
+        assertEquals(1, radio.mms.size)
+        assertNull(draft)
+    }
+
+    @Test fun `a cloud does not give the picture - Send ends, text and picture stay, and what comes late is not sent`() {
+        for (opens in listOf(true, false)) {
+            val goOn = CountDownLatch(1)
+            val closed = CountDownLatch(1)
+            val picture = phone.picked(byteArrayOf(1, 2, 3), "application/pdf", "ticket.pdf")
+            val slow = object : ByteArrayInputStream(byteArrayOf(1, 2, 3)) {
+                override fun read(b: ByteArray, off: Int, len: Int): Int { if (opens) goOn.await(); return super.read(b, off, len) }
+                override fun close() = closed.countDown()
+            }
+            shadowOf(phone.app.contentResolver).registerInputStreamSupplier(Uri.parse(picture.uri)) { if (!opens) goOn.await(); slow }
+            val ticket = request("The ticket $opens").copy(attachments = listOf(picture))
+            ports.drafts.value += chat.id to Draft(ticket.body, listOf(picture))
+            phone.telephony.fitter.patience = 300
+            val error = runCatching { runBlocking { composer.send(ticket) } }.exceptionOrNull()
+            assertTrue(error != null && error !is java.io.IOException, "not sent, and the phone is not full: $error")
+            if (opens) assertTrue(closed.await(5, TimeUnit.SECONDS), "nobody holds the file any more")
+            goOn.countDown()
+            assertTrue(closed.await(5, TimeUnit.SECONDS))
+            Thread.sleep(200)
+            assertEquals(Draft(ticket.body, listOf(picture)), draft)
+            assertTrue(waiting().isEmpty())
+            assertEquals(if (opens) 0 else 1, radio.mms.size)
+            phone.telephony.fitter.patience = 60_000
+            phone.picked(byteArrayOf(1, 2, 3), "application/pdf", "ticket.pdf")
+            runBlocking { composer.send(ticket) }
+            assertEquals(if (opens) 1 else 2, radio.mms.size)
+            assertNull(draft)
+        }
+    }
+
+    @Test fun `a picture that cannot be read - nothing is sent, and the draft stays with its picture`() {
+        val gone = phone.picked(byteArrayOf(1), "application/pdf", "ticket.pdf").copy(uri = "content://gone.example/1")
+        val request = request("The ticket").copy(attachments = listOf(gone))
+        val draft = Draft("The ticket", listOf(gone))
+        ports.drafts.value += request.conversationId to draft
+        assertTrue(runCatching { runBlocking { composer.send(request) } }.isFailure)
+        assertTrue(phone.telephony.outbox.waitingOrRefused().isEmpty())
+        assertEquals(draft, runBlocking { composer.draft(request.conversationId).first() })
     }
 
     @Test fun `the disk gets full after the message is in the outbox - no error, or the user sends it twice`() {

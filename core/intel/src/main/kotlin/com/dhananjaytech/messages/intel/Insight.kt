@@ -232,6 +232,8 @@ data class SmsInsight(
     val engineVersion: Int,
     /** What a bank, card company or wallet says about the user's own account or card in this message. */
     val account: AccountHint? = null,
+    /** What a message is about that is no payment, in the names of `Detail.Transaction.spendCategory`: "Health" for an appointment at a hospital. Null when no rule says it. */
+    val topic: String? = null,
 )
 
 /** [CARD] and [ACCOUNT]: the message does not say which sort of card or bank account it is. */

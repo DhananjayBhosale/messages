@@ -164,7 +164,11 @@ internal fun CompareStage(seam: Seam, source: String, active: Boolean, modifier:
     val colors = AppTheme.colors
     val motion = AppTheme.motion
     val haptics = AppTheme.haptics
-    LaunchedEffect(active, motion.level) { if (active) seam.sweep(motion) }
+    LaunchedEffect(active, motion.level) {
+        if (active && motion.full) seam.sweep(motion)
+        else if (active) seam.finish(motion)
+        else if (seam.swept) seam.hold()
+    }
 
     val label = stringResource(R.string.start_compare)
     val state = stringResource(R.string.start_compare_state, seam.sorted, seam.rows.size)

@@ -45,11 +45,9 @@ import com.dhananjaytech.messages.model.Message
 
 /** The words of a scam: its links are closed, and [marked] shows in red what gives it away. Nothing here moves. */
 @Composable
-internal fun ScamText(message: Message, ink: Color, modifier: Modifier = Modifier, scale: Float = 1f, marked: Boolean = false, onLink: ((TextLink) -> Unit)?) {
+internal fun ScamText(message: Message, /** Its words as the screen shows them; amounts can be covered. */ body: String, ink: Color, modifier: Modifier = Modifier, scale: Float = 1f, marked: Boolean = false, onLink: ((TextLink) -> Unit)?) {
     val colors = AppTheme.colors
-    val body = message.body
-    val letters = AppTheme.type.bubble.fontSize * scale
-    val style = AppTheme.type.bubble.copy(fontSize = letters, lineHeight = letters * 1.62f)
+    val style = AppTheme.type.bubble.let { it.copy(fontSize = it.fontSize * scale, lineHeight = it.fontSize * scale * 1.62f) }
     val find = LocalFind.current()
     val label = stringResource(R.string.chat_link_blocked)
     val links = remember(body) { findLinks(body).filter { it.kind == LinkKind.WEB } }
@@ -61,7 +59,8 @@ internal fun ScamText(message: Message, ink: Color, modifier: Modifier = Modifie
             fun words(until: Int) {
                 val shift = length - from
                 append(body, from, until)
-                if (marked) message.insight?.scamSpans.orEmpty().forEach { span ->
+                // The places belong to the words as they came.
+                if (marked && body == message.body) message.insight?.scamSpans.orEmpty().forEach { span ->
                     val start = maxOf(span.first, from)
                     val end = minOf(span.last + 1, until)
                     if (start < end) {

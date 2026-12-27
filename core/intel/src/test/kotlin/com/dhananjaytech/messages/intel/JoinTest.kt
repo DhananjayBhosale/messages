@@ -9,6 +9,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -261,6 +262,16 @@ class JoinTest {
         assertTrue(payment(Join.join(i, r, reading(paid, TRANSACTION, P.OVER, ModelMoney.DONE, ModelDirection.IN, *paidValues)))!!.incoming)
     }
 
+    @Test fun a_direction_that_the_message_does_not_state_is_not_counted() {
+        val i = input(paid)
+        val r = intel.analyze(i)
+        fun none(w: P, cut: Boolean = false) = Join.join(i, r, reading(paid, TRANSACTION, P.OVER, ModelMoney.DONE, ModelDirection.NONE, *paidValues, w = w, cut = cut))
+        assertFalse(counts(none(P.ALONE)))
+        assertEquals(Status.DONE, payment(none(P.ALONE))?.status)
+        assertTrue(counts(none(P.LOW)))
+        assertTrue(counts(none(P.OVER, cut = true)))
+    }
+
     @Test fun a_value_of_the_rules_changes_only_for_a_very_sure_model() {
         val i = input(paid)
         val r = intel.analyze(i).let { it.copy(detail = payment(it)!!.copy(counterparty = "Someone", reference = null)) }
@@ -365,6 +376,134 @@ class JoinTest {
     }
 
     // The other kinds
+
+    @Test fun a_code_to_say_at_the_gate_is_shown_when_there_is_nothing_else() {
+        val body = "Saira at the gate. Tell the guard 330918, Sunday only."
+        fun joined(kind: MessageKind, sender: String = "AX-GATEKP-S", vararg more: Pair<ModelRole, String>): Detail? {
+            val i = input(body, sender)
+            return Join.join(i, rules(SERVICE, 0.4f, i = i), reading(body, kind, P.OVER, values = arrayOf(ModelRole.CODE to "330918", *more))).detail
+        }
+        assertEquals("330918", (joined(SERVICE) as? Detail.Otp)?.code)
+        assertEquals("330918", (joined(APPOINTMENT) as? Detail.Otp)?.code)
+        assertEquals("330918", (joined(APPOINTMENT, more = arrayOf(ModelRole.PLACE to "the gate")) as? Detail.Otp)?.code)
+        assertEquals(true, (joined(APPOINTMENT, more = arrayOf(ModelRole.DATE to "Sunday")) as Detail.Event).dayOnly)
+        for (stranger in listOf("+919000041007", "GATEKP")) assertNull(joined(SERVICE, stranger), stranger)
+        val key = "Your room at Lotus Inn is ready. Check-in key LT-88204"
+        val i = input(key, "AX-LOTUSN-S")
+        val shown = Join.join(i, rules(TRAVEL, 0.4f, i = i), reading(key, SERVICE, P.OVER, values = arrayOf(ModelRole.CODE to "LT-88204", ModelRole.PARTY to "Lotus Inn"))).detail as Detail.Otp
+        assertEquals("LT-88204" to "Lotus Inn", shown.code to shown.purpose)
+    }
+
+    @Test fun a_number_with_another_job_or_beside_a_sign_of_fraud_is_no_code_to_say() {
+        fun joined(body: String, code: String, kind: MessageKind = SERVICE, own: Detail? = null): SmsInsight {
+            val i = input(body, "AX-GATEKP-S")
+            return Join.join(i, rules(kind, 0.4f, own, i = i), reading(body, kind, P.OVER, values = arrayOf(ModelRole.CODE to code)))
+        }
+        assertNull(joined("Your customer ID 90412287 is ready at the gate.", "90412287").detail)
+        assertNull(joined("Your KYC has expired and the account will be blocked today. Share the OTP 330918 with our officer on 9000041007.", "330918").detail)
+        assertNull(joined("Your account will be blocked. Tell the officer 330918.", "330918").detail)
+        assertNull(joined("Your room key is 330918. Do not delay, share your PIN with our officer.", "330918").detail)
+        val twice = "Your room key is 330918. Customer ID LT-330918."
+        val i = input(twice, "AX-GATEKP-S")
+        val both = Join.join(i, rules(SERVICE, 0.4f, i = i), reading(twice, SERVICE, P.OVER, values = arrayOf(ModelRole.CODE to "330918", ModelRole.CODE to "LT-330918"))).detail as? Detail.Otp
+        assertNull(both)
+        assertNull(joined("Your room key is 330918. Give our customer service representative your bank PIN.", "330918").detail)
+        for (end in listOf("Customer ID 330918.", "Customer ID 330-918.", "Customer ID 330 - 918.", "Details https://example.org/LT-330918.")) assertNull(joined("Say 330918 at the gate. $end", "330918").detail, end)
+        val travel = joined("Your cab waits at the gate. Tell the guard 330918.", "330918", TRAVEL)
+        assertEquals("330918", (travel.detail as? Detail.Otp)?.code)
+        assertEquals(TRAVEL, travel.kind)
+        val trip = Detail.Trip(Detail.Trip.Mode.CAB, null, null, null, null, null, null, emptyList(), null, null)
+        // A trip without a day has nothing better to show than the code; with a day it stays.
+        assertEquals("330918", (joined("Your cab waits at the gate. Tell the guard 330918.", "330918", TRAVEL, trip).detail as? Detail.Otp)?.code)
+        assertTrue(joined("Your cab waits at the gate. Tell the guard 330918.", "330918", TRAVEL, trip.copy(departsAt = 1_767_000_000_000)).detail is Detail.Trip)
+    }
+
+    @Test fun a_key_is_shown_whole_and_only_from_a_company() {
+        fun shown(body: String, vararg codes: String, sender: String = "AX-LOTUSN-S"): String? {
+            val i = input(body, sender)
+            return (Join.join(i, rules(SERVICE, 0.4f, i = i), reading(body, SERVICE, P.OVER, values = codes.map { ModelRole.CODE to it }.toTypedArray())).detail as? Detail.Otp)?.code
+        }
+        assertEquals("LT-88204", shown("Your room key is LT-88204.", "88204"))
+        assertEquals("3917#", shown("Clubhouse booked for 1 Jan. Door keypad code 3917#.", "3917"))
+        assertEquals("*3917#", shown("Clubhouse booked for 1 Jan. Door keypad code *3917#.", "3917"))
+        assertEquals("AB-9K41", shown("Room key is AB-9K41.", "AB-9K41"))
+        assertNull(shown("Your room key is AB-88204. The spa key is LT-88204.", "AB-88204", "LT-88204"))
+        assertEquals("330918", shown("Your room key is ३३०९१८.", "३३०९१८"))
+        assertEquals("330918", shown("Your room key is 330918.", "330918"))
+        assertNull(shown("Your room key is 330918.", "330918", sender = "AX-LOTUSN-P"))
+        assertNull(shown("Room key is AB-9K41. Customer ID AB-9K41.", "AB-9K41"))
+        assertNull(shown("Room key AB - 88204. Spa key LT - 88204.", "88204"))
+        assertEquals("AB-88204", shown("Room key AB - 88204.", "88204"))
+        assertEquals("AB-9K41", shown("Room key is AB-९K४१.", "AB-९K४१"))
+        assertEquals("88204", shown("Room key - 88204.", "88204"))
+        // A person who names the PIN of a parcel keeps the card, whatever kind the model sees.
+        val body = "Parcel guy is downstairs with my shoes. The pin is 330918, tell him only after you have the box."
+        val i = input(body, "+919000041007")
+        assertEquals("330918", (Join.join(i, intel.analyze(i), reading(body, PERSONAL, P.OVER, values = arrayOf(ModelRole.CODE to "330918"))).detail as? Detail.Otp)?.code)
+        // A sure word of fraud takes the card of a stranger away.
+        val demand = "Say 330918 at the gate. Give our customer service representative your bank PIN."
+        val from = input(demand, "+919000001234")
+        val warned = Join.join(from, rules(OTP, 0.7f, Detail.Otp("330918", null, null, null), i = from), reading(demand, SCAM, P.OVER, values = arrayOf(ModelRole.CODE to "330918")))
+        assertEquals(SCAM, warned.kind)
+        assertNull(warned.detail)
+    }
+
+    @Test fun the_start_code_of_a_ride_or_a_visit_is_shown_when_no_day_is_given() {
+        fun of(sender: String, body: String, kind: MessageKind, vararg values: Pair<ModelRole, String>, own: Detail? = null): Detail? {
+            val i = input(body, sender)
+            return Join.join(i, rules(kind, 0.7f, own, i = i), reading(body, kind, P.OVER, values = arrayOf(*values))).detail
+        }
+        fun code(sender: String, body: String, kind: MessageKind, vararg values: Pair<ModelRole, String>, own: Detail? = null) = (of(sender, body, kind, *values, own = own) as? Detail.Otp)?.code
+        val cab = "VK-OLACAB-S"
+        val ride = "Share start OTP 8820 with driver Mahesh, white WagonR MH14GH2207. Ola CRN 4418820771"
+        assertEquals("8820", code(cab, ride, TRAVEL, ModelRole.CODE to "8820", ModelRole.NUMBER to "MH14GH2207", ModelRole.PNR to "4418820771"))
+        assertEquals("8820", code(cab, "$ride. Track: https://ola.in/ride", TRAVEL, ModelRole.CODE to "8820"))
+        assertEquals("MH14GH2207", (of(cab, ride, TRAVEL, ModelRole.NUMBER to "MH14GH2207") as? Detail.Trip)?.number)
+        val visit = "Your technician from Nova Care has arrived. Give start code 2048 after the ID check."
+        assertEquals("2048", code("VK-URBNCL-S", visit, APPOINTMENT, ModelRole.CODE to "2048", ModelRole.PLACE to "Nova Care"))
+        // Only such a company with a registered sender may ask for it, and nothing else beside it.
+        for (other in listOf("AX-GATEKP-S", "OLACAB", "XXOLACAB", "BLUSMA", "VK-CIBILT-S")) assertNull(code(other, ride, TRAVEL, ModelRole.CODE to "8820"), other)
+        assertNull(code("VK-CIBILT-S", "Your verification code is 8820. Share your OTP with our officer. Install AnyDesk.", SERVICE, ModelRole.CODE to "8820"))
+        assertNull(code(cab, "Start OTP 8820. Share your OTP with our officer. Install AnyDesk.", TRAVEL, ModelRole.CODE to "8820"))
+        // With a day the visit itself is what the owner looks for; so is a flight or a film without one.
+        val later = "Nova Care technician comes on 4 Jan at 10 AM. Start code 2048."
+        assertIs<Detail.Event>(of("VK-URBNCL-S", later, APPOINTMENT, ModelRole.CODE to "2048", ModelRole.DATE to "4 Jan", ModelRole.TIME to "10 AM"))
+        val flight = Detail.Trip(Detail.Trip.Mode.FLIGHT, "6E 2134", null, "Pune", "Delhi", null, null, emptyList(), "AB1234", "Cancelled")
+        assertIs<Detail.Trip>(of("VK-INDIGO-S", "Flight 6E 2134 Pune to Delhi cancelled. PNR AB1234. Lounge code 8820.", TRAVEL, ModelRole.CODE to "8820", own = flight))
+        // The rules may take the car for a bus; with nothing but its number the code is still the better card, but not when the trip is off.
+        val here = "Red Taxi: vehicle TN37 DQ 2207 is here. Trip code 4471"
+        val car = Detail.Trip(Detail.Trip.Mode.BUS, "TN37DQ2207", null, null, null, null, null, emptyList(), null, "Arriving")
+        assertEquals("4471", code("VK-REDTXI-S", here, TRAVEL, ModelRole.CODE to "4471", own = car))
+        assertNull(code("VK-REDTXI-S", here, TRAVEL, ModelRole.CODE to "4471", own = car.copy(status = "Cancelled")))
+        assertNull(code("VK-REDTXI-S", here, TRAVEL, ModelRole.CODE to "4471", own = car.copy(to = "Erode")))
+        // A day that the model is not good at changes nothing.
+        val i = input(visit, "VK-URBNCL-S")
+        val doubtful = value(visit, ModelRole.DATE, "Care", P.OVER).copy(alone = false, overRules = false, confidence = 0.4f)
+        val said = reading(visit, APPOINTMENT, P.OVER, values = arrayOf(ModelRole.CODE to "2048")).let { it.copy(values = it.values + doubtful) }
+        assertEquals("2048", (Join.join(i, rules(APPOINTMENT, 0.7f, i = i), said).detail as? Detail.Otp)?.code)
+    }
+
+    @Test fun a_delivery_code_is_shown_whole_and_a_pin_code_of_an_address_is_none() {
+        fun code(body: String, said: String, own: String? = null): String? {
+            val i = input(body, "JD-DTDCEX-S")
+            val d = own?.let { Detail.Parcel(null, null, null, Detail.Parcel.Stage.OUT_FOR_DELIVERY, null, it) }
+            return (Join.join(i, rules(ORDER, 0.7f, d, i = i), reading(body, ORDER, P.OVER, values = arrayOf(ModelRole.CODE to said))).detail as? Detail.Parcel)?.deliveryCode
+        }
+        assertEquals("F-3462", code("Your parcel is out for delivery. Tell the rider the OTP F-3462.", "F-3462"))
+        assertEquals("F-3462", code("Your parcel is out for delivery. Tell the rider the OTP F-3462.", "3462", "3462"))
+        assertEquals("3462", code("Your parcel is out for delivery. Tell the rider the OTP 3462.", "3462", "3462"))
+        assertNull(code("Your order is on hold: PIN code 797001 needs 5 more days.", "797001"))
+        assertNull(code("Your order cannot reach you yet, the PIN code is 797001.", "797001"))
+        assertNull(code("Your order cannot reach your area (pincode no. 797001).", "797001"))
+        assertEquals("482913", code("Your order is on hold. Tell the rider the PIN 482913.", "482913"))
+        assertEquals("482913", code("Your order is near. Share PIN code 482913 with the rider.", "482913"))
+        // A word in capitals before a hyphen is no part of the code.
+        assertEquals("4821", code("YOUR PARCEL IS OUT FOR DELIVERY. YOUR OTP IS - 4821. SHARE IT WITH THE AGENT.", "4821", "4821"))
+        assertEquals("482913", code("OUT FOR DELIVERY. DELIVERY OTP IS-482913", "482913", "482913"))
+        assertEquals("4821", code("Your parcel will reach you by 7 PM - 4821 is the OTP for the rider.", "4821", "4821"))
+        assertEquals("4821", code("Out for delivery today. DELIVERY PWD - 4821. Tell it to the rider.", "4821"))
+        assertEquals("AM-4407", code("Out for delivery today. Tell the rider the code AM-4407.", "4407", "4407"))
+    }
 
     @Test fun a_code_must_look_like_one() {
         val body = "Punch in 482913 to go on. Rs 5000 is the limit, see http://a.in/771234 before 28-12-2026."
@@ -520,10 +659,19 @@ class JoinTest {
 
     /** Two amounts or two codes: a wrong one is worse than the rules' own, marked as not sure. */
     @Test fun against_an_amount_or_a_code_of_the_rules_the_model_must_be_surer() {
-        val body = "Rs 450.00 debited from A/c XX4821 to Ravi Stores. Fee Rs 12.00."
-        val i = input(body)
-        fun amount(p: Float) = payment(Join.join(i, intel.analyze(i), reading(body, TRANSACTION, P.OVER, ModelMoney.DONE, ModelDirection.OUT).copy(values = listOf(value(body, ModelRole.AMOUNT, "12.00", P.OVER).copy(confidence = p)))))?.amount?.minor
-        assertEquals(45000L to 1200L, amount(0.7f) to amount(0.9f))
+        fun amount(p: Float, last: String): Long? {
+            val body = "Rs 450.00 debited from A/c XX4821 to Ravi Stores. $last"
+            val i = input(body)
+            return payment(Join.join(i, intel.analyze(i), reading(body, TRANSACTION, P.OVER, ModelMoney.DONE, ModelDirection.OUT).copy(values = listOf(value(body, ModelRole.AMOUNT, "12.00", P.OVER).copy(confidence = p)))))?.amount?.minor
+        }
+        assertEquals(45000L to 1200L, amount(0.7f, "Moved Rs 12.00.") to amount(0.9f, "Moved Rs 12.00."))
+        // A fee, a tax or a discount never takes the place of the total, however sure the model is.
+        for (side in listOf("Fee Rs 12.00.", "GST Rs 12.00.", "CGST Rs 12.00.", "Includes Rs 12.00 tax.", "Convenience charges: Rs 12.00.", "Rs 12.00 discount applied.", "Avl bal Rs 12.00.", "Order value Rs 450.00. Fee Rs 12.00.")) assertEquals(45000L, amount(0.99f, side), side)
+        // When the rules' own amount is such a sum too, the model decides.
+        val adv = "Fee Rs 4,000.00, GST Rs 8,950.00 for A/c XX4821."
+        val advance = Detail.Transaction(Money(400000), false, null, null, null, null, null, "other", null)
+        val k0 = input(adv)
+        assertEquals(895000L, payment(Join.join(k0, rules(TRANSACTION, 0.9f, advance, i = k0), reading(adv, TRANSACTION, P.OVER, ModelMoney.DONE, ModelDirection.OUT, ModelRole.AMOUNT to "8,950.00")))?.amount?.minor)
         val login = "482913 is your OTP for login. Desk 7714."
         val k = input(login)
         fun code(p: Float) = (Join.join(k, intel.analyze(k), reading(login, OTP, P.OVER).copy(values = listOf(value(login, ModelRole.CODE, "7714", P.OVER).copy(confidence = p)))).detail as? Detail.Otp)?.code

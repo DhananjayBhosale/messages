@@ -39,7 +39,6 @@
     <string name="plan_not_paid_named">%1$s: পরিশোধ হয়নি</string>
     <string name="plan_mark_done">হয়ে গেছে</string>
     <string name="plan_mark_done_named">%1$s: হয়ে গেছে</string>
-    <string name="plan_mark_received_named">%1$s: পেয়েছি</string>
     <string name="plan_snooze_hour">1 ঘণ্টা স্নুজ করুন</string>
     <string name="plan_snooze_tomorrow">আগামীকাল পর্যন্ত স্নুজ করুন</string>
     <string name="plan_snoozed_until">%1$s পর্যন্ত স্নুজ করা</string>
@@ -51,6 +50,9 @@
     <string name="plan_returned_on">ফেরত গেছে %1$s</string>
     <string name="plan_expected_on">আসার কথা ছিল %1$s</string>
     <string name="plan_done_on">হয়ে গেছে %1$s</string>
+    <string name="plan_show_all">পুরোটা দেখান</string>
+    <string name="plan_older_message">আগের মেসেজ</string>
+    <string name="plan_newer_message">পরের মেসেজ</string>
     <string name="plan_open_message">মেসেজ খুলুন</string>
     <string name="plan_card_bill">কার্ডের বিল</string>
     <string name="plan_call_back">কল ব্যাক করুন</string>

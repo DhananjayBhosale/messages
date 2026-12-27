@@ -86,7 +86,7 @@ internal fun SimSheet(sims: List<Sim>, onPick: (Sim) -> Unit, onDismiss: () -> U
             sims.forEachIndexed { i, sim ->
                 SettingRow(
                     sim.style.name, value = sim.number ?: sim.carrier.takeIf { it != sim.style.name }, divider = i > 0,
-                    leading = { SolidTile(LineIcons.Sim.ref, color = Color(sim.colour)) }, onClick = { closer.close { onPick(sim) } },
+                    leading = { SolidTile(LineIcons.Sim.ref, color = Color(sim.colour)) }, onClick = { closer.act { onPick(sim) } },
                 )
             }
         }

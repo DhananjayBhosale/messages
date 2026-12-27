@@ -4,6 +4,7 @@ import android.content.Intent
 import android.provider.Telephony.Sms.Intents
 import android.telephony.SmsMessage
 import android.telephony.SubscriptionManager
+import com.dhananjaytech.messages.telephony.sim.isSim
 import java.security.MessageDigest
 
 /** One received SMS, all its parts joined. */
@@ -54,8 +55,10 @@ object SmsIntentReader {
         )
     }
 
+    /** Android has two names for it. A phone that fills in only one may write "invalid" under the other. */
     fun subscription(intent: Intent): Int =
-        intent.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, intent.getIntExtra("subscription", SubscriptionManager.INVALID_SUBSCRIPTION_ID))
+        listOf(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, "subscription")
+            .map { intent.getIntExtra(it, SubscriptionManager.INVALID_SUBSCRIPTION_ID) }.firstOrNull(::isSim) ?: SubscriptionManager.INVALID_SUBSCRIPTION_ID
 
     fun identity(pdus: List<ByteArray>, sub: Int): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -69,8 +72,8 @@ object SmsIntentReader {
 
     private fun SmsMessage.sender(): String? = runCatching { displayOriginatingAddress }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
 
-    /** Null = it cannot be read. */
-    private fun SmsMessage.text(): String? = runCatching { (displayMessageBody ?: messageBody).orEmpty() }.getOrNull()
+    /** Null = it cannot be read: also what Android has no text for, such as compressed words. */
+    private fun SmsMessage.text(): String? = runCatching { displayMessageBody ?: messageBody }.getOrNull()
 
     /**
      * What is left of a message with unreadable parts, with a mark in their place. The number next to a mark goes too: half a

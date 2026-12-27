@@ -1,6 +1,8 @@
 package com.dhananjaytech.messages.data.repo
 
+import com.dhananjaytech.messages.data.MessageIds
 import com.dhananjaytech.messages.data.db.CODES
+import com.dhananjaytech.messages.data.db.SimKey
 import com.dhananjaytech.messages.data.index.Indexer
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.model.AppClock
@@ -34,7 +36,7 @@ import kotlinx.coroutines.flow.transformLatest
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RealHome(
-    private val indexer: Indexer, private val conversations: RealConversations, private val reminders: RealReminders, private val money: RealMoney,
+    private val indexer: Indexer, private val conversations: RealConversations, private val reminders: RealReminders, private val money: RealMoney, private val messages: RealMessages,
     private val mapper: Mapper, private val settings: SettingsRepository, private val clock: AppClock, private val cover: Cover,
 ) : HomeRepository {
 
@@ -51,7 +53,7 @@ class RealHome(
     private fun section(s: HomeSection, sim: SimFilter, layout: Layout): Flow<HomeContent?> {
         val n = s.count.coerceAtLeast(1)
         fun coming(vararg kinds: ReminderKind, make: (List<Reminder>) -> HomeContent): Flow<HomeContent?> =
-            reminders.reminders().map { list -> list.filter { it.kind in kinds }.take(n).ifEmpty { null }?.let(make) }.distinctUntilChanged()
+            reminders.reminders().map { list -> list.filter { it.kind in kinds }.on(sim).take(n).ifEmpty { null }?.let(make) }.distinctUntilChanged()
         return when (s.kind) {
             HomeSectionKind.CODE_TICKET -> if (layout.ticket) code(s, sim, layout.minutes) else flowOf(null)
             // What is to pay belongs to Money: while that is locked, Home shows the bill and its day.
@@ -61,13 +63,20 @@ class RealHome(
             HomeSectionKind.TRIPS -> coming(ReminderKind.TRAIN, ReminderKind.FLIGHT, ReminderKind.BUS) { HomeContent.Trips(s, it) }
             HomeSectionKind.PARCELS -> coming(ReminderKind.PARCEL) { HomeContent.Parcels(s, it) }
             HomeSectionKind.REMINDERS -> coming(ReminderKind.FILM, ReminderKind.EVENT, ReminderKind.DOCTOR, ReminderKind.CALL_BACK, ReminderKind.OWN) { HomeContent.Reminders(s, it) }
-            HomeSectionKind.BALANCES -> if (!layout.balances) flowOf(null) else money.accounts.map { list -> val zone = ZoneId.systemDefault(); val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate(); list.filter { a -> !a.hidden && !a.closed && a.figure(null, false, today) { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } != null }.take(n).ifEmpty { null }?.let { HomeContent.Balances(s, it) } }
+            HomeSectionKind.BALANCES -> if (!layout.balances) flowOf(null) else money.accounts.map { list -> val zone = ZoneId.systemDefault(); val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate(); list.filter { a -> (sim == SimFilter.All || (a.simId?.value ?: SimKey.UNKNOWN) == sim.key()) && !a.hidden && !a.closed && a.figure(null, false, today) { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } != null }.take(n).ifEmpty { null }?.let { HomeContent.Balances(s, it) } }
             HomeSectionKind.PINNED -> conversations.top(ConversationFilter(sim = sim, pinned = true), n).map { list -> list.ifEmpty { null }?.let { HomeContent.Pinned(s, it) } }
             HomeSectionKind.UNREAD -> ConversationFilter(sim = sim, unreadOnly = true).let { filter ->
                 combine(conversations.top(filter, n), conversations.count(filter)) { list, total -> list.ifEmpty { null }?.let { HomeContent.Unread(s, it, total) } }
             }
             HomeSectionKind.SHORTCUTS -> flowOf(HomeContent.Shortcuts(s, HomeShortcut.entries.take(n)))
         }
+    }
+
+    /** Only what surely came on another SIM is left out. The user's own note, and a card whose message is gone or names no SIM, are in every view: a bill must not be missed. */
+    private suspend fun List<Reminder>.on(sim: SimFilter): List<Reminder> {
+        if (sim == SimFilter.All) return this
+        val sims = messages.refs(mapNotNull { it.sourceMessageId }).associate { MessageIds.of(it) to it.sim }
+        return filter { r -> (r.sourceMessageId?.let(sims::get) ?: SimKey.UNKNOWN).let { it == sim.key() || it == SimKey.UNKNOWN } }
     }
 
     private fun code(s: HomeSection, sim: SimFilter, minutes: Int?): Flow<HomeContent?> = flow {

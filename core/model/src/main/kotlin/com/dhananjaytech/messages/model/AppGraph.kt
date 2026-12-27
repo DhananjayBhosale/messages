@@ -18,6 +18,7 @@ interface AppGraph {
     val categories: CategoryRepository
     val home: HomeRepository
     val reminders: ReminderRepository
+    val ignored: IgnoredRepository
     val money: MoneyRepository
     val search: SearchRepository
     val spam: SpamRepository

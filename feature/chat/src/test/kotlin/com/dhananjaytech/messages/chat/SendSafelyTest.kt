@@ -21,9 +21,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
@@ -42,6 +44,8 @@ class SendSafelyTest : Stage() {
         var writing = CompletableDeferred(Unit)
         var sending = CompletableDeferred(Unit)
         var full = false
+        /** Only these texts are refused. */
+        var refused = emptySet<String>()
 
         fun put(draft: Draft?) { kept = draft; news.tryEmit(draft) }
 
@@ -59,7 +63,7 @@ class SendSafelyTest : Stage() {
             override suspend fun send(request: SendRequest): MessageId {
                 val draft = kept
                 sending.await()
-                if (full) throw IOException("the phone is full")
+                if (full || request.body in refused) throw IOException("the phone is full")
                 steps += "sent ${request.body}"
                 requests += request
                 if (request.fromDraft && draft != null && kept == draft) put(null)
@@ -133,6 +137,48 @@ class SendSafelyTest : Stage() {
         assertEquals(1, disk.requests.size)
     }
 
+    @Test fun aTextThatComesBackAfterThePageClosedIsStoredWithTheNewWords() {
+        val disk = Disk(graph())
+        val model = open(disk)
+        disk.sending = CompletableDeferred()
+        disk.full = true
+        model.write("On my way")
+        model.send(disk)
+        model.write("Shall I bring")
+        settle(1_000)
+        model.close()
+        disk.sending.complete(Unit)
+        settle(1_000)
+        assertEquals("On my way\nShall I bring", disk.kept?.body)
+    }
+
+    /** The draft of the second text lies over the first one on the disk. */
+    private fun twoTexts(close: Boolean, vararg refused: String): Pair<Disk, ChatModel> {
+        val disk = Disk(graph())
+        val model = open(disk)
+        disk.sending = CompletableDeferred()
+        disk.refused = refused.toSet()
+        for (text in listOf("Meet at eight", "Bring dinner")) { model.write(text); model.send(disk) }
+        if (close) model.close()
+        disk.sending.complete(Unit)
+        settle(1_000)
+        return disk to model
+    }
+
+    @Test fun twoTextsThatComeBackAfterThePageClosedAreBothStored() {
+        val (disk, _) = twoTexts(close = true, "Meet at eight", "Bring dinner")
+        assertEquals(setOf("Meet at eight", "Bring dinner"), disk.kept?.body?.lines()?.toSet())
+    }
+
+    @Test fun theFirstOfTwoTextsComesBackAndIsStoredOnce() {
+        for (close in listOf(true, false)) {
+            val (disk, model) = twoTexts(close, "Meet at eight")
+            assertEquals("Meet at eight", disk.kept?.body)
+            assertEquals("Meet at eight", model.composer.text)
+            assertEquals(listOf("Bring dinner"), disk.requests.map { it.body })
+        }
+    }
+
     @Test fun aTextSentBeforeTheOldDraftIsReadLeavesThatDraftOnTheDisk() {
         val disk = Disk(graph())
         disk.put(Draft("Half a sen"))
@@ -189,6 +235,43 @@ class SendSafelyTest : Stage() {
         settle(1_000)
         assertEquals("On my way", disk.requests.single().body)
         assertEquals(setOf("On my way"), disk.counted.toSet())
+    }
+
+    /** 1234 is a full short number, and the end of a contact's number too. */
+    @Test fun aTypedNumberIsNeverSomebodyElse() {
+        val graph = FakeAppGraph()
+        val contact = runBlocking { graph.contacts.search("", 50) }.first { it.address.count(Char::isDigit) >= 10 }
+        val end = contact.address.filter(Char::isDigit).takeLast(6)
+        val model = NewMessageModel(graph, emptyList(), "Tea?", emptyList())
+        fun enter(text: String) {
+            model.query.edit { replace(0, length, text) }
+            Snapshot.sendApplyNotifications()
+            val until = System.currentTimeMillis() + 5_000
+            val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch { model.found.collect {} }
+            while (model.found.value?.query != text && System.currentTimeMillis() < until) settle()
+            assertTrue("the contact is offered", model.found.value!!.people.any { it.address == contact.address })
+            model.enter()
+            job.cancel()
+        }
+        enter(end)
+        assertEquals(listOf(end), model.chosen.map { it.address })
+        enter(contact.address)
+        assertEquals("the whole number is the contact", contact, model.chosen.last())
+    }
+
+    @Test fun aNameThatIsNobodyStopsTheSending() {
+        val disk = Disk(signing())
+        val model = NewMessageModel(disk, listOf("+91 90000 00077"), "Tea?", emptyList())
+        model.query.edit { append("Zzyx") }
+        settle()
+        model.send(disk.sims.sims.value.first()) {}
+        settle(1_000)
+        assertEquals("nobody is left out without a word", 0, disk.requests.size)
+        assertEquals(R.string.chat_no_contact, model.problem)
+        model.query.edit { replace(0, length, "") }
+        model.send(disk.sims.sims.value.first()) {}
+        settle(1_000)
+        assertEquals(1, disk.requests.size)
     }
 
     @Test fun aNewMessageLeavesTheSignatureToTelephony() {

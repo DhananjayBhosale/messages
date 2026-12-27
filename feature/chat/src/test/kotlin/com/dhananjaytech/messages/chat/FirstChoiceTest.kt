@@ -5,6 +5,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import com.dhananjaytech.messages.chat.talk.Choices
+import com.dhananjaytech.messages.chat.talk.LoadedRange
 import com.dhananjaytech.messages.chat.talk.firstChoice
 import com.dhananjaytech.messages.design.theme.DesignSpec
 import com.dhananjaytech.messages.fake.FakeAppGraph
@@ -61,6 +63,22 @@ class FirstChoiceTest : Stage() {
         rule.onAllNodes(named(spaced(code), true)).fetchSemanticsNodes().none { node -> node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any { it.label == "Show the SMS" } }
     private fun looks() = all.associate { it.id.value to quiet((it.insight!!.detail as Detail.Otp).code) }
 
+    @Test fun appendingAndPrependingInspectOnlyNewRowsAndRefreshDropsTheOldChoice() {
+        val loaded = LoadedRange()
+        val choices = Choices(true)
+        val reminder = dinner("d", 2, Now + 5 * Minute)
+        fun check(messages: List<Message>, range: IntRange, now: Long = Now) {
+            assertEquals(range, loaded.added(messages))
+            assertEquals(firstChoice(messages, true, now), choices.update(messages, now))
+        }
+        check(listOf(older), 0..0)
+        check(listOf(older, gone, old), 1..2)
+        check(listOf(newest, reminder, older, gone, old), 0..1)
+        check(listOf(newest, reminder, older, gone, old, old.copy(id = MessageId("end"))), 5..5, Now + 12 * Minute)
+        check(listOf(old, gone), 0..1)
+        check(emptyList(), IntRange.EMPTY)
+    }
+
     @Test fun onlyTheNewestLiveCodeIsBright() {
         codes(*all.toTypedArray())
         assertEquals(mapOf("c1" to true, "c2" to true, "c3" to true, "c4" to false), looks())
@@ -104,6 +122,15 @@ class FirstChoiceTest : Stage() {
         await("Expired")
         await("Also from AD-SAMPLE-T")
         shoot("otp_expired")
+    }
+
+    /** The code of a gate pass is no one-time code: it stays bright for its day, and the clean-up of old codes does not name it. */
+    @Test fun aGatePassStaysBrightForItsDay() {
+        fun pass(hours: Long) = code("p1", "160916", "Gate pass", hours * 60, null).let { it.copy(insight = it.insight!!.copy(kind = MessageKind.SERVICE)) }
+        assertEquals(listOf("p1", null), listOf(23L, 25L).map { firstChoice(listOf(pass(it)), true, Now).code?.value })
+        detail("p1", OneChat(graph(), bank, listOf(pass(3))))
+        await("Gate pass", part = true)
+        rule.onNode(named("Delete codes automatically")).assertDoesNotExist()
     }
 
     @Test fun theHeaderIsOneShortLine() {

@@ -18,6 +18,7 @@ import com.dhananjaytech.messages.model.settings.NotificationButton
 import com.dhananjaytech.messages.telephony.Phone.Companion.ASHA
 import com.dhananjaytech.messages.telephony.Phone.Companion.RAVI
 import com.dhananjaytech.messages.telephony.mms.PduPart
+import com.dhananjaytech.messages.telephony.notify.ButtonPress
 import com.dhananjaytech.messages.telephony.send.Outgoing
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -235,6 +236,13 @@ class LockTest {
     /** The message in the index that a reminder comes from. */
     private fun source(from: String, body: String) = ports.sort(ports.messageId(StoredRef(Store.SMS, 77)), from, body, phone.time, 1).message.id
 
+    @Test fun `Done still works for a personal reminder after its source payment is ignored`() {
+        remind(Reminder(ReminderId("mine"), ReminderKind.OWN, "Call", null, sourceMessageId = source(ASHA, "bill of 699")))
+        ports.ignored = { true }
+        runBlocking { phone.telephony.buttons.press(ButtonPress.read(only.intentOf("Done"))!!) }
+        assertTrue(ports.remindersState.value.single().done)
+    }
+
     @Test fun `the reminder of a bill`() {
         val bill = Reminder(ReminderId("r"), ReminderKind.BILL, "Airtel", null, amount = Money(69_900), note = "Flat 12, Rs 699", sourceMessageId = source("JD-AIRTEL-T", "bill of 699"))
         everyLock("JD-AIRTEL-T", listOf("Airtel", "Flat 12"), listOf("699"), listOf("Airtel", "Flat 12", "Paid", "Remind me"), "Reminder") { remind(bill) }
@@ -362,6 +370,121 @@ class LockTest {
         eventually("covered") { !Regex("699|459|299|₹500|12,345").containsMatchIn(text()) }
         assertTrue("Dinner at 8?" in text() && "Hello Ravi" in text())
         assertEquals(7, phone.shown.size)
+    }
+
+    private fun hideAmounts() = settings { it.copy(money = it.money.copy(hideAmounts = true)) }
+    private val amounts = Regex("699|459|299|₹500|12,345")
+
+    @Test fun `amounts are hidden - no new notification shows one`() {
+        hideAmounts()
+        phone.telephony.start(); fill()
+        assertFalse(amounts.containsMatchIn(text()), text())
+        assertTrue("Dinner at 8?" in text() && "482 916" in text() && "Payment · Zepto" in text() && "Jio" in text())
+        manager.cancelAll()
+        ports.sorting = { error("the index is broken") }
+        receive("459.00 debited, balance 12,345.00", "JD-HDFCBK-T")
+        assertEquals("New message", only.text(), "nobody knows yet that it is a payment")
+    }
+
+    @Test fun `amounts are hidden later - the ones on the screen are covered`() {
+        phone.telephony.start(); fill()
+        assertTrue(amounts.containsMatchIn(text()))
+        hideAmounts()
+        eventually("covered") { !amounts.containsMatchIn(text()) }
+        assertTrue("Dinner at 8?" in text() && "Hello Ravi" in text())
+        assertEquals(7, phone.shown.size)
+    }
+
+    @Test fun `the text is switched off later - messages on the screen lose their words, a reminder keeps them`() {
+        phone.telephony.start(); fill()
+        settings { it.copy(notifications = it.notifications.copy(preview = false)) }
+        eventually("covered") { !Regex("Dinner|699|459|482|Hello|mat|12,345").containsMatchIn(text()) }
+        assertTrue("Jio" in text() && "299" in text(), text())
+        assertEquals(7, phone.shown.size)
+        assertTrue(phone.shown.all { it.notification.isSilent() || it.tag.startsWith("reminder") })
+    }
+
+    @Test fun `hide all also covers a sender shown without a preview and a waiting picture`() {
+        settings { it.copy(notifications = it.notifications.copy(preview = false, lockScreen = LockScreenText.ALL), sending = it.sending.copy(autoDownloadMms = false)) }
+        phone.telephony.start()
+        receive("Dinner?")
+        runBlocking { phone.announce(Centre.announcement(from = RAVI)) }
+        assertEquals(2, phone.shown.size)
+        settings { it.copy(notifications = it.notifications.copy(lockScreen = LockScreenText.HIDE_ALL)) }
+        eventually("both hidden") { phone.shown.count { it.notification.visibility == Notification.VISIBILITY_SECRET } == 2 }
+    }
+
+    @Test fun `hide all covers a previewless send failure and the reminder of a locked chat`() {
+        settings { it.copy(notifications = it.notifications.copy(preview = false, lockScreen = LockScreenText.ALL)) }
+        locks(setOf(LockScope.CHOSEN_CHATS), ASHA)
+        phone.telephony.start()
+        remind(Reminder(ReminderId("r"), ReminderKind.DOCTOR, "Clinic", null, sourceMessageId = source(ASHA, "Monday")))
+        runBlocking {
+            phone.telephony.outbox.submit(Outgoing(listOf(RAVI), "Dinner", 1, conversationId = ports.person(RAVI).id))
+            phone.radio.sent.single().let { phone.telephony.outbox.onSmsSent(it.id, it.position, 0, it.attempt, Activity.RESULT_CANCELED) }
+        }
+        assertEquals(2, phone.shown.size)
+        settings { it.copy(notifications = it.notifications.copy(lockScreen = LockScreenText.HIDE_ALL)) }
+        eventually("both names hidden") { phone.shown.count { it.notification.visibility == Notification.VISIBILITY_SECRET } == 2 }
+    }
+
+    @Test fun `codes are hidden later - what holds one leaves the lock screen, the rest stays`() {
+        settings { it.copy(notifications = it.notifications.copy(lockScreen = LockScreenText.ALL)) }
+        phone.telephony.start()
+        receive("Rs 459: your code is 482916", "JD-SWIGGY-T")
+        receive("Dinner at 8?")
+        // What a person writes is not read for codes.
+        receive("The login PIN is 48-29-16", RAVI)
+        remind(Reminder(ReminderId("r"), ReminderKind.OWN, "Sign in", null, note = "OTP 48-29-16"))
+        phone.time += minute
+        val item = runBlocking { phone.telephony.outbox.submit(Outgoing(listOf(ASHA), "OTP 48-29-16", 1, conversationId = ports.person(ASHA).id)) }
+        runBlocking { phone.radio.sent.last().let { phone.telephony.outbox.onSmsSent(it.id, it.position, 0, it.attempt, Activity.RESULT_CANCELED) } }
+        fun secret() = phone.shown.filter { it.notification.visibility == Notification.VISIBILITY_SECRET }.map { it.tag }.toSet()
+        assertEquals(emptySet(), secret())
+        val before = phone.shown.associate { it.tag to it.notification.readable() }
+        assertEquals(5, before.size)
+        settings { it.copy(notifications = it.notifications.copy(lockScreen = LockScreenText.HIDE_CODES)) }
+        val open = phone.shown.single { "Dinner" in it.notification.readable() }.tag
+        eventually("secret") { secret() == before.keys - open }
+        assertTrue("failed:${item.id}" in secret())
+        assertEquals(before, phone.shown.associate { it.tag to it.notification.readable() }, "the unlocked phone still shows them")
+    }
+
+    @Test fun `an answer with a code leaves the lock screen, at once or when codes are hidden later`() {
+        phone.telephony.start()
+        for (later in listOf(false, true)) {
+            settings { it.copy(notifications = it.notifications.copy(lockScreen = if (later) LockScreenText.ALL else LockScreenText.HIDE_CODES)) }
+            receive("What was it? $later")
+            assertEquals(Notification.VISIBILITY_PRIVATE, only.visibility)
+            reply("OTP 48-29-16")
+            eventually("shown") { "48-29-16" in only.readable() }
+            if (later) {
+                assertEquals(Notification.VISIBILITY_PRIVATE, only.visibility)
+                settings { it.copy(notifications = it.notifications.copy(lockScreen = LockScreenText.HIDE_CODES)) }
+            }
+            eventually("secret") { only.visibility == Notification.VISIBILITY_SECRET }
+            app.getSystemService(NotificationManager::class.java).cancelAll()
+        }
+    }
+
+    @Test fun `a code beside an amount is still a code`() {
+        settings { it.copy(notifications = it.notifications.copy(lockScreen = LockScreenText.HIDE_CODES)) }
+        for ((title, note) in listOf("OTP 482916" to "CAD 48.20", "OTP 482916 CAD 48.20" to null, "482916" to "CAD 48.20", "OTP" to "48-29-16", "OTP" to "A7B2C9")) {
+            remind(Reminder(ReminderId("r"), ReminderKind.OWN, title, null, note = note))
+            assertEquals(Notification.VISIBILITY_SECRET, only.visibility, title)
+        }
+        remind(Reminder(ReminderId("r"), ReminderKind.OWN, "Pay Ravi", null, note = "CAD 4829.20"))
+        assertTrue(only.visibility != Notification.VISIBILITY_SECRET, "an amount is no code")
+        remind(Reminder(ReminderId("r"), ReminderKind.OWN, "Renew password", null, note = "Pay CAD 4829"))
+        assertTrue(only.visibility != Notification.VISIBILITY_SECRET, "also beside a word for a code")
+    }
+
+    @Test fun `other currencies are amounts too`() {
+        hideAmounts()
+        for (title in listOf("Pay CAD 48.20", "Due JPY 1250", "¥1250 to Ravi", "48 AUD for Ravi", "SGD 20", "Pay KWD 1.250", "Due 1250 CHF")) {
+            remind(Reminder(ReminderId("r"), ReminderKind.OWN, title, null))
+            assertFalse(Regex("[0-9]{2}\\b(?!:)").containsMatchIn(only.title()!!), only.title())
+        }
     }
 
     @Test fun `a chat is locked - only that chat is covered`() {

@@ -25,7 +25,10 @@ val InterFamily: FontFamily = variable(R.font.inter)
 val SoraFamily: FontFamily = variable(R.font.sora)
 val NunitoFamily: FontFamily = rounded(weights, variable(R.font.nunito, ::roundedWeight))
 
-/** Text sizes by job, never under 11. No screen sets a size of its own; the phone's and the app's text size scale them. */
+/**
+ * Text sizes by job, never under 11. No screen sets a size of its own; the phone's and the app's text size scale them.
+ * A list row has the sizes of SpendSense's Activity tab: 14 for the name and the amount, 12 under it, 11 for the time.
+ */
 @Immutable
 class AppType internal constructor(font: AppFont, private val weight: TextWeight = TextWeight.Normal, spacing: Float = 1f) {
     private val lines = spacing.coerceIn(0.9f, 1.4f).toDouble()
@@ -65,53 +68,58 @@ class AppType internal constructor(font: AppFont, private val weight: TextWeight
     }
 
     /** Big first-start headline. */
-    val display = title(28.0, 700, 1.1, -0.045)
-    val pageTitle = title(22.0, 700)
-    val detailTitle = title(17.0, 650, spacing = -0.02)
-    val sheetTitle = title(17.0, 650, spacing = -0.02)
+    val display = title(26.0, 700, 1.12, -0.04)
+    val pageTitle = title(20.0, 700)
+    val detailTitle = title(16.0, 650, spacing = -0.02)
+    val sheetTitle = title(16.0, 650, spacing = -0.02)
 
     /** The amount or code at the top of a detail screen. */
-    val hero = title(28.0, 700, 1.15, tabular = true)
-    val heroName = title(16.0, 650, 1.25, -0.02)
+    val hero = title(26.0, 700, 1.15, tabular = true)
+    val heroName = title(15.0, 650, 1.25, -0.02)
     val ticketCode = title(35.0, 700, 1.16, 0.01, tabular = true)
 
     /** Balances, departure times, dates in a strip. */
-    val figure = title(20.0, 700, tabular = true)
-    val figureSmall = title(16.0, 650, tabular = true)
+    val figure = title(18.0, 700, tabular = true)
+    val figureSmall = title(15.0, 650, tabular = true)
 
     /** The amount on a card. */
-    val cardFigure = title(15.0, 650, spacing = -0.02, tabular = true)
+    val cardFigure = title(14.0, 650, spacing = -0.02, tabular = true)
 
-    val body = text(15.0, 400, 1.35 * lines)
-    val bodyMedium = text(15.0, 500, 1.35 * lines, -0.01)
-    val bodyStrong = text(15.0, 600, spacing = -0.01)
-    val bubble = text(15.0, 400, 1.35 * lines)
+    val body = text(14.0, 400, 1.4 * lines)
+    val bodyMedium = text(14.0, 500, 1.4 * lines)
+    val bodyStrong = text(14.0, 600)
+    val bubble = text(14.0, 400, 1.4 * lines)
+
+    /** The whole words of an SMS where its facts already stand above them. */
+    val words = text(13.0, 400, 1.4 * lines)
 
     /** The title of a card, and the line under it. */
     val cardTitle = text(14.0, 600)
-    val sub = text(13.0, 500)
+    val sub = text(12.0, 500, tabular = true)
 
-    /** The line under a [cardTitle] in a list of payments or accounts, and the small one under an amount. */
-    val second = text(12.0, 500)
-    val small = text(11.0, 450, tabular = true)
+    /** The small line under an amount, and times. */
+    val small = text(11.0, 500, tabular = true)
 
     /** Sender name in a list row; [nameUnread] when there is something new. */
-    val name = text(15.0, 550, 1.3, spacing = -0.01)
-    val nameUnread = text(15.0, 700, 1.3, spacing = -0.01)
-    val snippet = text(13.0, 450, 1.35 * lines)
-    val amount = text(15.0, 700, tabular = true)
-    val meta = text(12.0, 400, tabular = true)
-    val label = text(13.0, 600)
-    val section = text(12.0, 600)
-    val value = text(14.0, 500)
-    val button = text(14.0, 600)
-    val buttonSmall = text(12.0, 650)
-    val tab = text(13.0, 550)
-    val tabSelected = text(13.0, 650)
+    val name = text(14.0, 550, 1.3)
+    val nameUnread = text(14.0, 700, 1.3)
+    val snippet = text(12.0, 500, 1.35 * lines)
+    val amount = text(14.0, 650, tabular = true)
+    val meta = text(11.0, 500, tabular = true)
+    val label = text(12.0, 600)
+    val section = text(11.0, 650)
+
+    /** "PAID" and other stamps. */
+    val stamp = text(12.0, 700)
+    val value = text(13.0, 500, tabular = true)
+    val button = text(13.0, 600)
+    val buttonSmall = text(12.0, 600)
+    val tab = text(12.0, 550)
+    val tabSelected = text(12.0, 650)
 
     /** A code in a list row. */
-    val rowCode = text(15.0, 700, 1.2, tabular = true)
+    val rowCode = text(14.0, 700, 1.2, tabular = true)
     val nav = text(11.0, 600, 1.2)
     val navSelected = text(11.0, 680, 1.2)
-    val field = text(15.0, 500, tabular = true)
+    val field = text(14.0, 500, tabular = true)
 }

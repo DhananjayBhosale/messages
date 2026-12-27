@@ -64,6 +64,8 @@ data class MoneyEntry(
      * sums. This one is in no sum. Null = it counts itself.
      */
     val sameAs: MessageId? = null,
+    /** False in the chat of a person: nothing is learned from it, so do not offer "Always for …". */
+    val teaches: Boolean = true,
 )
 
 /** Always worded "from your messages", never "total spent". */
@@ -82,12 +84,14 @@ data class Correction(
     val spendCategory: String? = null,
     /** True = this is not a payment at all. */
     val notMoney: Boolean = false,
+    /** True = the user ignored the message: it also makes no reminder. Only together with [notMoney]. */
+    val ignored: Boolean = false,
 )
 
 /** A correction the app remembers and uses for later messages. The user can read and delete it. */
 data class SavedCorrection(
     val id: String,
-    /** `SenderInfo.groupKey` or number it applies to. */
+    /** `SenderInfo.groupKey` or number it applies to. The category of a shop applies to every sender; then this is where it was learned. */
     val senderKey: String,
     /** Merchant text it applies to, if any. */
     val counterparty: String?,

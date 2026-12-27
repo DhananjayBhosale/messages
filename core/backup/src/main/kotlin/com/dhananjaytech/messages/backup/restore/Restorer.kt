@@ -69,7 +69,7 @@ internal class Restorer(
         feed.read(object : MessageVisitor {
             override suspend fun onSms(sms: SmsRecord) = see(known.take(MessageKey.of(sms)) == null, sms.date)
             override suspend fun onMms(mms: MmsRecord, parts: PartSource) {
-                val existing = known.take(MessageKey.of(mms))
+                val existing = known.take(mms)
                 val fills = existing.lacksPicturesOf(mms)
                 if (fills) fillable++
                 if (fills || existing == null) pictureBytes += parts.size()
@@ -133,8 +133,8 @@ internal class Restorer(
         }
 
         override suspend fun onMms(mms: MmsRecord, parts: PartSource) {
-            val key = MessageKey.of(mms)
-            val existing = known.take(key)
+            val existing = known.take(mms)
+            if (existing != null || position < resumeAt) known.note(mms, existing)
             if (position++ < resumeAt) return
             if (existing != null) {
                 if (existing.lacksPicturesOf(mms)) {
@@ -151,7 +151,9 @@ internal class Restorer(
             mustBeDefaultApp()
             val id = store.insertMms(mms, parts)
             position++
-            if (id != null) MessageRef(MessageRef.Kind.MMS, id).let { known.add(key, it, taken = true); mark(it, mms.marks, isNew = true) }
+            val ref = id?.let { MessageRef(MessageRef.Kind.MMS, it) }
+            known.note(mms, ref)
+            if (ref != null) { known.add(mms, ref, taken = true); mark(ref, mms.marks, isNew = true) }
             flush(added = if (id != null) 1 else 0, failed = if (id == null) 1 else 0)
         }
 

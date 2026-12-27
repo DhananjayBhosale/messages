@@ -47,8 +47,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -161,7 +161,7 @@ private fun InputBox(
         visualTransformation = transformation, cursorBrush = SolidColor(colors.accent),
         decorationBox = { inner ->
             frame {
-                if (value.isEmpty()) AppText(hint, style = style.copy(fontWeight = FontWeight(450)), color = colors.inkSoft, maxLines = if (singleLine) 1 else 3)
+                if (value.isEmpty()) AppText(hint, style = style, color = colors.inkSoft, maxLines = if (singleLine && keyboard.keyboardType != KeyboardType.Password) 1 else 3)
                 inner()
             }
         },

@@ -35,11 +35,13 @@ public final class Agent {
         "kotlin/coroutines/jvm/internal/BaseContinuationImpl", Set.of("resumeWith"));
 
     public static void premain(String folder, Instrumentation java) throws Exception {
-        Signals.start();
-        java.addTransformer(new Hooks(), true);
-        for (var loaded : java.getAllLoadedClasses()) {
-            var name = loaded.getName().replace('.', '/');
-            if (OFTEN.containsKey(name) || EACH.containsKey(name)) java.retransformClasses(loaded);
+        if (Signals.NEEDED) {
+            Signals.start();
+            java.addTransformer(new Hooks(), true);
+            for (var loaded : java.getAllLoadedClasses()) {
+                var name = loaded.getName().replace('.', '/');
+                if (OFTEN.containsKey(name) || EACH.containsKey(name)) java.retransformClasses(loaded);
+            }
         }
         var alive = new Thread(() -> alive(Path.of(folder)), "steady");
         alive.setDaemon(true);

@@ -2,6 +2,8 @@ package com.dhananjaytech.messages.telephony
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -9,11 +11,15 @@ import android.provider.Telephony.Mms
 import android.telephony.SmsManager
 import com.dhananjaytech.messages.model.Attachment
 import com.dhananjaytech.messages.model.DeliveryState
+import com.dhananjaytech.messages.model.Draft
 import com.dhananjaytech.messages.model.MmsWaiting
-import com.dhananjaytech.messages.model.SendError
+import com.dhananjaytech.messages.model.SendRequest
+import com.dhananjaytech.messages.model.SimId
+import com.dhananjaytech.messages.model.TooLargeToSendException
 import com.dhananjaytech.messages.telephony.Phone.Companion.ASHA
 import com.dhananjaytech.messages.telephony.Phone.Companion.RAVI
 import com.dhananjaytech.messages.telephony.alarm.SystemAlarms
+import com.dhananjaytech.messages.telephony.db.TelephonyDb
 import com.dhananjaytech.messages.telephony.mms.DeliveryInd
 import com.dhananjaytech.messages.telephony.mms.MessageType
 import com.dhananjaytech.messages.telephony.mms.MmsFiles
@@ -26,27 +32,36 @@ import com.dhananjaytech.messages.telephony.mms.PduWriter
 import com.dhananjaytech.messages.telephony.mms.RetrieveConf
 import com.dhananjaytech.messages.telephony.mms.SendConf
 import com.dhananjaytech.messages.telephony.mms.SendReq
+import com.dhananjaytech.messages.telephony.mms.TooLargeException
 import com.dhananjaytech.messages.telephony.mms.Writer
 import com.dhananjaytech.messages.telephony.mms.smil
 import com.dhananjaytech.messages.telephony.receive.ArrivalNotifier
 import com.dhananjaytech.messages.telephony.receive.Entry
 import com.dhananjaytech.messages.telephony.receive.IncomingKind
 import com.dhananjaytech.messages.telephony.receive.Recovery
+import com.dhananjaytech.messages.telephony.notify.ButtonPress
 import com.dhananjaytech.messages.telephony.receive.Step
+import com.dhananjaytech.messages.telephony.send.MmsReport
 import com.dhananjaytech.messages.telephony.send.OutboxItem
+import com.dhananjaytech.messages.telephony.send.OutboxTable
 import com.dhananjaytech.messages.telephony.send.Outgoing
+import com.dhananjaytech.messages.telephony.send.ReportStatus
+import com.dhananjaytech.messages.telephony.send.Verdict
 import com.dhananjaytech.messages.telephony.store.MmsStore
+import com.dhananjaytech.messages.telephony.store.StoreException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowTelephony
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -198,9 +213,13 @@ class MmsTest {
     }
 
     @Test fun `the same message under a second announcement is one message`() {
-        announce(); download(message())
-        announce(announcement("T2")); download(message())
+        announce()
+        announce(announcement("T2"))
+        assertEquals(2, radio.downloads.size)
+        download(message(), which = 0)
+        download(message(), which = 1)
         assertEquals(1, mms().size)
+        assertEquals(listOf("Look! 🏖️"), phone.shown.single().notification.lines())
         assertTrue(phone.journal.open().isEmpty())
     }
 
@@ -222,6 +241,35 @@ class MmsTest {
         assertEquals("132", mms().single()["m_type"])
         assertEquals(listOf("Look! 🏖️"), phone.shown.single().notification.lines())
         assertEquals(listOf("NotifyRespInd", "AcknowledgeInd"), radio.answers.map { androidRead(it)!!.javaClass.simpleName }, "later, and then: I have it")
+    }
+
+    @Test fun `a picture that Android did not take stays with us until the role is back`() {
+        announce()
+        ShadowTelephony.ShadowSms.setDefaultSmsPackage("com.example.other")
+        download(message())
+        assertTrue(radio.answers.isEmpty(), "the message centre must keep it")
+        assertEquals("130", mms().single()["m_type"])
+        ShadowTelephony.ShadowSms.setDefaultSmsPackage(phone.app.packageName)
+        phone.time += 11 * 60_000
+        runBlocking { phone.telephony.resume() }
+        assertEquals("132", mms().single()["m_type"])
+        assertEquals(1, radio.downloads.size, "from the file, not again from the network")
+    }
+
+    @Test fun `without the role nothing is read and nothing is fetched`() {
+        phone.ports.settingsState.value = phone.ports.settingsState.value.let { it.copy(sending = it.sending.copy(autoDownloadMms = false)) }
+        announce()
+        val ref = StoredRef(Store.MMS, 1)
+        val store = MmsStore(phone.app)
+        assertNotNull(store.waiting(1))
+        ShadowTelephony.ShadowSms.setDefaultSmsPackage("com.example.other")
+        assertFailsWith<StoreException> { store.waiting(1) }
+        assertFailsWith<StoreException> { store.hasGroupMms(setOf(ASHA, RAVI)) }
+        runBlocking { phone.telephony.download(ref) }
+        assertTrue(radio.downloads.isEmpty())
+        ShadowTelephony.ShadowSms.setDefaultSmsPackage(phone.app.packageName)
+        runBlocking { phone.telephony.download(ref) }
+        assertEquals(1, radio.downloads.size)
     }
 
     @Test fun `automatic download is off - it waits for the tap, and the chat sees each step`() {
@@ -268,7 +316,7 @@ class MmsTest {
             override suspend fun waiting(entry: Entry) = show("waiting")
         }
         val inbound = MmsInbound(
-            phone.journal, MmsStore(phone.app), MmsFiles(phone.app), radio, notifier, phone.ports::index, {}, { _, _ -> }, mayDownload = { false }, ownNumber = { null },
+            phone.journal, MmsStore(phone.app), MmsFiles(phone.app), radio, notifier, phone.ports::index, {}, {}, mayDownload = { false }, ownNumber = { null },
             sameNumber = { a, b -> a == b }, recovery = Recovery(phone.journal, SystemAlarms(phone.app).recovery), scope = this, now = { phone.time }, bootCount = { 1 },
         )
         val push = announcement()
@@ -311,6 +359,91 @@ class MmsTest {
         assertTrue(phone.journal.open().isEmpty())
     }
 
+    @Test fun `an interrupted download reuses the row after the sender changes or headers disappear`() {
+        for ((index, place) in listOf("insert mms/#/addr", "update mms/#").withIndex()) {
+            val row = index + 1
+            announce(announcement("T$row"))
+            val job = radio.downloads.last()
+            phone.store.change("UPDATE mms SET sub_id=NULL, tr_id='' WHERE _id=$row")
+            phone.app.contentResolver.openOutputStream(job.into)!!.use { it.write(message(id = "M$row", from = RAVI)) }
+            phone.store.after = { if (it == place) phone.kill() }
+            phone.launch { phone.telephony.mmsInbound.onDownloaded(job.entry, job.attempt, Activity.RESULT_OK) }
+            phone.awaitKill()
+            phone.store.after = {}
+            phone.start()
+            runBlocking { phone.telephony.resume() }
+            assertEquals(row, mms().size, place)
+            assertEquals("M$row", mms().last()["m_id"])
+            assertEquals(RAVI, phone.store.rows("addr", "msg_id=$row AND type=137").single()["address"])
+            assertEquals(3, phone.store.rows("part", "mid=$row").size)
+            assertTrue(phone.journal.open().isEmpty())
+        }
+    }
+
+    @Test fun `a layout after the content on the wire still matches a stored picture`() {
+        val parts = listOf(PduPart("text/plain", "Beach".toByteArray(), 106), PduPart("image/jpeg", byteArrayOf(1, 2, 3)))
+        val bytes = Centre.message(phone.time, parts = parts + smil(parts), layout = false)
+        announce()
+        announce(announcement("T2"))
+        download(bytes, which = 0)
+        download(bytes, which = 1)
+        assertEquals("M1", mms().single()["m_id"])
+        assertEquals(3, phone.store.rows("part").size)
+    }
+
+    @Test fun `a late picture leaves a reused row and its parts alone`() {
+        announce()
+        phone.store.change("UPDATE addr SET address='$RAVI'")
+        phone.store.change("INSERT INTO part(mid, ct, text) VALUES(1, 'text/plain', 'Keep this')")
+        val original = mms().single()
+        download(message())
+        assertEquals(original, mms().first())
+        assertEquals(RAVI, phone.store.rows("addr", "msg_id=1").single()["address"])
+        assertEquals("Keep this", phone.store.rows("part", "mid=1").single()["text"])
+        assertEquals("M1", mms().last()["m_id"])
+        assertEquals(3, phone.store.rows("part", "mid=2").size)
+        assertTrue(phone.journal.open().isEmpty())
+    }
+
+    @Test fun `a repeated picture does not delete the new owner of a reused row`() {
+        announce()
+        val bytes = message()
+        download(bytes)
+        announce(announcement("T2"))
+        phone.store.change("UPDATE mms SET tr_id='unrelated' WHERE _id=2")
+        download(bytes)
+        assertEquals(listOf("T1", "unrelated"), mms().map { it["tr_id"] })
+    }
+
+    @Test fun `killed before the waiting sender is stored - recovery attaches it to the one row`() {
+        phone.store.before = { if (it == "insert mms/#/addr") phone.kill() }
+        phone.launch { phone.announce(announcement()) }
+        phone.awaitKill()
+        phone.store.before = {}
+        phone.start()
+        runBlocking { phone.telephony.resume() }
+        assertEquals("1", mms().single()["_id"])
+        assertEquals(ASHA, phone.store.rows("addr").single()["address"])
+        assertEquals(1, radio.downloads.size)
+    }
+
+    @Test fun `Download from the local file leaves the finished notification in place`() {
+        phone.ports.settingsState.value = phone.ports.settingsState.value.let { it.copy(sending = it.sending.copy(autoDownloadMms = false)) }
+        announce()
+        val press = assertNotNull(ButtonPress.read(phone.shown.single().notification.intentOf("Download")))
+        runBlocking { phone.telephony.download(StoredRef(Store.MMS, 1)) }
+        phone.store.before = { if (it == "insert mms/#/part") error("no space") }
+        download(message(text = "Beach day"))
+        assertEquals(Step.LOCAL, phone.journal.open().single().step)
+        phone.store.before = {}
+        runBlocking { phone.telephony.buttons.press(press) }
+        assertTrue(phone.journal.open().isEmpty())
+        assertEquals(1, radio.downloads.size)
+        val shown = phone.shown.single().notification
+        assertEquals(listOf("Beach day"), shown.lines())
+        assertTrue(shown.buttons().isNotEmpty())
+    }
+
     @Test fun `the store refuses the announcement - shown, and stored later`() {
         phone.store.refuses = true
         announce()
@@ -331,6 +464,17 @@ class MmsTest {
         start(MessageType.SEND_CONF, "x"); header(0x92).octet(status); header(0x8B).text(id)
     }.bytes()
 
+    private fun report(id: String = "S1", to: String? = ASHA) = Writer().apply {
+        start(MessageType.DELIVERY_IND, null); header(0x8B).text(id); to?.let { header(0x97).encoded(it) }; header(0x85).longInteger(1); header(0x95).octet(129)
+    }.bytes()
+
+    private fun reported(id: String = "S1", to: String? = ASHA, sub: Int = 1) = runBlocking { phone.telephony.mmsInbound.report(report(id, to), sub) }
+    private fun accepted(item: OutboxItem, id: String = "S1", attempt: Int = 1) = runBlocking { outbox.onMmsSent(item.id, attempt, Activity.RESULT_OK, confirmation(id)) }
+    private fun state(item: OutboxItem) = outbox.item(item.id)!!.state
+
+    /** The outbox on the disk, as [outbox] sees it. */
+    private val outboxTable get() = OutboxTable(TelephonyDb.of(phone.app), { phone.time }, { 1 })
+
     @Test fun `a photo is made small enough, sent, and its report arrives`() {
         radio.limits = MmsLimits(maxBytes = 300 * 1024)
         assertTrue(photo.size > 600 * 1024, "the test photo is large: ${photo.size}")
@@ -349,11 +493,229 @@ class MmsTest {
         assertEquals("S1", mms().single()["m_id"])
         assertTrue(File(phone.app.filesDir, "mms").listFiles()!!.none { it.name.startsWith("M") }, "the copy is deleted")
 
-        val report = Writer().apply { start(MessageType.DELIVERY_IND, null); header(0x8B).text("S1"); header(0x97).encoded(ASHA); header(0x85).longInteger(1); header(0x95).octet(129) }.bytes()
+        val report = report()
         assertIs<DeliveryInd>(PduReader.read(report))
         assertEquals("DeliveryInd", androidRead(report)!!.javaClass.simpleName)
-        runBlocking { phone.telephony.mmsInbound.report(report) }
+        runBlocking { phone.telephony.mmsInbound.report(report, 1) }
         assertEquals(DeliveryState.DELIVERED, outbox.item(item.id)!!.state)
+    }
+
+    @Test fun `the role is away when the answer comes - Android's store gets the name later`() {
+        val item = send()
+        ShadowTelephony.ShadowSms.setDefaultSmsPackage("com.example.other"); phone.store.refuses = true
+        runBlocking { outbox.onMmsSent(item.id, 1, Activity.RESULT_OK, confirmation()) }
+        assertNull(mms().single()["m_id"])
+        phone.start()
+        ShadowTelephony.ShadowSms.setDefaultSmsPackage(phone.app.packageName); phone.store.refuses = false
+        runBlocking { outbox.tick() }
+        assertEquals(listOf("S1", "128", Mms.MESSAGE_BOX_SENT.toString()), mms().single().let { listOf(it["m_id"], it["resp_st"], it["msg_box"]) })
+        runBlocking { phone.telephony.mmsInbound.report(report(), 1) }
+        assertEquals(DeliveryState.DELIVERED, outbox.item(item.id)!!.state)
+        assertEquals(1, radio.mms.size, "never sent twice")
+    }
+
+    @Test fun `a delivery report that is earlier than the answer waits for it`() {
+        val item = send()
+        runBlocking { phone.telephony.mmsInbound.report(report(), 1) }
+        assertEquals(DeliveryState.SENDING, outbox.item(item.id)!!.state)
+        runBlocking { outbox.onMmsSent(item.id, 1, Activity.RESULT_OK, confirmation()) }
+        assertEquals(DeliveryState.DELIVERED, outbox.item(item.id)!!.state)
+        assertTrue(outboxTable.reports().isEmpty())
+    }
+
+    @Test fun `a delivery report for a message of version 0_3_1 waits until Android's store answers`() {
+        val item = send()
+        runBlocking { outbox.onMmsSent(item.id, 1, Activity.RESULT_OK, confirmation()) }
+        // That version kept the name in Android's store alone.
+        TelephonyDb.of(phone.app).writableDatabase.execSQL("UPDATE outbox SET message_id=NULL, response=NULL")
+        phone.store.before = { if (it.startsWith("query mms")) throw SecurityException("another app has the role") }
+        runBlocking { phone.telephony.mmsInbound.report(report(), 1) }
+        assertEquals(DeliveryState.SENT, outbox.item(item.id)!!.state)
+        phone.store.before = {}
+        runBlocking { outbox.tick() }
+        assertEquals(DeliveryState.DELIVERED, outbox.item(item.id)!!.state)
+        assertEquals("S1", mms().single()["m_id"])
+        assertEquals(1, radio.mms.size)
+    }
+
+    @Test fun `delivered is written into Android's store for the chat`() {
+        val item = send()
+        accepted(item)
+        assertEquals(null, mms().single()["st"], "only sent")
+        reported()
+        assertEquals(listOf(Mms.MESSAGE_BOX_SENT.toString(), "129", "128"), mms().single().let { listOf(it["msg_box"], it["st"], it["resp_st"]) })
+    }
+
+    @Test fun `a group is delivered when everybody has it`() {
+        val item = send(ASHA, RAVI)
+        accepted(item)
+        reported(to = ASHA); reported(to = ASHA)
+        assertEquals(DeliveryState.SENT, state(item))
+        assertEquals(null, mms().single()["st"])
+        reported(to = null)
+        assertEquals(DeliveryState.SENT, state(item), "a report that names nobody")
+        reported(to = RAVI)
+        assertEquals(DeliveryState.DELIVERED, state(item))
+        assertEquals("129", mms().single()["st"])
+    }
+
+    @Test fun `the reports of a group that are earlier than the answer are all kept`() {
+        val item = send(ASHA, RAVI)
+        reported(to = ASHA); reported(to = RAVI)
+        accepted(item)
+        assertEquals(DeliveryState.DELIVERED, state(item))
+    }
+
+    @Test fun `a group of version 0_3_1 needs the report of everybody too`() {
+        val item = send(ASHA, RAVI)
+        accepted(item)
+        // That version kept one place for the whole group.
+        TelephonyDb.of(phone.app).writableDatabase.execSQL("UPDATE target SET delivered='.'")
+        reported(to = ASHA)
+        assertEquals(DeliveryState.SENT, state(item))
+        reported(to = RAVI)
+        assertEquals(DeliveryState.DELIVERED, state(item))
+    }
+
+    @Test fun `two messages with one name - the SIM and the recipient tell which one, else none`() {
+        val first = send(); val second = send(change = { it.copy(sub = 2) }); val third = send(RAVI)
+        for (item in listOf(first, second, third)) accepted(item)
+        reported(sub = 2)
+        assertEquals(listOf(DeliveryState.SENT, DeliveryState.DELIVERED, DeliveryState.SENT), listOf(first, second, third).map(::state))
+        reported(to = RAVI)
+        assertEquals(listOf(DeliveryState.SENT, DeliveryState.DELIVERED, DeliveryState.DELIVERED), listOf(first, second, third).map(::state))
+        // To the same person on the same SIM: nobody can say which one.
+        val fourth = send()
+        accepted(fourth)
+        reported()
+        assertEquals(listOf(DeliveryState.SENT, DeliveryState.SENT), listOf(first, fourth).map(::state))
+        // Not to anybody of this message.
+        val fifth = send()
+        accepted(fifth, "S5")
+        reported("S5", to = "+919000000077")
+        assertEquals(DeliveryState.SENT, state(fifth))
+    }
+
+    @Test fun `a report that fits two messages is thrown away - it does not wait until one of them is left`() {
+        val first = send(); accepted(first)
+        phone.time += 86_400_000L
+        val second = send(change = { it.copy(sub = 2) }); accepted(second)
+        reported(sub = -1)
+        assertTrue(outboxTable.reports().isEmpty())
+        // The same for one that waited since before their names were known.
+        outboxTable.keepReport(MmsReport("S1", ASHA, -1, true))
+        runBlocking { outbox.tick() }
+        assertTrue(outboxTable.reports().isEmpty())
+        phone.time += 4 * 86_400_000L - 3_600_000L
+        runBlocking { outbox.tick() }
+        assertNull(outbox.item(first.id), "too old")
+        assertEquals(DeliveryState.SENT, state(second))
+        // A name that nobody has yet still waits.
+        reported("S9", sub = -1)
+        assertEquals("S9", outboxTable.reports().single().messageId)
+    }
+
+    @Test fun `a report that comes before the answer waits, also when another SIM has a message with that name`() {
+        val first = send(); accepted(first)
+        val second = send(change = { it.copy(sub = 2) })
+        reported(sub = 2)
+        accepted(second)
+        assertEquals(listOf(DeliveryState.SENT, DeliveryState.DELIVERED), listOf(first, second).map(::state))
+        assertTrue(outboxTable.reports().isEmpty())
+    }
+
+    @Test fun `a report without a SIM that comes before the answer does not mark an older message with that name`() {
+        val old = send(); accepted(old)
+        val new = send(change = { it.copy(sub = 2) })
+        reported(sub = -1)
+        assertEquals(listOf(DeliveryState.SENT, DeliveryState.SENDING), listOf(old, new).map(::state), "it can be for either")
+        assertEquals("S1", outboxTable.reports().single().messageId)
+        accepted(new, "S2")
+        assertEquals(listOf(DeliveryState.DELIVERED, DeliveryState.SENT), listOf(old, new).map(::state), "the new one has another name")
+        assertTrue(outboxTable.reports().isEmpty())
+    }
+
+    @Test fun `a report without a SIM that fits the new message too, once it has its name, marks none`() {
+        val old = send(); accepted(old)
+        val new = send(change = { it.copy(sub = 2) })
+        reported(sub = -1)
+        accepted(new)
+        assertEquals(listOf(DeliveryState.SENT, DeliveryState.SENT), listOf(old, new).map(::state))
+        assertTrue(outboxTable.reports().isEmpty())
+    }
+
+    @Test fun `after a retry the report of the first try does not count`() {
+        val item = send()
+        runBlocking { outbox.onMmsSent(item.id, 1, Activity.RESULT_OK, confirmation("OLD", status = 129)) }
+        assertEquals("OLD", mms().single()["m_id"])
+        runBlocking { outbox.retry(StoredRef(Store.MMS, 1)) }
+        assertEquals(listOf<String?>(null, null), mms().single().let { listOf(it["m_id"], it["resp_st"]) })
+        // The answer to the second try names nothing.
+        runBlocking { outbox.onMmsSent(item.id, 2, Activity.RESULT_OK, null) }
+        reported("OLD")
+        assertEquals(DeliveryState.SENT, state(item))
+    }
+
+    @Test fun `a report that is too old is not used any more`() {
+        val item = send()
+        reported("S1")
+        // The phone was off for days, so nothing was deleted yet.
+        phone.time += 5 * 86_400_000L
+        accepted(item)
+        assertEquals(DeliveryState.SENT, state(item))
+    }
+
+    @Test fun `delivery reports that nobody waits for do not pile up`() {
+        repeat(60) { n -> phone.time += 1_000; runBlocking { phone.telephony.mmsInbound.report(report("other-$n"), 1) } }
+        assertEquals((10..59).map { "other-$it" }, outboxTable.reports().map { it.messageId })
+        phone.time += 5 * 86_400_000L
+        runBlocking { outbox.tick() }
+        assertTrue(outboxTable.reports().isEmpty())
+    }
+
+    @Test fun `the outbox of version 0_3_1 stays`() {
+        val place = File(phone.app.cacheDir, "old.db")
+        SQLiteDatabase.openOrCreateDatabase(place, null).use { old ->
+            // Word for word the tables of that version.
+            old.execSQL(
+                """CREATE TABLE outbox(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, operation TEXT UNIQUE, conversation TEXT, phase TEXT NOT NULL,
+                kind TEXT NOT NULL, recipients TEXT NOT NULL, body TEXT NOT NULL, subject TEXT, sub INTEGER NOT NULL,
+                scheduled INTEGER NOT NULL, send_at INTEGER, created_at INTEGER NOT NULL, report INTEGER NOT NULL, store_id INTEGER,
+                thread INTEGER, file TEXT)""",
+            )
+            old.execSQL(
+                """CREATE TABLE target(
+                outbox INTEGER NOT NULL REFERENCES outbox(id) ON DELETE CASCADE, position INTEGER NOT NULL, address TEXT NOT NULL,
+                state TEXT NOT NULL, due_at INTEGER NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, retries INTEGER NOT NULL DEFAULT 0,
+                claimed_at INTEGER NOT NULL DEFAULT 0, boot INTEGER NOT NULL DEFAULT 0, handed INTEGER NOT NULL DEFAULT 0,
+                sent TEXT NOT NULL DEFAULT '', delivered TEXT NOT NULL DEFAULT '', error TEXT,
+                PRIMARY KEY(outbox, position))""",
+            )
+            old.execSQL("INSERT INTO outbox(phase, kind, recipients, body, sub, scheduled, send_at, created_at, report, file) VALUES('SCHEDULED', 'MMS', '$ASHA', 'Tomorrow', 1, 1, 5, 1, 1, 'M1.pdu')")
+            old.execSQL("INSERT INTO target(outbox, position, address, state, due_at) VALUES(1, 0, '$ASHA', 'PENDING', 5)")
+            // The report of one person of a group, of one person alone, and of both parts of an SMS to two people.
+            for ((id, row) in listOf("MMS" to "$ASHA\n$RAVI", "MMS" to ASHA, "SMS" to "$ASHA\n$RAVI").withIndex()) {
+                old.execSQL("INSERT INTO outbox(id, phase, kind, recipients, body, sub, scheduled, created_at, report) VALUES(${id + 2}, 'CLOSED', '${row.first}', '${row.second}', 'Hello', 1, 0, 1, 1)")
+                old.execSQL("INSERT INTO target(outbox, position, address, state, due_at, attempt, sent, delivered) VALUES(${id + 2}, 0, '$ASHA', 'SENT', 5, 1, 'S', '${if (id == 2) "SS" else "S"}')")
+            }
+            old.version = 1
+        }
+        TelephonyDb(object : ContextWrapper(phone.app) { override fun getDatabasePath(name: String) = place }).use { db ->
+            val table = OutboxTable(db, { phone.time }, { 1 })
+            assertEquals("Tomorrow" to null, table.waiting().single().let { it.body to it.messageId })
+            table.activate(1); table.claim(1, 0, 1)
+            table.partSent(1, 0, 0, 1, Verdict(null), PduReader.read(confirmation()) as SendConf)
+            assertEquals(128, table.named("S1").single().response)
+            table.keepReport(MmsReport("S2", ASHA, 1, true))
+            assertEquals(listOf(MmsReport("S2", ASHA, 1, true)), table.reports())
+            assertEquals(listOf(DeliveryState.SENT, DeliveryState.DELIVERED, DeliveryState.DELIVERED), (2L..4L).map { table.item(it)!!.state })
+            // The second report of the same person says nothing about the other one.
+            assertTrue(table.partDelivered(2, 0, 1, 1, ReportStatus.DELIVERED, 2))
+            assertEquals(DeliveryState.SENT, table.item(2)!!.state)
+            assertTrue(table.partDelivered(2, 0, 0, 1, ReportStatus.DELIVERED, 2))
+            assertEquals(DeliveryState.DELIVERED, table.item(2)!!.state)
+        }
     }
 
     @Test fun `a group gets one message with everybody in it`() {
@@ -374,6 +736,15 @@ class MmsTest {
         assertContentEquals(radio.mms[0].pdu, radio.mms[1].pdu)
     }
 
+    @Test fun `Try again refuses a photo that another app has sent`() {
+        val item = send()
+        runBlocking { outbox.onMmsSent(item.id, 1, Activity.RESULT_OK, confirmation(status = 129)) }
+        phone.store.change("UPDATE mms SET msg_box=${Mms.MESSAGE_BOX_SENT}")
+        runBlocking { outbox.retry(StoredRef(Store.MMS, 1)) }
+        assertEquals(1, radio.mms.size)
+        assertEquals(Mms.MESSAGE_BOX_SENT.toString(), mms().single()["msg_box"])
+    }
+
     @Test fun `a video goes out without its place`() {
         fun box(type: String, body: ByteArray) = java.nio.ByteBuffer.allocate(4).putInt(body.size + 8).array() + type.toByteArray(kotlin.text.Charsets.ISO_8859_1) + body
         val film = box("ftyp", ByteArray(8)) + box("moov", box("udta", box("\u00A9xyz", "____+18.5204+073.8567/".toByteArray()))) + box("mdat", ByteArray(50) { 7 })
@@ -387,15 +758,31 @@ class MmsTest {
     @Test fun `too large is told before anything is sent`() {
         radio.limits = MmsLimits(maxBytes = 100 * 1024)
         val video = attachment(ByteArray(400 * 1024), "video/mp4", "film.mp4")
-        val item = send(attachments = listOf(video))
-        assertEquals(SendError.TOO_LARGE, item.error)
+        val chat = phone.ports.person(ASHA)
+        val draft = Draft("Look!", listOf(video))
+        runBlocking { phone.ports.saveDraft(chat.id, draft) }
+        assertFailsWith<TooLargeToSendException> { runBlocking { phone.telephony.composer!!.send(SendRequest(chat.id, "Look!", SimId(1), listOf(video))) } }
+        assertTrue(radio.mms.isEmpty() && phone.telephony.unsent().isEmpty())
+        assertEquals(draft, phone.ports.drafts.value[chat.id], "text and film stay in the writing row")
+    }
+
+    @Test fun `a group text that is too large is told too`() {
+        radio.limits = MmsLimits(maxBytes = 100 * 1024)
+        assertFailsWith<TooLargeException> { runBlocking { outbox.submit(Outgoing(listOf(ASHA, RAVI), "a".repeat(110 * 1024), 1, asMms = true)) } }
         assertTrue(radio.mms.isEmpty())
-        assertEquals(1, phone.telephony.unsent().size, "it stays visible in the chat")
+    }
+
+    @Test fun `an answer to a call that is too large for the group is told with its words`() {
+        radio.limits = MmsLimits(maxRecipients = 1)
+        phone.ports.settingsState.value = phone.ports.settingsState.value.let { it.copy(sending = it.sending.copy(groupAsMms = true)) }
+        runBlocking { phone.telephony.respond(listOf(ASHA, RAVI), "Call you later", 1) }
+        assertTrue(radio.mms.isEmpty() && radio.sent.isEmpty())
+        assertTrue("Call you later" in phone.shown.single().notification.text().orEmpty())
     }
 
     @Test fun `too many people for one group message`() {
         radio.limits = MmsLimits(maxRecipients = 1)
-        assertEquals(SendError.TOO_LARGE, send(ASHA, RAVI, attachments = emptyList()).error)
+        assertFailsWith<TooLargeException> { send(ASHA, RAVI, attachments = emptyList()) }
     }
 
     @Test fun `killed after the hand-over - never a second time`() {

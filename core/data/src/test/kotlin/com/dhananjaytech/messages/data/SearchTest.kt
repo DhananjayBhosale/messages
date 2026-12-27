@@ -85,6 +85,17 @@ class SearchTest : DataTest() {
         assertEquals(3, find("card").size)
     }
 
+    @Test fun allGivesEveryHitWithItsChat() = test {
+        repeat(150) { phone.sms("+919876500001", "line number $it", NOW - it * MIN) }
+        phone.sms("+919876500002", "another line", NOW - 2 * DAY)
+        phone.sms("+919876500002", "nothing", NOW - 3 * DAY)
+        data.syncer.sync()
+        val all = data.search.all(SearchQuery("line"))
+        assertEquals(data.search.search(SearchQuery("line")).all().map { it.message.id }, all.keys.toList())
+        assertEquals(setOf(chat("+919876500001").id, chat("+919876500002").id), all.values.toSet())
+        assertEquals(emptyMap(), data.search.all(SearchQuery("")))
+    }
+
     @Test fun searchInsideAChatGivesTheMessageAndItsPlace() = test {
         repeat(120) { phone.sms("+919876500001", "line number $it", NOW - it * MIN) }
         data.syncer.sync()

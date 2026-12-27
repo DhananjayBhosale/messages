@@ -133,8 +133,8 @@ class Indexer(
     /** A sorter was made with another strictness, for example with the default one while the settings could not be read. */
     suspend fun sortsUnlike(now: SpamStrictness): Boolean = lock.withLock { sorter.let { it != null && it.strictness != now } }
 
-    /** The user's current choices, but with these sorting rules. For the live preview. */
-    suspend fun sorterWith(rules: List<SortRule>): Sorter = categories.sorter(settings.settings.value.spam.strictness, rules) { senders.chat(it) }
+    /** The user's current choices as they are once [rule] is saved. For the live preview. */
+    suspend fun sorterWith(rule: SortRule): Sorter = categories.sorter(settings.settings.value.spam.strictness, categories.rulesWith(rule), rule.target.value) { senders.chat(it) }
 
     /** For lists: may be one change behind for a moment; the list is read again after the change. */
     suspend fun sorterForReading(): Sorter = sorter ?: lock.withLock { sorter() }
@@ -148,11 +148,29 @@ class Indexer(
      * the index writes the batch before. [quietly] = nobody waits for it: two cores, and everything else goes first. [said] = what the model read, for one message.
      * [arrived] = new messages, and [loadThreads] did not run just before.
      */
-    suspend fun analyse(list: List<RawMessage>, quietly: Boolean = false, said: Said? = null, arrived: Boolean = false): List<Ready> {
+    suspend fun analyse(list: List<RawMessage>, quietly: Boolean = false, said: Said? = null, arrived: Boolean = false, history: Boolean = false): List<Ready> {
         if (list.isEmpty()) return emptyList()
-        val people = peopleOf(list.mapTo(HashSet()) { it.threadId to it.address }, arrived)
+        // An incoming picture can have an old thread number and a new set of recipients, even with the same sender.
+        val pictures = list.filter { it.source == Source.MMS && !it.outgoing && (it.waiting == null || it.body.isNotEmpty() || it.parts.isNotEmpty()) }
+        val fresh = if (pictures.isEmpty()) emptyMap() else loadThreads(pictures.map { it.threadId })
+        val people = peopleOf(list.mapTo(HashSet()) { it.threadId to it.address }, arrived && pictures.isEmpty())
         val view = view()
-        return onCores(list, quietly) { raw ->
+        val unresolved = pictures.filterNot { raw ->
+            val members = fresh[raw.threadId] ?: return@filterNot false
+            if (history && members.size == 1 && raw.recipients.isEmpty() && raw.address.isNotBlank()) return@filterNot true
+            // Old imports sometimes have only From. Keep an existing group when Android lists it with no numbers.
+            // Never supply those cached recipients to a live notification or its Reply button.
+            if (history && members.isEmpty() && raw.recipients.isEmpty()) {
+                val known = people(raw.threadId).orEmpty()
+                return@filterNot known.size > 1 && !isStranger(known, raw.address)
+            }
+            val keys = members.map { senders.chat(it) }.toSet()
+            val sender = senders.chat(raw.address)
+            val to = raw.recipients.map { senders.chat(it) }.toSet() - sender
+            // At most one address (this phone) is absent from the thread.
+            sender in keys && (to.isEmpty() || (keys - sender).all { it in to } && (to - keys).size <= 1)
+        }.toSet()
+        return onCores(if (unresolved.isEmpty()) list else list.filterNot { it in unresolved }, quietly) { raw ->
             val saved = isSaved(raw.address, view.contacts)
             val insight = if (raw.outgoing) null else read(raw.address, raw.body, raw.at, saved, said?.text)
             Ready(raw, insight, saved, people(raw.threadId)?.let { rows(raw, insight, it, view, said) }, said)
@@ -196,8 +214,8 @@ class Indexer(
     /** The engine writes "Food" and "EMI/Loan"; tabs, icons and corrections use "food" and "emi/loan". */
     private fun SmsInsight.withKeys(): SmsInsight = when (val d = detail) {
         is Detail.Transaction -> copy(detail = d.copy(spendCategory = d.spendCategory.lowercase()))
-        is Detail.Bill -> copy(detail = d.copy(spendCategory = d.spendCategory.lowercase()))
-        else -> this
+        is Detail.Bill -> copy(detail = d.copy(spendCategory = d.spendCategory.lowercase()), topic = topic?.lowercase())
+        else -> if (topic == null) this else copy(topic = topic?.lowercase())
     }
 
     /** Shared by all batches that are read at the same time, so that together they never take every core. */
@@ -258,10 +276,11 @@ class Indexer(
     }
 
     /** Reads the people of all threads. [asked] = the ones somebody waits for. */
-    suspend fun loadThreads(asked: Collection<Long> = emptyList()) {
+    suspend fun loadThreads(asked: Collection<Long> = emptyList()): Map<Long, List<String>> {
         val fresh = runCatching { store.threads() }.getOrNull().orEmpty()
         if (fresh.isNotEmpty() && threads != fresh) change { keep(fresh) }
         noThreads = noThreads + asked.filter { it !in fresh }
+        return fresh
     }
 
     private suspend fun keep(fresh: Map<Long, List<String>>) {
@@ -270,8 +289,8 @@ class Indexer(
         val new = fresh.filter { (id, people) -> known[id] != people && (people.isNotEmpty() || id !in known) }
         new.entries.chunked(500).forEach { part -> user.putThreads(part.map { (id, people) -> ThreadRow(id, stringsText(people), senders.chat("", people)) }) }
         threads = known + new
-        // The messages that are here belong to other people now.
-        new.keys.filter { it in known }.chunked(500).forEach { messages.markStaleOfThreads(it); stale = true }
+        // Also on first resolution: an earlier read may have had no thread entry at all.
+        if (new.isNotEmpty() && messages.total() > 0) new.keys.chunked(500).forEach { if (messages.markStaleOfThreads(it) > 0) stale = true }
     }
 
     // ---- Writing messages
@@ -454,6 +473,8 @@ class Indexer(
         val rows = list.mapNotNull { ready ->
             val raw = ready.raw
             val old = messages.byProvider(raw.source, raw.id) ?: return@mapNotNull null
+            // It may have been binned or replaced while Android's store was being read.
+            if (old.binned || old.at != raw.at || old.outgoing != raw.outgoing) return@mapNotNull null
             val address = raw.address.ifBlank { old.address }
             old.copy(
                 threadId = raw.threadId, address = address, body = raw.body, subject = raw.subject, sentAt = raw.sentAt, sim = raw.sim, parts = partsText(raw.parts), waiting = raw.waiting, refused = false,
@@ -550,6 +571,12 @@ class Indexer(
         }
     }
 
+    /** Call inside [change], before the messages and the list of chats are made again. */
+    suspend fun keepLoud() = chats.keepLoud()
+
+    /** The chats of "spend-emi/loan" were counted as chats of a tab "loan". Call inside [change]. */
+    suspend fun placeSlashes() { conversations.withSlash().ifEmpty { return }.let { user.placeSlashes(); chats.count(it) } }
+
     /** Adds a message this app is still sending. Call inside [change]. */
     suspend fun addOwn(row: MessageRow) {
         val own = row.copy(row = messages.newestRow() + 1)
@@ -637,13 +664,19 @@ class Indexer(
 
     /** Money and reminders of these rows, again. For corrections. Call inside [change]. */
     suspend fun facts(rows: List<MessageRow>) {
-        rows.map { it.row }.chunked(500).forEach { part -> db.money().stored(part).forEach(money::touch) }
+        val wasPayment = HashSet<Long>()
+        val recount = ArrayList<MessageRow>()
+        rows.map { it.row }.chunked(500).forEach { part ->
+            db.money().stored(part).forEach { money.touch(it); wasPayment += it.row }
+        }
         val entries = ArrayList<MoneyRow>()
         val none = ArrayList<Long>()
         for (row in rows) {
             val insight = insightOf(row.insight)
             val entry = money.entryOf(row, insight)
             if (entry == null) none += row.row else entries += entry.also(money::touch)
+            // A learned rule can remove or restore entries on other accounts without a direct correction.
+            if ((row.row in wasPayment) != (entry != null) || money.fixes().of(row.fingerprint)?.notMoney == true) recount += row
             money.account(row, entry, insight)
             reminders.store(row, insight, entry, again = true)
         }
@@ -651,6 +684,8 @@ class Indexer(
         if (entries.isNotEmpty()) db.money().put(entries)
         money.close()
         settleFacts()
+        // Also when a backup supplies the correction after its message has already set the balance.
+        money.recount(recount)
     }
 
     /** The model was late: joins its answer with a message that is here already. */
@@ -711,7 +746,7 @@ class Indexer(
             id = id, sim = SimKey.ANY, binned = false, chat = chat, kind = ChatRows.kindOf(chat), category = last.category, lastRow = null, lastAt = raw.at, lastBinnedAt = null,
             unread = (before?.unread ?: 0) + 1, total = (before?.total ?: 0) + 1, brand = if (oneChat) null else senders.info(raw.address).name,
             senderIds = stringsText((people + stringsOf(before?.senderIds)).distinct()), participants = stringsText(people),
-            archived = state?.archivedAt != null && !back, pinned = state?.pinned == true, muted = state?.muted == true, hasDraft = false,
+            archived = state?.archivedAt != null && !back, pinned = state?.pinned == true, muted = state?.muted ?: (any == null && chats.startsMuted(id, listOf(row.fallback))), hasDraft = false,
         )
         return Preview(shown, last, insight, sorter.isBlocked(chat, raw.address))
     }
@@ -732,7 +767,7 @@ class Indexer(
             hasCode = detail is Detail.Otp || (detail as? Detail.Parcel)?.deliveryCode != null, codeExpiresAt = (detail as? Detail.Otp)?.expiresAt,
             hasLink = insight?.links?.isNotEmpty() ?: ("http" in row.body), detail = detail?.let(::detailName), offerExpiresAt = (detail as? Detail.Offer)?.expiresAt,
         )
-        val spend = money.entryOf(read, insight, fixes)?.spend
+        val spend = money.spendOf(read, insight, fixes)
         val place = if (row.outgoing) Place(ofCompany ?: CategoryId.PERSONAL.value, null) else sorter.place(read.copy(spend = spend).sortInput())
         return read.copy(spend = spend, category = place.category, ruleWhy = place.why, conversation = Senders.conversation(chat, place.category))
     }
@@ -785,7 +820,9 @@ class Indexer(
         }
     }
 
-    suspend fun sortChats(chats: Collection<String>): Int = Resort().also { all -> chats.chunked(500).forEach { all.sort(messages.sortInputs(it)) } }.end()
+    /** With their groups: a blocked person is blocked there too. */
+    suspend fun sortChats(chats: Collection<String>): Int =
+        Resort().also { all -> (chats + chats.chunked(400).flatMap { messages.groupsOf(it) }).distinct().chunked(500).forEach { all.sort(messages.sortInputs(it)) } }.end()
 
     /** Every message, in pages, so that 100,000 of them never sit in memory together. */
     suspend fun sortAll() {

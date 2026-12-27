@@ -36,11 +36,16 @@ internal enum class RuleKind { SENDER, WORDS, SIM }
 internal class RuleDraft(val id: String, private val saved: SortRule?) {
     private val first = saved?.conditions?.singleOrNull()
     val fixed: List<RuleCondition>? =
-        saved?.conditions?.takeIf { it.size != 1 || first is RuleCondition.SenderIs || first is RuleCondition.KindIs }
+        saved?.conditions?.takeIf { it.size != 1 || first is RuleCondition.SenderIs || first is RuleCondition.KindIs || first is RuleCondition.InTab }
     var kind by mutableStateOf(if (first is RuleCondition.BodyContains) RuleKind.WORDS else if (first is RuleCondition.OnSim) RuleKind.SIM else RuleKind.SENDER)
     var text by mutableStateOf((first as? RuleCondition.SenderContains)?.text ?: (first as? RuleCondition.BodyContains)?.text.orEmpty())
+    /** "gas" is then not found in "gasp". A rule of an older version keeps its loose way until the user changes it. */
+    var whole by mutableStateOf((first as? RuleCondition.BodyContains)?.whole ?: true)
     var sim by mutableStateOf((first as? RuleCondition.OnSim)?.simId)
     var enabled by mutableStateOf(saved?.enabled ?: true)
+
+    /** A stored rule whose words were cleared. To save would leave the old one at work, unseen. A new empty rule is only left out. */
+    fun isBroken(target: CategoryId) = saved != null && rule(target) == null
 
     /** Null while the rule is not complete. One letter would match nearly everything. */
     fun rule(target: CategoryId): SortRule? {
@@ -48,7 +53,7 @@ internal class RuleDraft(val id: String, private val saved: SortRule?) {
         val words = text.trim()
         val condition = when (kind) {
             RuleKind.SENDER -> words.takeIf { it.length >= 2 }?.let(RuleCondition::SenderContains)
-            RuleKind.WORDS -> words.takeIf { it.length >= 2 }?.let(RuleCondition::BodyContains)
+            RuleKind.WORDS -> words.takeIf { it.length >= 2 }?.let { RuleCondition.BodyContains(it, whole) }
             RuleKind.SIM -> sim?.let(RuleCondition::OnSim)
         } ?: return null
         return (saved ?: SortRule(id, target, emptyList())).copy(conditions = listOf(condition), enabled = enabled)
@@ -108,7 +113,7 @@ internal class CategoryModel(private val graph: AppGraph, categoryId: CategoryId
     val changed: Boolean get() = clean() != savedCategory.copy(name = savedCategory.name?.ifEmpty { null }) || wanted() != savedRules || density != savedDensity
 
     /** A category of the user needs a name; a built-in one falls back to its own. */
-    val canSave: Boolean get() = !loading && !gone && changed && (category.origin != CategoryOrigin.OWN || !category.name.isNullOrBlank())
+    val canSave: Boolean get() = !loading && !gone && changed && rules.none { it.isBroken(id) } && (category.origin != CategoryOrigin.OWN || !category.name.isNullOrBlank())
 
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     fun preview(draft: RuleDraft): Flow<RulePreview?> =

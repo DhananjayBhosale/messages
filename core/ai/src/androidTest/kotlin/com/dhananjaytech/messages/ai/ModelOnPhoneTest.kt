@@ -35,6 +35,8 @@ class ModelOnPhoneTest {
     private val app = InstrumentationRegistry.getInstrumentation().targetContext
     private val cases = Case.all(InstrumentationRegistry.getInstrumentation().context.assets.open("cases.json").bufferedReader().readText())
 
+    private fun limits() = PackFile.read(java.nio.ByteBuffer.wrap(app.assets.open("model10/pack.bin").readBytes())).limits
+
     private fun <T> timed(what: String, work: () -> T): T {
         val start = System.nanoTime()
         return work().also { Log.i("model10", "$what: ${(System.nanoTime() - start) / 1_000} µs; ${Debug.getPss() / 1024} MB") }
@@ -48,7 +50,7 @@ class ModelOnPhoneTest {
             timed("first message after an update") { model.read("", "Hello") }
             assertNull(model.problem)
             val readings = cases.map { assertNotNull(model.read(it.sender, it.body)) }
-            Log.i("model10", Case.onPhone(cases, readings))
+            Log.i("model10", Case.onPhone(cases, readings, limits()))
             val files = File(app.codeCacheDir, "model10").listFiles()!!.associate { it.name to it.length() }
             Log.i("model10", "pack ${model.version}, files $files")
             assertTrue(files.getValue("weights") > 0, "the weight cache was not written")
@@ -64,7 +66,7 @@ class ModelOnPhoneTest {
             assertEquals(first, cases.map { assertNotNull(model.read(it.sender, it.body)) })
         }
         // Last, so that the times above are in the log also when the phone is too far from the Mac.
-        Case.checkOnPhone(cases, first)
+        Case.checkOnPhone(cases, first, limits())
     }
 
     /**
@@ -133,7 +135,7 @@ class ModelOnPhoneTest {
                 pack.pieces.encode(case.sender, case.body, text)
                 engine.run(text, scores)
                 Reading.of(case.body, text, scores, pack.limits)
-            })
+            }, pack.limits)
         }
     }
 }

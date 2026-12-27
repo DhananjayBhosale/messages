@@ -33,8 +33,8 @@ class OrderTest : DataTest() {
         return Text(sender, body, at)
     }
     private fun parcel(stage: Stage, item: String? = null, tracking: String? = null, code: String? = null) = Detail.Parcel(item, null, tracking, stage, null, code, dayOnly = true)
-    private fun bill(rupees: Int?, due: Long? = null, ending: String? = null, minimum: Int? = null, paid: Boolean = false, by: String = "Airtel") =
-        Detail.Bill(by, rupees?.let { Money(it * 100L) }, minimum?.let { Money(it * 100L) }, due, ending, "bills", paid)
+    private fun bill(rupees: Int?, due: Long? = null, ending: String? = null, minimum: Int? = null, paid: Boolean = false, by: String = "Airtel", currency: String = "INR") =
+        Detail.Bill(by, rupees?.let { Money(it * 100L, currency) }, minimum?.let { Money(it * 100L) }, due, ending, "bills", paid)
     private fun train(status: String?, departs: Long? = null, number: String? = null, seats: List<String> = emptyList(), from: String? = null, dayOnly: Boolean = false) =
         Detail.Trip(Detail.Trip.Mode.TRAIN, number, null, from, from?.let { "Mumbai" }, departs, null, seats, "4512345678", status, dayOnly)
     private fun paid(body: String, at: Long) = Text("VM-HDFCBK-S", body, at)
@@ -288,7 +288,7 @@ class OrderTest : DataTest() {
 
     private val payments by lazy {
         listOf(
-            // Paid with the minimum: the amount of the payment is not the amount of the bill.
+            // The minimum of a card is a part of its bill, which stays open.
             says("VM-ICICIB-S", "card statement", NOW - 10 * DAY, bill(20_000, day(30, 9), "7777", minimum = 1_000, by = "ICICI")),
             paid("Rs.1,000 debited XX1234 to ICICI", NOW - 3 * DAY),
             // The biller itself says that it is paid, and still sends a reminder later.
@@ -310,9 +310,10 @@ class OrderTest : DataTest() {
         val list = inEveryOrder(payments)
         assertEquals(listOf("Water", "Airtel", "Water", "Gas", "ICICI"), list.sortedBy { it.at }.map { it.title })
         assertEquals(
-            listOf("Rs.500 debited XX1234 to Water", "thank you", "Rs.500 debited XX5555 to Water", null, "Rs.1,000 debited XX1234 to ICICI"),
+            listOf("Rs.500 debited XX1234 to Water", "thank you", "Rs.500 debited XX5555 to Water", null, null),
             list.sortedBy { it.at }.map { body(it.paidByMessageId) },
         )
+        assertEquals("Rs.1,000 debited XX1234 to ICICI", body(list.first { it.title == "ICICI" }.maybePaidByMessageId))
         assertEquals("Rs.640 debited XX1234 to Ravi", body(list.first { it.title == "Gas" }.maybePaidByMessageId))
     }
 
@@ -434,6 +435,198 @@ class OrderTest : DataTest() {
         assertEquals(ReminderKind.DOCTOR to true, whole.kind to whole.allDay)
         assertEquals(LocalDate.of(2026, 12, 28), java.time.Instant.ofEpochMilli(whole.at!!).atZone(ZoneId.of(clock.zone)).toLocalDate())
         assertNull(read("Your appointment with Dr Mehta is confirmed. Apollo Clinic"))
+    }
+
+    // ---- A bill of a card, paid in parts
+
+    private fun card(rupees: Int = 10_000, minimum: Int = 500, ending: String = "7777", name: String = "card statement") =
+        says("VM-ICICIB-S", name, NOW - 10 * DAY, bill(rupees, day(30, 9), ending, minimum = minimum, by = "ICICI"))
+
+    /** 9,500 are still to pay, so the bill stays open with its whole amount and the page asks. The rest closes it. */
+    @Test fun theMinimumOfACardDoesNotPayTheWholeBill() = test(seconds = 120) {
+        val minimum = paid("Rs.500 debited XX1234 to ICICI", NOW - 5 * DAY)
+        val open = inEveryOrder(listOf(card(), minimum)).single()
+        assertEquals(listOf(false, Money(1_000_000), Money(50_000), null), listOf(open.done, open.amount, open.minimumDue, open.paidByMessageId))
+        assertEquals(minimum.body, body(open.maybePaidByMessageId))
+        val more = inEveryOrder(listOf(card(), minimum, paid("Rs.3,000 debited XX1234 to ICICI", NOW - 4 * DAY))).single()
+        assertEquals(false to "Rs.3,000 debited XX1234 to ICICI", more.done to body(more.maybePaidByMessageId))
+        val whole = inEveryOrder(listOf(card(), minimum, paid("Rs.3,000 debited XX1234 to ICICI", NOW - 4 * DAY), paid("Rs.6,500 debited XX1234 to ICICI", NOW - 3 * DAY))).single()
+        assertEquals(true to "Rs.6,500 debited XX1234 to ICICI", whole.done to body(whole.paidByMessageId))
+    }
+
+    /** The bank and the card company write about one payment: it counts once. */
+    @Test fun theMinimumThatTheCardCompanyConfirmsIsOnlyAPart() = test(seconds = 120) {
+        val thanks = says("VM-ICICIB-S", "thanks for 5,000", NOW - 5 * DAY + MIN, bill(5_000, ending = "7777", paid = true, by = "ICICI"))
+        val one = inEveryOrder(listOf(card(), thanks)).single()
+        assertEquals(false to "thanks for 5,000", one.done to body(one.maybePaidByMessageId))
+        assertEquals(false, inEveryOrder(listOf(card(), paid("Rs.5,000 debited XX1234 to ICICI", NOW - 5 * DAY), thanks)).single().done)
+    }
+
+    /** 100 dollars are not 100 rupees. */
+    @Test fun aPaymentInAnotherCurrencyPaysNoBill() = test {
+        val list = inEveryOrder(listOf(
+            says("VM-WATER-S", "water 1111", NOW - 9 * DAY, bill(100, day(28, 9), "1111", by = "Water")),
+            says("VM-WATER-S", "thanks for 100 dollars", NOW - DAY, bill(100, ending = "1111", paid = true, by = "Water", currency = "USD")),
+        ))
+        assertEquals(false to null, list.single().let { it.done to it.maybePaidByMessageId })
+    }
+
+    // ---- One booking, several journeys
+
+    private fun flight(number: String?, from: String?, to: String?, departs: Long?, status: String? = "Confirmed", seats: List<String> = emptyList(), dayOnly: Boolean = false) =
+        Detail.Trip(Detail.Trip.Mode.FLIGHT, number, null, from, to, departs, null, seats, "QX7T2A", status, dayOnly)
+    private fun air(name: String, at: Long, detail: Detail) = says("VM-SKYAIR-S", name, at, detail)
+    private fun List<Reminder>.legs() = sortedBy { it.at }.map { it.title to it.at }
+    private val out by lazy { air("there", NOW - 9 * DAY, flight("6E 101", "Pune", "Delhi", day(28, 7))) }
+    private val back by lazy { air("back", NOW - 8 * DAY, flight("6E 202", "Delhi", "Pune", day(30, 19))) }
+
+    @Test fun theWayBackDoesNotReplaceTheWayThere() = test(seconds = 120) {
+        assertEquals(listOf("Pune → Delhi" to day(28, 7), "Delhi → Pune" to day(30, 19)), inEveryOrder(listOf(out, back)).legs())
+        val list = inEveryOrder(listOf(out, back, air("seat back", NOW - DAY, flight("6E-202", null, null, null, seats = listOf("12A"))), air("seat there", NOW - DAY + MIN, flight(null, null, null, day(28), seats = listOf("3C"), dayOnly = true))))
+        assertEquals(listOf("6E 101, 3C", "6E-202, 12A"), list.sortedBy { it.at }.map { it.note })
+        assertEquals(listOf("Pune → Delhi" to day(28, 7), "Delhi → Pune" to day(30, 19)), list.legs())
+    }
+
+    @Test fun connectingFlightsOfOneDayAreTwoJourneys() = test {
+        val on = air("on", NOW - 8 * DAY, flight("6E 303", "Delhi", "Leh", day(28, 12)))
+        assertEquals(listOf("Pune → Delhi" to day(28, 7), "Delhi → Leh" to day(28, 12)), inEveryOrder(listOf(out, on)).legs())
+    }
+
+    /** Another time, day or number for the same way is a change of that journey, and no new one. */
+    @Test fun aJourneyThatIsMovedStaysOneJourney() = test(seconds = 120) {
+        val later = air("later", NOW - 3 * DAY, flight("6E 101", null, null, day(29, 9), "Rescheduled"))
+        assertEquals(listOf("Pune → Delhi" to day(29, 9), "Delhi → Pune" to day(30, 19)), inEveryOrder(listOf(out, back, later)).legs())
+        val other = air("another flight", NOW - 2 * DAY, flight("6E 909", "Pune", "Delhi", day(29, 11), "Rescheduled"))
+        assertEquals(listOf("Pune → Delhi" to day(29, 11), "Delhi → Pune" to day(30, 19)), inEveryOrder(listOf(out, back, later, other)).legs())
+    }
+
+    /** With the number it is one journey, without anything it is the whole booking. A seat without a journey says nothing. */
+    @Test fun aCancellationFindsItsJourney() = test(seconds = 120) {
+        suspend fun states(vararg more: Text) = inEveryOrder(listOf(out, back) + more).sortedBy { it.at }.map { (it.detail as Detail.Trip).status }
+        assertEquals(listOf<String?>("Confirmed", "Cancelled"), states(air("back is off", NOW - 2 * DAY, flight("6E 202", null, null, null, "Cancelled"))))
+        assertEquals(listOf<String?>("Cancelled", "Cancelled"), states(air("all is off", NOW - 2 * DAY, flight(null, null, null, null, "Cancelled"))))
+        val seat = inEveryOrder(listOf(out, back, air("seat 9F", NOW - 2 * DAY, flight(null, null, null, null, seats = listOf("9F")))))
+        assertEquals(listOf("6E 101", "6E 202"), seat.sortedBy { it.at }.map { it.note })
+    }
+
+    @Test fun restoringTheReturnFlightWhenTheOutwardFlightHasItsOldId() = test {
+        suspend fun insert(text: Text) = Ref(0, phone.sms(text.sender, text.body, text.at)).also { data.arrival(it) }
+        val source = insert(back)
+        val only = all().single()
+        data.reminders.save(only.copy(title = "Home"))
+        data.ignored.ignore(only.id)
+        val saved = data.userData.reminders().single()
+        val mark = data.userData.marks(listOf(source)).getValue(source)
+        for (marksFirst in listOf(true, false)) {
+            empty()
+            insert(out)
+            val here = insert(back)
+            assertEquals(only.id, all().single { it.at == day(28, 7) }.id)
+            val restored = saved.copy(source = here, reminder = saved.reminder.copy(detail = null, byApp = false))
+            if (marksFirst) data.userData.keepMarks(mapOf(here to mark))
+            data.userData.keepReminders(listOf(restored))
+            if (!marksFirst) data.userData.keepMarks(mapOf(here to mark))
+            data.userData.keepReminders(listOf(restored))
+            assertEquals(listOf("Pune → Delhi" to day(28, 7)), all().legs())
+            data.ignored.bringBack(data.messageId(here))
+            assertEquals(listOf("Pune → Delhi" to day(28, 7), "Home" to day(30, 19)), all().legs())
+        }
+    }
+
+    @Test fun ignoringASharedCancellationOnlyMarksItsMessage() = test {
+        val off = air("all cancelled", NOW - 2 * DAY, flight(null, null, null, null, "Cancelled"))
+        val ids = listOf(out, back, off).associateWith { data.arrival(Ref(0, phone.sms(it.sender, it.body, it.at)))!!.message.id }
+        val before = all().legs()
+        assertEquals(2, before.size)
+        repeat(2) { data.ignored.ignore(ids.getValue(off)) }
+        assertEquals(before, all().legs())
+        assertEquals(ids.getValue(off), data.ignored.ignored.first().single().message?.id)
+        for (text in ids.keys) assertEquals(text == off, data.ignored.isIgnored(ids.getValue(text)).first())
+        data.undo.undo(data.undo.pending.value!!.id)
+        assertTrue(data.ignored.ignored.first().isEmpty())
+        assertEquals(before, all().legs())
+    }
+
+    /** What the user did with one journey does not touch the other. */
+    @Test fun ignoringOneJourneyDoesNotFollowASharedCancellation() = test(seconds = 120) {
+        val off = air("whole booking cancelled", NOW - 2 * DAY, flight(null, null, null, null, "Cancelled"))
+        val texts = listOf(out, back, off)
+        for (first in texts) for (second in texts - first) {
+            empty()
+            val order = listOf(first, second) + (texts - first - second)
+            val ids = order.associateWith { data.arrival(Ref(0, phone.sms(it.sender, it.body, it.at)))!!.message.id }
+            val before = all().legs()
+            data.ignored.ignore(all().single { it.at == day(28, 7) }.id)
+            assertEquals(listOf("Delhi → Pune" to day(30, 19)), all().legs(), order.map { it.body }.toString())
+            assertEquals("Cancelled", (all().single().detail as Detail.Trip).status)
+            assertEquals(false, data.ignored.isIgnored(ids.getValue(off)).first())
+            assertEquals(ids.getValue(out), data.ignored.ignored.first().single().message?.id)
+            data.rebuildIndex()
+            assertEquals(listOf("Delhi → Pune" to day(30, 19)), all().legs())
+            data.ignored.ignore(all().single().id)
+            val ignored = data.ignored.ignored.first()
+            assertEquals(2, ignored.size)
+            data.ignored.bringBack(ignored.single { it.message?.id == ids.getValue(out) })
+            assertEquals(listOf("Pune → Delhi" to day(28, 7)), all().legs())
+            data.ignored.bringBack(ids.getValue(back))
+            assertEquals(before, all().legs())
+        }
+    }
+
+    @Test fun aRemovedJourneyDoesNotHideTheWayBack() = test {
+        data.arrival(Ref(0, phone.sms(out.sender, out.body, out.at)))
+        data.reminders.delete(all().single().id)
+        data.arrival(Ref(0, phone.sms(back.sender, back.body, back.at)))
+        assertEquals(listOf("Delhi → Pune" to day(30, 19)), all().legs())
+        data.rebuildIndex()
+        assertEquals(listOf("Delhi → Pune" to day(30, 19)), all().legs())
+    }
+
+    // ---- Booked long ago
+
+    @Test fun aJourneyBookedLongAgoIsThere() = test(seconds = 120) {
+        val booked = air("booked long ago", NOW - 150 * DAY, flight("6E 101", "Pune", "Delhi", day(20, 7, month = 1, year = 2027)))
+        val show = says("VM-SHOWS-S", "show long ago", NOW - 150 * DAY, Detail.Event("Winter concert", "Arena", day(22, 19, month = 1, year = 2027), emptyList(), "S9"))
+        val past = says("VM-SHOWS-S", "an old show", NOW - 150 * DAY, Detail.Event("Rain concert", "Arena", NOW - 140 * DAY, emptyList(), "S8"))
+        val bill = says("VM-WATER-S", "an old bill", NOW - 150 * DAY, bill(500, day(28, 9), by = "Water"))
+        assertEquals(listOf("Pune → Delhi", "Winter concert"), inEveryOrder(listOf(booked, show, past, bill)).sortedBy { it.at }.map { it.title })
+        // It was cancelled long ago too: it must not stand there as if it goes.
+        val off = air("cancelled long ago", NOW - 130 * DAY, flight(null, null, null, null, "Cancelled"))
+        assertEquals("Cancelled", (inEveryOrder(listOf(booked, off)).single().detail as Detail.Trip).status)
+        val moved = air("moved long ago", NOW - 130 * DAY, flight("6E 101", null, null, NOW - 125 * DAY, "Rescheduled"))
+        assertEquals(emptyList(), inEveryOrder(listOf(booked, moved)))
+    }
+
+    // ---- The courier says that the order of the shop came
+
+    private fun sent(courier: String?, tracking: String) = Detail.Parcel("Shoes", courier, tracking, Stage.SHIPPED, null, null, dayOnly = true)
+
+    @Test fun theCourierEndsTheOrderOfTheShop() = test(seconds = 120) {
+        val shop = says("VM-MYNTRA-S", "shoes sent", NOW - 5 * DAY, sent(null, "FM9000011122"))
+        val lamp = says("VM-MYNTRA-S", "lamp sent", NOW - 5 * DAY + MIN, parcel(Stage.SHIPPED, "Lamp", "FM9000033344"))
+        val came = says("VM-DLVRY-S", "FM9000011122 came", NOW - DAY, Detail.Parcel("shipment", null, "FM9000011122", Stage.DELIVERED, null, null, dayOnly = true))
+        val list = inEveryOrder(listOf(shop, lamp, came))
+        assertEquals(mapOf("Shoes" to true, "Lamp" to false), list.associate { it.title to it.done })
+        val shoes = list.first { it.done }
+        assertEquals(NOW - DAY, shoes.doneAt)
+        // The card belongs to the shop, also for the lock of its chat.
+        assertEquals("shoes sent", body(shoes.sourceMessageId))
+        // The next message of the shop finds it again.
+        data.arrival(Ref(0, phone.sms("VM-MYNTRA-S", says("VM-MYNTRA-S", "rate it", NOW, sent(null, "FM9000011122")).body, NOW)))
+        assertEquals(2, all().size)
+        assertTrue(all().first { it.title == "Shoes" }.done)
+    }
+
+    /** A short number can be in two shops by chance. Then the name of the courier must agree. */
+    @Test fun aShortOrForeignNumberEndsNothing() = test(seconds = 120) {
+        val came = says("VM-DLVRY-S", "K77 came", NOW - DAY, order(Stage.DELIVERED, tracking = "K77"))
+        assertEquals(false, inEveryOrder(listOf(says("VM-MYNTRA-S", "K77 sent", NOW - 5 * DAY, sent(null, "K77")), came)).single().done)
+        assertEquals(true, inEveryOrder(listOf(says("VM-MYNTRA-S", "K77 sent by Delivery", NOW - 5 * DAY, sent("Delivery", "K77")), came)).single().done)
+        val long = says("VM-DLVRY-S", "long number came", NOW - DAY, Detail.Parcel(null, "Bluedart", "FM9000011122", Stage.DELIVERED, null, null, dayOnly = true))
+        assertEquals(false, inEveryOrder(listOf(says("VM-MYNTRA-S", "sent by Ekart", NOW - 5 * DAY, sent("Ekart", "FM9000011122")), long)).single().done)
+        // The number came back to another parcel after that.
+        val before = says("VM-DLVRY-S", "came before", NOW - 9 * DAY, order(Stage.DELIVERED, tracking = "FM9000011122"))
+        assertEquals(false, inEveryOrder(listOf(says("VM-MYNTRA-S", "sent after", NOW - 5 * DAY, sent(null, "FM9000011122")), before)).single().done)
     }
 
     // ---- What the user did stays

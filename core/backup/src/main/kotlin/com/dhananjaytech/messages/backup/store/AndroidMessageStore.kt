@@ -1,5 +1,7 @@
 package com.dhananjaytech.messages.backup.store
 
+import android.Manifest
+import android.app.AppOpsManager
 import android.app.role.RoleManager
 import android.content.ContentProviderOperation
 import android.content.ContentResolver
@@ -7,11 +9,13 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.OperationApplicationException
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteFullException
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import android.os.RemoteException
 import android.provider.Telephony.Mms
 import android.provider.Telephony.Sms
@@ -28,9 +32,10 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.io.PushbackInputStream
 
-/** The real store of the phone. Needs READ_SMS to read and the default-app role to write. */
+/** The real store of the phone. It reads and writes only while the app is the default SMS app, also in a planned backup. */
 internal class AndroidMessageStore(private val context: Context) : MessageStore {
-    private val resolver: ContentResolver = context.contentResolver
+    /** Each single call to Android's store goes through here, see [mustHaveAccess]. */
+    private val resolver: ContentResolver get() { mustHaveAccess(); return context.contentResolver }
 
     override fun counts() = StoreCounts(count(Sms.CONTENT_URI, SMS_FILTER), count(Mms.CONTENT_URI, MMS_FILTER))
 
@@ -66,6 +71,8 @@ internal class AndroidMessageStore(private val context: Context) : MessageStore 
 
     override fun openPart(partId: Long): InputStream? = try {
         if (partId == NO_PART) null else resolver.openInputStream(ContentUris.withAppendedId(PARTS, partId))?.notEmpty()
+    } catch (e: BackupException) {
+        throw e
     } catch (_: IOException) {
         null
     } catch (_: IllegalStateException) { // some phones, when the file is gone
@@ -87,7 +94,7 @@ internal class AndroidMessageStore(private val context: Context) : MessageStore 
         val operations = messages.mapTo(ArrayList()) { ContentProviderOperation.newInsert(Sms.CONTENT_URI).withValues(it.toValues(groupOf(it))).build() }
         val before = newestSms()
         return try {
-            resolver.applyBatch("sms", operations).map { it.uri?.let(::idOf) }
+            resolver.applyBatch("sms", operations).map { it.uri?.let(::idOf) }.also { if (null in it) mustHaveAccess() }
         } catch (e: Exception) {
             if (e !is RemoteException && e !is OperationApplicationException && e !is SQLiteException && e !is IllegalArgumentException && e !is IllegalStateException) throw e
             stopWhenFull(e)
@@ -120,6 +127,7 @@ internal class AndroidMessageStore(private val context: Context) : MessageStore 
     private fun groupOf(sms: SmsRecord): Long? {
         val people = sms.address.split(MessageKey.SEVERAL).map(String::trim).filterTo(mutableSetOf(), String::isNotEmpty)
         if (people.size < 2) return null
+        mustHaveAccess()
         return try {
             Threads.getOrCreateThreadId(context, people)
         } catch (e: SQLiteException) {
@@ -172,8 +180,11 @@ internal class AndroidMessageStore(private val context: Context) : MessageStore 
         mms.addresses.forEach {
             resolver.insert(addresses, ContentValues().apply { put(Mms.Addr.ADDRESS, it.address); put(Mms.Addr.TYPE, it.type); put(Mms.Addr.CHARSET, it.charset) })
         }
-        // Only now it is a finished message.
-        resolver.update(message, ContentValues().apply { put(Mms.TRANSACTION_ID, mms.transactionId) }, null, null)
+        // Only now it is a finished message. Android refuses a change without an error.
+        if (resolver.update(message, ContentValues().apply { put(Mms.TRANSACTION_ID, mms.transactionId) }, null, null) != 1) {
+            mustHaveAccess()
+            throw IOException("The message could not be finished")
+        }
     }
 
     private suspend fun copy(from: InputStream, to: OutputStream) {
@@ -229,7 +240,7 @@ internal class AndroidMessageStore(private val context: Context) : MessageStore 
     private fun parts(mmsId: Long): List<Pair<Long, MmsPart>> = query(partsOf(mmsId), null, null, null) { it.long("_id")!! to it.toPart() }.sortedBy { it.second.seq }
 
     override fun removeHalfWrittenMms() {
-        resolver.delete(Mms.CONTENT_URI, "${Mms.TRANSACTION_ID}=?", arrayOf(HALF_WRITTEN))
+        if (canWrite()) context.contentResolver.delete(Mms.CONTENT_URI, "${Mms.TRANSACTION_ID}=?", arrayOf(HALF_WRITTEN))
     }
 
     private fun threadOf(mms: MmsRecord): Long {
@@ -237,6 +248,7 @@ internal class AndroidMessageStore(private val context: Context) : MessageStore 
             val from = mms.addresses.filter { it.type == MMS_FROM }
             (if (mms.box == Box.INBOX && from.isNotEmpty()) from else mms.addresses.filter { it.type != MMS_FROM }).map { it.address }
         }.filterNot { it == OWN_NUMBER || it.isBlank() }.toSet()
+        mustHaveAccess()
         return Threads.getOrCreateThreadId(context, people.ifEmpty { setOf(UNKNOWN_SENDER) })
     }
 
@@ -254,6 +266,23 @@ internal class AndroidMessageStore(private val context: Context) : MessageStore 
 
     private fun count(uri: Uri, filter: String): Int =
         resolver.query(uri, arrayOf("_id"), filter, null, null)?.use { it.count } ?: throw IOException("Messages cannot be read")
+
+    /**
+     * Before each call. Google Play: an app that is no longer the default SMS app stops reading messages at once, although
+     * Android may still allow it. And without the permission or its app-op Android gives an empty answer instead of an
+     * error: an empty backup would then take the place of a good one.
+     */
+    private fun mustHaveAccess() {
+        if (!canWrite()) throw BackupException(BackupProblem.NOT_DEFAULT_APP)
+        if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED || !isReadingAllowed()) throw BackupException(BackupProblem.SMS_ACCESS_OFF)
+    }
+
+    private fun isReadingAllowed(): Boolean {
+        val ops = context.getSystemService(AppOpsManager::class.java) ?: return true
+        @Suppress("DEPRECATION")
+        val mode = ops.checkOpNoThrow(AppOpsManager.OPSTR_READ_SMS, Process.myUid(), context.packageName)
+        return mode == AppOpsManager.MODE_ALLOWED || mode == AppOpsManager.MODE_DEFAULT
+    }
 
     private fun <T> query(uri: Uri, columns: Array<String>?, filter: String?, order: String?, row: (Cursor) -> T): List<T> {
         val cursor = resolver.query(uri, columns, filter, null, order) ?: throw IOException("Messages cannot be read")
@@ -286,6 +315,8 @@ internal class AndroidMessageStore(private val context: Context) : MessageStore 
     /** For the tables of addresses, which some phones do not give. A backup without them is better than none. */
     private fun <T> optional(read: () -> List<T>): List<T> = try {
         read()
+    } catch (e: BackupException) {
+        throw e
     } catch (_: IOException) {
         emptyList()
     } catch (_: SQLiteException) {

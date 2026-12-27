@@ -36,6 +36,20 @@ import java.util.concurrent.atomic.AtomicInteger
 class StartSafetyTest {
     private val app: MessagesApplication get() = ApplicationProvider.getApplicationContext()
 
+    @Test fun aFailedFirstReadIsNotPermissionToShowMessages() = runBlocking {
+        val file = File(app.filesDir, "settings.json").apply { mkdirs() }
+        val data = RealParts(app).data
+        data.settings.loaded()
+        assertFalse(data.settings.known)
+        val ports = Ports(data, null) { data.settings.loaded() }
+        val first = async { ports.settings.first() }
+        delay(250)
+        assertFalse(first.isCompleted)
+        assertTrue(file.delete())
+        file.writeText(SettingsCodec.encode(AppSettings(startDone = true)))
+        assertTrue(withTimeout(8_000) { first.await() }.startDone)
+    }
+
     @Test
     fun theAppStartsAndTelephonyGetsSettingsWhenTheSettingsFileCannotBeReadOrWritten() {
         // A folder in the place of the file: every read and every write fails, as on a damaged or full disk.

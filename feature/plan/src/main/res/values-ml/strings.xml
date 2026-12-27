@@ -39,7 +39,6 @@
     <string name="plan_not_paid_named">%1$s അടച്ചിട്ടില്ല</string>
     <string name="plan_mark_done">പൂർത്തിയായി</string>
     <string name="plan_mark_done_named">%1$s പൂർത്തിയായി</string>
-    <string name="plan_mark_received_named">%1$s കിട്ടി</string>
     <string name="plan_snooze_hour">1 മണിക്കൂർ സ്‌നൂസ് ചെയ്യുക</string>
     <string name="plan_snooze_tomorrow">നാളെ വരെ സ്‌നൂസ് ചെയ്യുക</string>
     <string name="plan_snoozed_until">%1$s വരെ സ്‌നൂസ് ചെയ്തു</string>
@@ -51,6 +50,9 @@
     <string name="plan_returned_on">തിരികെ അയച്ചത്: %1$s</string>
     <string name="plan_expected_on">പ്രതീക്ഷിച്ചത്: %1$s</string>
     <string name="plan_done_on">പൂർത്തിയായത്: %1$s</string>
+    <string name="plan_show_all">മുഴുവൻ കാണിക്കുക</string>
+    <string name="plan_older_message">മുമ്പത്തെ മെസേജ്</string>
+    <string name="plan_newer_message">അടുത്ത മെസേജ്</string>
     <string name="plan_open_message">മെസേജ് തുറക്കുക</string>
     <string name="plan_card_bill">കാർഡ് ബിൽ</string>
     <string name="plan_call_back">തിരിച്ചു വിളിക്കുക</string>

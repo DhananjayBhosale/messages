@@ -175,6 +175,9 @@ internal class CaseShots : Stage() {
         rule.onNodeWithText("Name or sender ID").performTextInput("HDFC")
         rule.mainClock.advanceTimeBy(600)
         shoot("category_rule")
+        rule.onNodeWithText("Words").intoView().performClick()
+        rule.mainClock.advanceTimeBy(600)
+        shoot("category_rule_words")
     }
 
     @Test fun addTab() {

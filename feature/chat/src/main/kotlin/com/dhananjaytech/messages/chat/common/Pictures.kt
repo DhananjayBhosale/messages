@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.design.component.Avatar
 import com.dhananjaytech.messages.design.component.personColor
+import com.dhananjaytech.messages.design.phone.mayOpenFile
 import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.ConversationKind
 import com.dhananjaytech.messages.model.Participant
@@ -63,6 +64,7 @@ internal fun rememberPicture(uri: String?, longest: Dp, video: Boolean = false, 
     LaunchedEffect(key, attempt, changes) {
         if (picture is Picture.Ready) return@LaunchedEffect
         picture = withContext(Dispatchers.IO) {
+            if (!context.mayOpenFile(uri)) return@withContext Picture.Broken
             try {
                 val image = (if (video) frame(context, uri, pixels) else decode(context, uri, pixels))?.asImageBitmap()
                 if (image != null) Picture.Ready(image).also { cache.put(key, image) } else noPicture(context, uri)
@@ -98,7 +100,7 @@ internal suspend fun readPhotoOf(chat: Conversation, context: Context, pixels: I
 }
 
 private fun noPicture(context: Context, uri: String): Picture {
-    val empty = runCatching { context.contentResolver.openInputStream(Uri.parse(uri))?.use { it.read() < 0 } }.getOrNull() == true
+    val empty = context.mayOpenFile(uri) && runCatching { context.contentResolver.openInputStream(Uri.parse(uri))?.use { it.read() < 0 } }.getOrNull() == true
     return if (empty) Picture.Missing else Picture.Broken
 }
 
@@ -113,6 +115,7 @@ private fun decode(context: Context, uri: String, longest: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0) return null
+    check(context.mayOpenFile(uri))
     val options = BitmapFactory.Options().apply { inSampleSize = sample(bounds.outWidth, bounds.outHeight, longest) }
     return context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, options) }
 }
@@ -128,6 +131,7 @@ private fun frame(context: Context, uri: String, longest: Int): Bitmap? {
     if (Build.VERSION.SDK_INT >= 29) {
         runCatching { return context.contentResolver.loadThumbnail(source, Size(longest, longest), null) }
     }
+    check(context.mayOpenFile(uri))
     val reader = MediaMetadataRetriever()
     return try {
         reader.setDataSource(context, source)

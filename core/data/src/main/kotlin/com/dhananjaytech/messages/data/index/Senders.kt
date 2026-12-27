@@ -45,9 +45,15 @@ class Senders(private val intel: SmsIntel, val region: () -> String) {
         /** People, groups and short numbers have one conversation. Only a company is split by category. */
         fun isOneChat(chat: String) = chat.startsWith(PHONE) || chat.startsWith(GROUP) || chat.startsWith(MAIL) || chat.startsWith(SHORT)
         fun isPerson(chat: String) = chat.startsWith(PHONE) || chat.startsWith(MAIL)
+        /** People and groups. The app learns nothing from their messages. */
+        fun isPrivate(chat: String) = isPerson(chat) || isGroup(chat)
         fun canReply(chat: String) = isOneChat(chat)
 
         fun conversation(chat: String, category: String) = if (isOneChat(chat)) chat else "$chat/$category"
-        fun chatOf(conversation: String) = if (isOneChat(conversation)) conversation else conversation.substringBeforeLast('/')
+        fun chatOf(conversation: String) = if (isOneChat(conversation)) conversation else conversation.substringBeforeLast(SPEND, conversation.substringBeforeLast('/'))
+        /** The tab of a chat with a company. */
+        fun tabOf(conversation: String) = conversation.substring(chatOf(conversation).length).removePrefix("/")
+        /** The name of a spending tab can have a "/" of its own: "hdr:HDFCBK/spend-emi/loan". */
+        private const val SPEND = "/spend-"
     }
 }

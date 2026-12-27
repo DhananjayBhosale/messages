@@ -54,6 +54,8 @@ enum class Springs(internal val damping: Float, internal val stiffness: Float) {
     Press(1f, 503.55f),
     Settle(1f, 246.74f),
     Flick(0.80f, 246.74f),
+    /** A row that the finger let go: home in a quarter of a second, without a bounce. */
+    Return(1f, 1100f),
     Sheet(0.80f, 438.65f),
     Card(0.90f, 170f),
     Pop(0.70f, 157.9f),

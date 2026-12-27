@@ -224,12 +224,12 @@ internal fun CategoryIcon.asTab() = Category(
 
 @Composable
 private fun AddTabSheet(categories: List<Category>, onDismiss: () -> Unit, onAdd: (CategoryIcon) -> Unit, onOpen: (CategoryId) -> Unit) {
-    val added = categories.filter { it.origin == CategoryOrigin.SPENDING }.associateBy { it.spendCategory }
+    val added = categories.filter { it.spendCategory != null }.associateBy { it.spendCategory }
     AppSheet(onDismiss, title = stringResource(R.string.look_add_tab)) { closer ->
         Tiles(76.dp, Modifier.padding(bottom = 16.dp), maxColumns = 8) {
             for (icon in CategoryIcon.entries) {
                 val mine = added[icon.key]
-                IconChoice(icon, mine != null, stringResource(icon.label)) { if (mine == null) onAdd(icon) else closer.close { onOpen(mine.id) } }
+                IconChoice(icon, mine != null, stringResource(icon.label)) { if (mine == null) onAdd(icon) else closer.act { onOpen(mine.id) } }
             }
         }
     }

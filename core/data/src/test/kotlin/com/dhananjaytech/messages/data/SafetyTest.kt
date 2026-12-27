@@ -1,9 +1,14 @@
 package com.dhananjaytech.messages.data
 
+import android.Manifest
+import android.app.Application
 import androidx.room.withTransaction
 import androidx.work.ListenableWorker.Result
 import androidx.work.testing.TestListenableWorkerBuilder
 import com.dhananjaytech.messages.data.db.Source
+import com.dhananjaytech.messages.data.provider.AndroidSmsAccess
+import com.dhananjaytech.messages.data.provider.StoreRef
+import com.dhananjaytech.messages.data.provider.TelephonyStore
 import com.dhananjaytech.messages.data.work.CleanUpWorker
 import com.dhananjaytech.messages.data.work.ImportWorker
 import com.dhananjaytech.messages.model.BlockKind
@@ -12,6 +17,7 @@ import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.ConversationAction
 import com.dhananjaytech.messages.model.MessageAction
 import com.dhananjaytech.messages.model.ReminderFilter
+import com.dhananjaytech.messages.model.SearchQuery
 import com.dhananjaytech.messages.model.settings.CleanUpRule
 import com.dhananjaytech.messages.model.settings.LockScope
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +27,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowTelephony
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -182,6 +190,37 @@ class SafetyTest : DataTest() {
         assertTrue(data.index.value.complete)
         access.default = false
         assertEquals(Result.success(), TestListenableWorkerBuilder<ImportWorker>(context).build().doWork(), "nothing to read without the role")
+    }
+
+    /** Another app is the SMS app: Android's store is not asked at all, also when this app may read it and knows its messages. */
+    @Test fun withoutTheRoleNothingAsksTheStore() = test {
+        own()
+        phone.sms("+919000000001", "text", NOW)
+        phone.sms("VM-HDFCBK-S", "bill Rs.900 on 2027-01-05", NOW - MIN)
+        assertTrue(data.syncer.sync())
+        // The real check on a phone that still lets this app read SMS: only the role counts.
+        shadowOf(context as Application).grantPermissions(Manifest.permission.READ_SMS)
+        ShadowTelephony.ShadowSms.setDefaultSmsPackage(context.packageName)
+        assertTrue(AndroidSmsAccess(context).canRead())
+        ShadowTelephony.ShadowSms.setDefaultSmsPackage("com.example.other")
+        assertFalse(AndroidSmsAccess(context).canRead())
+        access.default = false
+        phone.sms("+919000000001", "later", NOW + MIN)
+        val before = phone.queries
+        restart(); own()
+        data.start()
+        data.onAccessChanged()
+        data.syncer.sync(); data.syncer.sync(again = true)
+        TestListenableWorkerBuilder<ImportWorker>(context).build().doWork()
+        inbox().forEach { texts(it) }
+        data.search.search(SearchQuery("text")).all()
+        delay(500)
+        assertEquals(before, phone.queries)
+        assertEquals(2, total())
+        access.default = true
+        assertTrue(data.syncer.sync())
+        assertEquals(3, total())
+        assertTrue(phone.queries > before, "the count sees a real look")
     }
 
     // ---- 10.3
@@ -397,6 +436,18 @@ class SafetyTest : DataTest() {
         assertEquals(1, data.cleanUp.purge())
         assertEquals(emptyList(), binned())
         assertEquals(1, phone.count())
+    }
+
+    @Test fun aBigChangeStopsWhenTheRoleEnds() {
+        val rows = (1..250).map { StoreRef(Source.SMS, phone.sms("+919000000001", "number $it", NOW - it * MIN, thread = 1), NOW - it * MIN) }
+        var writes = 0
+        phone.beforeUpdate = { writes++; access.default = false }
+        val store = TelephonyStore(context, access)
+        assertEquals(rows.take(100), store.setRead(rows, true))
+        assertEquals(1, writes)
+        phone.beforeUpdate = null
+        assertNull(store.delete(rows))
+        assertEquals(250, phone.count())
     }
 
     /** The filter of 10.1 hides the message from the delete and from the question if it is still there. */

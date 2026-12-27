@@ -151,7 +151,7 @@ internal fun TripCard(reminder: Reminder, trip: Detail.Trip, world: CardWorld, s
         ) {
             val flip = Modifier.graphicsLayer { rotationX = turn.value }
             if (coach != null) Fact(stringResource(R.string.plan_coach), coach, flip)
-            if (seat != null) Fact(stringResource(DesignR.string.common_seat), seat, flip)
+            if (seat != null) Fact(stringResource(if (trip.seats.size > 1) DesignR.string.common_seats else DesignR.string.common_seat), seat, flip)
             if (moved.isNotEmpty() && !won) Waited(moved)
             Spacer(Modifier.weight(1f))
             trip.reference?.let { PnrChip(it, color) }

@@ -7,13 +7,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -48,8 +49,6 @@ import com.dhananjaytech.messages.design.theme.BubbleShape
 import com.dhananjaytech.messages.design.theme.SendEffect
 import kotlin.math.PI
 import kotlin.math.sin
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** The words that were just sent, on their way from the text box to their bubble. One per chat. */
 @Stable
@@ -59,6 +58,9 @@ class SendLift internal constructor() {
     }
 
     internal var lifted by mutableStateOf<Lifted?>(null)
+
+    /** The id of the message whose words are in the air now. */
+    val flying: Any? get() = lifted?.id
     internal var motion = AppMotion(com.dhananjaytech.messages.design.theme.MotionLevel.Off, 1f)
 
     /**
@@ -69,7 +71,7 @@ class SendLift internal constructor() {
         lifted = if (motion.full && motion.send != SendEffect.Instant) Lifted(id, text, box, textAt) else null
     }
 
-    /** Shows the real bubble at once: on scroll, when the keyboard moves, when sending fails. */
+    /** Shows the real bubble at once: on scroll, when the keyboard moves, with new words in the box, when sending fails. */
     fun stop() {
         lifted = null
     }
@@ -102,48 +104,51 @@ fun SendLiftLayer(lift: SendLift, modifier: Modifier = Modifier, style: TextStyl
     val density = rememberTextDensity()
     val go = remember(lifted) { Animatable(0f) }
     var origin by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(lifted) {
+    LaunchedEffect(lifted, motion) {
         // The bubble comes within a frame or two. If it does not, the message simply shows.
-        val there = withTimeoutOrNull(500) { snapshotFlow { lifted.bubble }.first { it != null } }
-        if (there != null) {
+        var frames = 0
+        while (motion.full && lifted.bubble == null && frames++ < 4) withFrameNanos { }
+        if (motion.full && lifted.bubble != null) {
             go.animateTo(1f, motion.tween(if (motion.playful) 520 else if (motion.lively) 350 else 240, easing = Curves.Morph))
         }
         if (lift.lifted === lifted) lift.lifted = null
     }
+    val width by remember(lifted) { derivedStateOf { lifted.bubble?.width } }
     val inset = if (spec.bubble == BubbleShape.Cloud) 3.dp else 0.dp
     val look = bubbleColors(mine = true, waiting = false)
     Spacer(
-        modifier.fillMaxSize().clearAndSetSemantics { }.onGloballyPositioned { origin = it.positionInRoot() }.drawBehind {
-            val p = go.value
-            val hollow = motion.send == SendEffect.Outline
-            if (hollow && lifted.bubble == null) return@drawBehind
-            val middle = sin(p * PI).toFloat()
-            val side = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
-            val bend = Offset(if (motion.lively) 12.dp.toPx() * middle * side else 0f, if (motion.playful) -14.dp.toPx() * middle else 0f)
-            val pad = Offset((14.dp + inset).toPx(), (9.dp + inset).toPx())
-            // Until the real bubble has its place, the words wait as a bubble where the text box is.
-            val room = (lifted.bubble ?: lifted.box).width - 2 * pad.x
+        modifier.fillMaxSize().clearAndSetSemantics { }.onGloballyPositioned { origin = it.positionInRoot() }.drawWithCache {
+            val pad = Offset((12.dp + inset).toPx(), (8.dp + inset).toPx())
+            // Without a bubble nothing is drawn: the box is empty already, and new words may stand in it.
+            val room = (width ?: return@drawWithCache onDrawBehind { }) - 2 * pad.x
             val text = measurer.measure(lifted.text, style, constraints = Constraints(maxWidth = room.toInt().coerceAtLeast(1) + 1), density = density)
-            val to = lifted.bubble ?: Rect(lifted.box.topLeft, Size(lifted.box.width, text.size.height + 2 * pad.y))
-            val from = lifted.box.roomFor(to.size, side > 0)
-            val textFrom = Offset(
-                lifted.textAt.x.coerceAtMost(from.right - pad.x - text.size.width).coerceAtLeast(from.left + pad.x),
-                lifted.textAt.y.coerceAtMost(from.bottom - pad.y - text.size.height).coerceAtLeast(from.top + pad.y),
-            )
-            val box = lerp(from, to, p).translate(bend - origin)
-            val outline = shape.createOutline(box.size, layoutDirection, this)
-            // The bare outline goes behind the bubble that is already there, not over its words.
-            val behind = if (hollow) Path().apply { addOutline(shape.createOutline(to.size, layoutDirection, this@drawBehind)); translate(to.topLeft - origin) } else null
-            withTransform({
-                if (behind != null) clipPath(behind, ClipOp.Difference)
-                if (motion.playful) rotate(-2f * middle * side, box.center)
-            }) {
-                translate(box.left, box.top) {
-                    if (hollow) return@translate drawOutline(outline, look.fill, ((1f - p) * 3f).coerceAtMost(1f), Stroke(2.dp.toPx()))
-                    drawOutline(outline, look.fill)
-                    if (look.edge.alpha > 0f) drawOutline(outline, look.edge, style = Stroke(1.5.dp.toPx()))
-                    val at = lerp(textFrom, to.topLeft + pad, p) + bend - origin - box.topLeft
-                    clipPath(Path().apply { addOutline(outline) }) { drawText(text, look.ink, at) }
+            onDrawBehind draw@{
+                val to = lifted.bubble ?: return@draw
+                val p = go.value
+                val hollow = motion.send == SendEffect.Outline
+                val middle = sin(p * PI).toFloat()
+                val side = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
+                val bend = Offset(if (motion.lively) 12.dp.toPx() * middle * side else 0f, if (motion.playful) -14.dp.toPx() * middle else 0f)
+                val from = lifted.box.roomFor(to.size, side > 0)
+                val textFrom = Offset(
+                    lifted.textAt.x.coerceAtMost(from.right - pad.x - text.size.width).coerceAtLeast(from.left + pad.x),
+                    lifted.textAt.y.coerceAtMost(from.bottom - pad.y - text.size.height).coerceAtLeast(from.top + pad.y),
+                )
+                val box = lerp(from, to, p).translate(bend - origin)
+                val outline = shape.createOutline(box.size, layoutDirection, this)
+                // The bare outline goes behind the bubble that is already there, not over its words.
+                val behind = if (hollow) Path().apply { addOutline(shape.createOutline(to.size, layoutDirection, this@draw)); translate(to.topLeft - origin) } else null
+                withTransform({
+                    if (behind != null) clipPath(behind, ClipOp.Difference)
+                    if (motion.playful) rotate(-2f * middle * side, box.center)
+                }) {
+                    translate(box.left, box.top) {
+                        if (hollow) return@translate drawOutline(outline, look.fill, ((1f - p) * 3f).coerceAtMost(1f), Stroke(2.dp.toPx()))
+                        drawOutline(outline, look.fill)
+                        if (look.edge.alpha > 0f) drawOutline(outline, look.edge, style = Stroke(1.5.dp.toPx()))
+                        val at = lerp(textFrom, to.topLeft + pad, p) + bend - origin - box.topLeft
+                        clipPath(Path().apply { addOutline(outline) }) { drawText(text, look.ink, at) }
+                    }
                 }
             }
         },

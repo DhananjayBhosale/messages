@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -63,11 +64,8 @@ import com.dhananjaytech.messages.design.component.ref
 import com.dhananjaytech.messages.design.component.tap
 import com.dhananjaytech.messages.design.component.withText
 import com.dhananjaytech.messages.design.icon.LineIcons
-import com.dhananjaytech.messages.design.motion.Entrance
 import com.dhananjaytech.messages.design.motion.FileAway
 import com.dhananjaytech.messages.design.motion.Springs
-import com.dhananjaytech.messages.design.motion.entrance
-import com.dhananjaytech.messages.design.motion.rememberEntrance
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.IndexState
@@ -113,15 +111,22 @@ internal fun Upcoming(
     val world = remember(ui, dates, colours, onEdit, sendText) {
         CardWorld(
             ui.now, ui.today, dates, colours, ui.hideAmounts, onEdit, { model.finish(it.id) }, { model.reopen(it.id) }, openMessage,
-            model::now, { it, until -> model.snooze(it.id, until) }, { model.delete(it.id) }, sendText,
+            model::now, { it, until -> model.snooze(it.id, until) }, model::remove, sendText,
         )
     }
     val agenda = remember(state.agenda, sync.empty) { state.agenda.showing(sync.empty) }
     val missing = ui.system.missing(alerts = true)
     val head = listOfNotNull("access".takeIf { missing != null }, "reading".takeIf { ui.reading != null }, "pay".takeIf { ui.toPay.isNotEmpty() })
     SideEffect { sync.show(agenda, head.size) }
-    LaunchedEffect(sync) { sync.list.interactionSource.interactions.collect { if (it is DragInteraction.Start) sync.release() } }
-    val entrance = rememberEntrance()
+    DisposableEffect(model) { onDispose { model.stopFarewells() } }
+    LaunchedEffect(sync) {
+        sync.list.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) {
+                sync.release()
+                model.stopFarewells()
+            }
+        }
+    }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (ui.dateStrip) {
             val dots = remember(state.agenda) { state.agenda.days.associate { day -> day.date to day.items.map { it.kind } } }
@@ -132,11 +137,11 @@ internal fun Upcoming(
             )
         }
         LazyColumn(
-            Modifier.widthIn(max = PageWidth).fillMaxSize().padding(top = 6.dp).graphicsLayer { alpha = sync.fade.value },
+            Modifier.widthIn(max = PageWidth).fillMaxSize().padding(top = 6.dp).graphicsLayer { alpha = if (motion.off) 1f else sync.opacity },
             state = sync.list, contentPadding = PaddingValues(bottom = bottom + 16.dp),
         ) {
             items(head.size, key = { head[it] }, contentType = { head[it] }) { i ->
-                val place = Modifier.agendaItem(this, entrance, i)
+                val place = Modifier.agendaItem(this)
                 when (head[i]) {
                     "access" -> AccessCard(missing!!, graph.system, place.padding(horizontal = 12.dp, vertical = 6.dp))
                     "reading" -> ui.reading?.let { Reading(it, place) }
@@ -150,7 +155,7 @@ internal fun Upcoming(
             }
             items(agenda.rows.size, key = { agenda.rows[it].key }, contentType = { if (agenda.rows[it].reminder == null) "nothing" else "card" }) { i ->
                 val row = agenda.rows[i]
-                val place = Modifier.agendaItem(this, entrance, head.size + i)
+                val place = Modifier.agendaItem(this)
                 if (row.day == null) AgendaCard(row.reminder!!, naming, model, world, sync.list, place.padding(start = 66.dp, end = 12.dp))
                 else Row(place.fillMaxWidth().padding(horizontal = 12.dp)) {
                     DayLabel(row, row.day, head.size + i, head.size + row.last, ui.today, dates, sync.list, model.leaving)
@@ -160,7 +165,7 @@ internal fun Upcoming(
             }
             if (agenda.isEmpty && ui.reading == null) item("empty", "empty") {
                 EmptyState(
-                    stringResource(R.string.plan_no_reminders), LineIcons.Bell.ref, Modifier.agendaItem(this, entrance, head.size), action = stringResource(R.string.plan_add_reminder),
+                    stringResource(R.string.plan_no_reminders), LineIcons.Bell.ref, Modifier.agendaItem(this), action = stringResource(R.string.plan_add_reminder),
                     onAction = { onAdd(null) }, celebration = model.cleared,
                 )
             }
@@ -168,16 +173,16 @@ internal fun Upcoming(
     }
 }
 
-/** Neighbours move together when something goes, a new day fades in, and the first screenful enters once. */
+/** Neighbours move together when something goes and a new day fades in. */
 @Composable
-private fun Modifier.agendaItem(scope: LazyItemScope, entrance: Entrance, index: Int): Modifier {
+private fun Modifier.agendaItem(scope: LazyItemScope): Modifier {
     val motion = AppTheme.motion
     return with(scope) {
         this@agendaItem.animateItem(
             fadeInSpec = if (motion.off) null else motion.fade(),
             placementSpec = if (motion.full) motion.spring(Springs.Card, IntOffset.VisibilityThreshold) else null,
             fadeOutSpec = if (motion.off) null else motion.fade(),
-        ).entrance(entrance, index)
+        )
     }
 }
 

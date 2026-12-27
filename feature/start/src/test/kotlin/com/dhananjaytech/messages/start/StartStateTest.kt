@@ -11,6 +11,8 @@ import com.dhananjaytech.messages.model.AppPermission
 import com.dhananjaytech.messages.model.BackupError
 import com.dhananjaytech.messages.model.BackupRepository
 import com.dhananjaytech.messages.model.BackupState
+import com.dhananjaytech.messages.model.DriveCopy
+import com.dhananjaytech.messages.model.ImportResult
 import com.dhananjaytech.messages.model.IndexPhase
 import com.dhananjaytech.messages.model.IndexState
 import com.dhananjaytech.messages.model.RestorePreview
@@ -26,6 +28,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -83,7 +86,7 @@ class StartStateTest {
         assertEquals(Step.IMPORT, state.step)
         state.primary()
         assertTrue(state.leaving)
-        assertEquals(0, opened)
+        assertEquals(1, opened)
         state.complete()
         state.complete()
         assertEquals(1, opened)
@@ -351,14 +354,71 @@ class StartStateTest {
         assertEquals(Restore.Failed(BackupError.BAD_FILE), state.restore)
     }
 
+    /** A new phone: nobody is signed in, the copy has the password of the old phone, and nothing else is switched on. */
+    @Test
+    fun aBackupFromGoogleDriveNeedsTheAccountAndThePassword() = runTest(UnconfinedTestDispatcher()) {
+        val base = firstStartGraph(AllSet, backgroundScope)
+        val told = MutableStateFlow(BackupState())
+        val read = mutableListOf<Pair<String?, String?>>()
+        var windows = 0
+        var copies: List<DriveCopy>? = listOf(DriveCopy("a", "Pixel 9", 5, 4_600_000, locked = true, thisPhone = false))
+        val graph = object : AppGraph by base {
+            override val backup: BackupRepository = object : BackupRepository by base.backup {
+                override val state: StateFlow<BackupState> = told
+                override fun signInToDrive(email: String?) { windows++; told.value = BackupState() }
+                override suspend fun setDriveAccount(account: String?) { told.update { it.copy(driveAccount = account) } }
+                override suspend fun driveCopies() = copies
+                override suspend fun prepareRestore(uri: String?, secret: String?): RestorePreview? {
+                    read += uri to secret
+                    if (secret != "plum") told.update { it.copy(jobError = if (secret == null) BackupError.PASSWORD_NEEDED else BackupError.WRONG_PASSWORD) }
+                    return if (secret == "plum") base.backup.prepareRestore(uri, secret) else null
+                }
+            }
+        }
+        val before = graph.settings.settings.value
+        val state = StartState(graph, PlainEnvironment(), backgroundScope, { opened++ }, onStep(Step.IMPORT))
+        state.secondary()
+        state.pickFromDrive()
+        assertEquals<Any?>(Restore.Choose to 1, state.restore to windows, "the sheet stays while Google's window is open")
+        // "No" in that window.
+        told.value = BackupState(jobError = BackupError.SIGN_IN_NEEDED)
+        assertEquals(Restore.Failed(BackupError.SIGN_IN_NEEDED), state.restore)
+        state.pickFromDrive()
+        told.value = BackupState(driveAccount = "asha@example.com")
+        assertEquals(Restore.Copies(copies), state.restore)
+
+        state.copyPicked(copies!!.single())
+        assertEquals(Restore.Locked(wrong = false), state.restore)
+        assertTrue(state.fromDrive)
+        state.unlockBackup("pear")
+        assertEquals(Restore.Locked(wrong = true), state.restore)
+        state.unlockBackup("plum")
+        assertTrue(state.restore is Restore.Ready)
+        assertEquals(listOf<Pair<String?, String?>>("drive:a" to null, "drive:a" to "pear", "drive:a" to "plum"), read)
+        assertEquals(before, graph.settings.settings.value)
+
+        // Google took the right away: the next tap asks again.
+        copies = null
+        told.update { it.copy(jobError = BackupError.SIGN_IN_NEEDED) }
+        state.pickFromDrive()
+        assertEquals(Restore.Failed(BackupError.SIGN_IN_NEEDED), state.restore)
+        state.pickFromDrive()
+        assertEquals(3, windows)
+        // A file that is chosen meanwhile wins over Google's window.
+        state.backupPicked("content://backups/phone.backup")
+        told.value = BackupState(driveAccount = "asha@example.com", jobError = BackupError.PASSWORD_NEEDED)
+        assertEquals(Restore.Locked(wrong = false), state.restore)
+        assertFalse(state.fromDrive)
+    }
+
     @Test
     fun theSwitchForLookAndSettingsReachesTheBackup() = runTest(UnconfinedTestDispatcher()) {
         val base = firstStartGraph(AllSet, backgroundScope)
-        val asked = mutableListOf<Boolean>()
+        val asked = mutableListOf<Boolean?>()
         var dropped = 0
         val graph = object : AppGraph by base {
             override val backup: BackupRepository = object : BackupRepository by base.backup {
-                override suspend fun startRestore(withSettings: Boolean) {
+                override suspend fun startRestore(withSettings: Boolean?) {
                     asked += withSettings
                 }
                 override suspend fun dropRestore() {
@@ -377,7 +437,41 @@ class StartStateTest {
         state.startRestore(withSettings = false)
         state.backupPicked("content://backups/phone.backup")
         state.startRestore()
-        assertEquals(listOf(false, true), asked)
+        assertEquals(listOf<Boolean?>(false, true), asked)
+    }
+
+    /** Only the words about the error are closed. Settings then offers "Continue" for the rest. */
+    @Test
+    fun closingAFailedRestoreKeepsItForLater() = runTest(UnconfinedTestDispatcher()) {
+        val base = firstStartGraph(AllSet, backgroundScope)
+        val told = MutableStateFlow(BackupState())
+        val begun = MutableStateFlow<ImportResult?>(null)
+        var dropped = 0
+        val graph = object : AppGraph by base {
+            override val backup: BackupRepository = object : BackupRepository by base.backup {
+                override val state: StateFlow<BackupState> = told
+                override val openRestore: StateFlow<ImportResult?> = begun
+                override suspend fun startRestore(withSettings: Boolean?) {
+                    begun.value = ImportResult(added = 3, alreadyThere = 0, failed = 0, total = 12)
+                    told.value = BackupState(jobError = BackupError.NO_SPACE)
+                }
+                override suspend fun dropRestore() { dropped++ }
+            }
+        }
+        val state = StartState(graph, PlainEnvironment(), backgroundScope, { opened++ }, onStep(Step.IMPORT))
+        state.backupPicked("content://backups/phone.backup")
+        state.startRestore()
+        assertEquals(Restore.Failed(BackupError.NO_SPACE), state.restore)
+        state.closeRestore()
+        assertNull(state.restore)
+        assertEquals(0, dropped)
+
+        // A file that was only looked at is still given up.
+        begun.value = null
+        told.value = BackupState()
+        state.backupPicked("content://backups/phone.backup")
+        state.closeRestore()
+        assertEquals(1, dropped)
     }
 
     @Test
@@ -385,7 +479,7 @@ class StartStateTest {
         val base = firstStartGraph(AllSet, backgroundScope)
         val graph = object : AppGraph by base {
             override val backup: BackupRepository = object : BackupRepository by base.backup {
-                override suspend fun startRestore(withSettings: Boolean) = throw IOException("No space left on device")
+                override suspend fun startRestore(withSettings: Boolean?) = throw IOException("No space left on device")
             }
         }
         val state = StartState(graph, PlainEnvironment(), backgroundScope, { opened++ }, onStep(Step.IMPORT))

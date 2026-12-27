@@ -54,6 +54,7 @@ import com.dhananjaytech.messages.design.component.AppIcon
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.tap
 import com.dhananjaytech.messages.design.icon.LineIcons
+import com.dhananjaytech.messages.design.phone.mayOpenFile
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.MessagePart
 import kotlinx.coroutines.Dispatchers
@@ -75,7 +76,7 @@ internal fun PictureViewer(part: MessagePart, onProblem: (Int) -> Unit, onDismis
         val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(part.mime)) { target ->
             if (target != null) scope.launch {
                 val saved = withContext(Dispatchers.IO) {
-                    runCatching {
+                    context.mayOpenFile(part.uri) && runCatching {
                         context.contentResolver.openInputStream(Uri.parse(part.uri))!!.use { from -> context.contentResolver.openOutputStream(target)!!.use { from.copyTo(it) } }
                     }.isSuccess
                 }

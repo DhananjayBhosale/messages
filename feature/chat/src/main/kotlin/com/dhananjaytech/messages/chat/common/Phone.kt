@@ -15,16 +15,23 @@ import android.os.PersistableBundle
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.provider.Telephony
+import com.dhananjaytech.messages.design.phone.CodeCopy
+import com.dhananjaytech.messages.design.phone.mayOpenFile
+import com.dhananjaytech.messages.model.MessageId
 
 /** Copies text. A [secret], such as a code, stays out of the keyboard's and the system's clipboard preview. */
-internal fun Context.copyText(text: String, secret: Boolean = false) {
+internal fun Context.copyText(text: String, secret: Boolean = false, source: MessageId? = null) {
     val clip = ClipData.newPlainText(null, text)
-    if (secret) {
-        clip.description.extras = PersistableBundle().apply {
-            putBoolean(if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE", true)
-        }
-    }
+    if (secret) clip.markSecret()
+    if (source != null) CodeCopy.mark(clip, source)
     runCatching { getSystemService(ClipboardManager::class.java).setPrimaryClip(clip) }
+}
+
+/** The previews of the phone and of the keyboard leave this clip out. */
+internal fun ClipData.markSecret() {
+    description.extras = PersistableBundle().apply {
+        putBoolean(if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE", true)
+    }
 }
 
 /** Android 13 and later shows its own "Copied" message. */
@@ -48,9 +55,9 @@ internal fun Context.openAddress(target: String): Boolean {
 internal fun Context.dial(number: String): Boolean = open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
 
 internal fun Context.openFile(uri: String, mime: String): Boolean =
-    open(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    mayOpenFile(uri) && open(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 
-internal fun Context.shareFile(uri: String, mime: String): Boolean = open(
+internal fun Context.shareFile(uri: String, mime: String): Boolean = mayOpenFile(uri) && open(
     Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, Uri.parse(uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null),
 )
 

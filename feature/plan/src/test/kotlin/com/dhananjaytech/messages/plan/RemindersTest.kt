@@ -2,9 +2,17 @@ package com.dhananjaytech.messages.plan
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -26,10 +34,12 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
+import com.dhananjaytech.messages.design.motion.AppMotion
 import com.dhananjaytech.messages.design.theme.DesignSpec
 import com.dhananjaytech.messages.design.theme.MotionLevel
 import com.dhananjaytech.messages.fake.FakeAppGraph
@@ -45,8 +55,13 @@ import com.dhananjaytech.messages.model.Repeat
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.PlanOptions
 import com.dhananjaytech.messages.model.settings.ScreenOptions
+import com.dhananjaytech.messages.plan.reminders.Agenda
+import com.dhananjaytech.messages.plan.reminders.AgendaDay
+import com.dhananjaytech.messages.plan.reminders.AgendaSync
+import com.dhananjaytech.messages.plan.reminders.StripMap
 import com.dhananjaytech.messages.testing.assertSizes
 import com.dhananjaytech.messages.testing.intoView
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -78,6 +93,34 @@ class RemindersTest : Stage() {
         assertFalse(graph.get("r1")!!.done)
         await("₹18,044")
         await("Mark Tata Power as paid")
+    }
+
+    @Test fun aDragDuringADistantDateJumpRestoresFullOpacity() {
+        val today = LocalDate.of(2026, 12, 25)
+        val days = List(40) { AgendaDay(today.plusDays(it.toLong()), emptyList()) }
+        val map = StripMap(today, days.size, 40f, 4f, 60f)
+        lateinit var sync: AgendaSync
+        show(Moving) {
+            val scope = rememberCoroutineScope()
+            val list = rememberLazyListState()
+            val strip = rememberLazyListState()
+            sync = remember { AgendaSync(list, strip, scope, today) }
+            LazyColumn(state = list) { items(days.size) { Box(Modifier.height(120.dp)) } }
+            LazyRow(state = strip) { items(days.size) { Box(Modifier.height(10.dp)) } }
+        }
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle {
+            sync.show(Agenda(today, days, emptyList()), 0)
+            sync.go(days[30].date, true, map, AppMotion(MotionLevel.Full, 1f))
+        }
+        rule.mainClock.advanceTimeBy(48)
+        rule.runOnIdle {
+            assertTrue(sync.opacity < 1f)
+            sync.release()
+            assertEquals(1f, sync.opacity)
+        }
+        rule.mainClock.advanceTimeBy(200)
+        assertEquals(1f, sync.opacity)
     }
 
     @Test fun aTapOnTheOpenTabGoesBackToToday() {
@@ -214,11 +257,11 @@ class RemindersTest : Stage() {
     @Test fun undoDuringTheFarewell() {
         val graph = open(spec = Moving) as FakeAppGraph
         rule.mainClock.autoAdvance = false
-        describe("Desk lamp received").performClick()
+        describe("Mark as delivered, Desk lamp").performClick()
         rule.mainClock.advanceTimeBy(200)
         runBlocking { graph.undo.undo(graph.undo.pending.value!!.id) }
         rule.mainClock.autoAdvance = true
-        await("Desk lamp received")
+        await("Mark as delivered, Desk lamp")
         rule.onNodeWithText("Desk lamp").assertIsDisplayed()
         assertFalse(graph.get("r6")!!.done)
     }
@@ -330,11 +373,11 @@ class RemindersTest : Stage() {
         assertFalse(question in spoken())
     }
 
-    @Test fun deleteCanBeUndone() {
+    @Test fun ignoreCanBeUndone() {
         val graph = open(spec = Moving) as FakeAppGraph
         openLamp()
-        await("Delete")
-        describe("Delete").performClick()
+        await("Ignore")
+        rule.onNodeWithText("Ignore").performClick()
         awaitGone("Desk lamp")
         assertEquals(null, graph.get("r6"))
         runBlocking { graph.undo.undo(graph.undo.pending.value!!.id) }
@@ -345,7 +388,7 @@ class RemindersTest : Stage() {
         val graph = open()
         val card = rule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions) and (hasText("Desk lamp") or hasAnyDescendant(hasText("Desk lamp"))))
         val actions = card.fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        assertEquals(listOf("Received", "Open message", "Send to…", "Snooze 1 hour", "Snooze until tomorrow", "Delete"), actions.map { it.label })
+        assertEquals(listOf("Mark as delivered", "Open message", "Send to…", "Snooze 1 hour", "Snooze until tomorrow", "Ignore"), actions.map { it.label })
         rule.runOnUiThread { actions[3].action() }
         rule.waitForIdle()
         assertEquals(graph.clock.now() + 3_600_000, graph.get("r6")!!.snoozedUntil)
@@ -366,7 +409,7 @@ class RemindersTest : Stage() {
         val graph = graph()
         runBlocking { graph.reminders.reminders(ReminderFilter.UPCOMING).first().filter { it.id.value != "r6" }.forEach { graph.reminders.delete(it.id) } }
         open(graph, Moving)
-        describe("Desk lamp received").performClick()
+        describe("Mark as delivered, Desk lamp").performClick()
         await("No reminders")
         shoot("reminders_empty")
     }

@@ -13,6 +13,7 @@ import androidx.paging.cachedIn
 import androidx.paging.filter
 import androidx.paging.insertSeparators
 import androidx.paging.map
+import com.dhananjaytech.messages.design.component.SwipeDeparture
 import com.dhananjaytech.messages.design.icon.icon
 import com.dhananjaytech.messages.design.phone.SafeWrites
 import com.dhananjaytech.messages.inbox.common.HomeMemory
@@ -44,10 +45,12 @@ import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.ConversationAction
 import com.dhananjaytech.messages.model.ConversationFilter
 import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.Correction
 import com.dhananjaytech.messages.model.HomeContent
 import com.dhananjaytech.messages.model.HomeShortcut
 import com.dhananjaytech.messages.model.MessageAction
 import com.dhananjaytech.messages.model.MessageId
+import com.dhananjaytech.messages.model.MoneyEntry
 import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
@@ -61,6 +64,9 @@ import com.dhananjaytech.messages.model.settings.NotifyMode
 import java.time.LocalDate
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -69,6 +75,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -79,6 +86,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -92,6 +100,10 @@ internal fun AppSettings.rowPrefs(marks: List<com.dhananjaytech.messages.model.S
 )
 
 internal fun AppSettings.densityOf(tab: CategoryId): ListDensity = tabs.density[tab] ?: look.density
+
+/** The SIM that Home shows. One that is no longer in the phone counts as "all". */
+internal fun AppSettings.effectiveSim(inPhone: List<com.dhananjaytech.messages.model.SimId>): SimFilter =
+    sims.filter.takeIf { f -> f !is SimFilter.One || (inPhone.size > 1 && f.simId in inPhone) } ?: SimFilter.All
 
 /** The state of Home. Words are written on [work], never on the main thread. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -114,8 +126,7 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
     /** The sender under whose row "Mute" and "Block" stand. One at a time, and once for each sender. */
     var offer by mutableStateOf<ConversationId?>(null)
 
-    /** Chats that a swipe took away, and the side they left to: after an undo they come back from there. */
-    private val sides = HashMap<ConversationId, Pair<Int, Long>>()
+    private val departures = HashMap<ConversationId, SwipeDeparture>()
 
     /** When "Mark all read" was pressed. Dots that go within a second leave one after another. */
     var allReadAt = 0L
@@ -134,12 +145,12 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
     val sim: StateFlow<SimFilter> = combine(settings, sims) { s, inPhone -> s.effectiveSim(inPhone.map { it.id }) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, settings.value.effectiveSim(sims.value.map { it.id }))
 
-    private fun AppSettings.effectiveSim(inPhone: List<com.dhananjaytech.messages.model.SimId>): SimFilter =
-        sims.filter.takeIf { f -> f !is SimFilter.One || (inPhone.size > 1 && f.simId in inPhone) } ?: SimFilter.All
-
     private val makers = Makers(graph, viewModelScope, work, sim)
     val maker: StateFlow<RowMaker?> = makers.maker
     fun speak(words: Words, today: LocalDate) = makers.speak(words, today)
+
+    // Accessing the real backup for the first time can read files. Only the reminder card needs it here.
+    val needsBackup = flow { emitAll(graph.backup.state) }.map { it.lastLocalAt == null && it.lastDriveAt == null }.flowOn(work).keep(false)
 
     /** When the app was installed. Null until the phone has said it. */
     val since: StateFlow<Long?> = flow { emit(memory.installedAt()) }.flowOn(work).stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -285,7 +296,8 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
     /** The payment that looked like this bill was for something else. */
     fun notPaid(card: CardUi) { card.reminder?.let { id -> writes.write { graph.reminders.setDone(id, false) } } }
 
-    /** The card has folded: let it go. */
+    /** Scrolling or leaving Home consumes every pending fold. */
+    fun stopFarewells() { leaving.value = emptyList() }
     fun folded(key: String) = leaving.update { list -> list.filter { it.card.key != key } }
 
     fun expire(id: MessageId) = expired.update { it + id }
@@ -304,13 +316,37 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
         }
     }.distinctUntilChanged()
 
-    private val pages = mutableMapOf<CategoryId, Page>()
-    fun page(id: CategoryId): Page = pages.getOrPut(id) { Page(id) }
+    // Keep the current list and its neighbours warm. A page still being drawn during a swipe cannot be evicted.
+    private val pages = LinkedHashMap<CategoryId, Page>(4, 0.75f, true)
+    private val positions = mutableMapOf<CategoryId, Pair<Int, Int>>()
+
+    fun page(id: CategoryId): Page = pages.getOrPut(id) { Page(id) }.also { trimPages(it) }
+
+    private fun trimPages(keep: Page? = null) {
+        while (pages.size > 3) {
+            val old = pages.values.firstOrNull { it !== keep && !it.attached } ?: break
+            pages.remove(old.category)
+            old.close()
+        }
+    }
 
     /** The page that Home opens with, known before the tabs are read. */
     fun firstPage(): Page = page(settings.value.tabs.let { tabs -> tabs.last.takeIf { tabs.rememberLast } ?: tabs.start })
 
     inner class Page(val category: CategoryId) {
+        private val scope = viewModelScope + SupervisorJob(viewModelScope.coroutineContext.job)
+        private fun <T> Flow<T>.keep(first: T): StateFlow<T> = stateIn(scope, SharingStarted.WhileSubscribed(5_000), first)
+        var attached = false
+            private set
+        fun attach() { attached = true }
+        fun detach(index: Int, offset: Int) {
+            attached = false
+            if (index == 0 && offset == 0) positions.remove(category) else positions[category] = index to offset
+            trimPages()
+        }
+        val position get() = positions[category]
+        fun close() = scope.cancel()
+
         val home = category == CategoryId.ALL
         private val filter = sim.map { ConversationFilter(category = category, sim = it) }.distinctUntilChanged()
 
@@ -325,20 +361,20 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
 
         /** Pinned chats of a category tab. On Home the Pinned section shows them. */
         val pinned: StateFlow<List<RowUi>> = if (home) MutableStateFlow(emptyList()) else
-            combine(filter.flatMapLatest { graph.conversations.top(it.copy(pinned = true), PINNED_MAX) }, maker) { list, m -> list.map(m::row) }
+            combine(filter.flatMapLatest { graph.conversations.top(it.copy(pinned = true), Int.MAX_VALUE) }, maker) { list, m -> list.map(m::row) }
                 .distinctUntilChanged().flowOn(work).keep(emptyList())
 
         private val source: Flow<PagingData<Conversation>> = combine(filter, limit) { f, n -> f to n }.flatMapLatest { (f, n) ->
             if (n == null) graph.conversations.paged(if (home) f else f.copy(pinned = false))
             else combine(graph.conversations.top(f, n + PINNED_MAX), skipped) { list, skip -> PagingData.from(list.filter { it.id !in skip }.take(n), whole) }
-        }.cachedIn(viewModelScope)
+        }.cachedIn(scope)
 
         /** Bands and rows. The last step is cached on [work], so the words are written there. */
         val items: Flow<PagingData<ListItem>> = combine(source, maker, skipped) { data, m, skip ->
             data.filter { it.id !in skip }.map { ListItem.Row(m.row(it)) }.insertSeparators<ListItem.Row, ListItem> { a, b ->
                 if (b == null || !m.prefs.headings || a?.row?.group?.key == b.row.group.key) null else ListItem.Band(b.row.group)
             }
-        }.cachedIn(viewModelScope + work)
+        }.cachedIn(scope + work)
 
         /** True while "Show all" stands under a shortened list. */
         val shortened: StateFlow<Boolean> = if (!home) MutableStateFlow(false) else combine(limit, count, skipped) { n, all, skip -> n != null && all != null && all - skip.size > n }.keep(false)
@@ -364,8 +400,34 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
     fun pick(id: ConversationId? = null) { picking.value = true; selection.start(id) }
     fun stopPicking() { selection.stop(); picking.value = false }
 
-    fun act(ids: Set<ConversationId>, action: ConversationAction) { if (ids.isNotEmpty()) writes.write { graph.conversations.apply(ids, action) } }
+    /** Only on the SIM whose list the user sees. */
+    fun act(ids: Set<ConversationId>, action: ConversationAction) {
+        if (ids.isEmpty()) return
+        val shown = sim.value
+        val id = ids.singleOrNull()
+        val departure = id?.let(departures::get)
+        writes.write(onFull = { departure?.reverse() }) {
+            graph.conversations.apply(ids, action, shown)
+            if (id != null && departure != null && departures[id] === departure) {
+                // Undo can win before Paging has even removed the original row.
+                viewModelScope.launch {
+                    withTimeoutOrNull(UNDO_WINDOW) {
+                        graph.conversations.conversation(id).first { chat ->
+                            chat != null && (chat.last != null || chat.draft != null) && chat.folder == com.dhananjaytech.messages.model.Folder.INBOX &&
+                                (chat.category == CategoryId.SPAM) == (action == ConversationAction.NOT_SPAM)
+                        }
+                        if (departures[id] === departure) departure.reverse()
+                    }
+                }
+            }
+        }
+    }
     fun move(ids: Set<ConversationId>, to: CategoryId, always: Boolean, moved: () -> Unit) = writes.write { graph.conversations.move(ids, to, always); moved() }
+
+    /** The payment that the newest message of a company is about. Null for all others, and behind a lock. */
+    suspend fun payment(row: RowUi): MoneyEntry? = row.messageId?.takeIf { row.split && !row.locked }?.let { id -> withTimeoutOrNull(500) { graph.money.entry(id).first() } }
+    fun spend(payment: MoneyEntry, key: String, always: Boolean) = writes.write { graph.money.correct(payment.messageId, Correction(spendCategory = key), always) }
+
     fun star(row: RowUi) { row.messageId?.let { id -> writes.write { graph.messages.apply(setOf(id), if (row.starred) MessageAction.UNSTAR else MessageAction.STAR) } } }
     fun markAllRead(tab: CategoryId = CategoryId.ALL) {
         allReadAt = android.os.SystemClock.uptimeMillis()
@@ -382,9 +444,15 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
     fun isBold(row: RowUi): Boolean = row.unread > 0 && (!row.company || row.loud || !settings.value.screens.inbox.boldUntilSeen || row.messageId?.value !in memory.seen)
     fun saw(id: MessageId) = memory.see(id)
 
-    fun swipedAway(id: ConversationId, side: Int) { sides[id] = side to android.os.SystemClock.uptimeMillis() }
-    /** The side from which the row comes back, or 0 when it is just there. */
-    fun returnsFrom(id: ConversationId): Int = sides.remove(id)?.takeIf { android.os.SystemClock.uptimeMillis() - it.second < UNDO_WINDOW }?.first ?: 0
+    fun depart(id: ConversationId, departure: SwipeDeparture) {
+        departures[id] = departure
+        viewModelScope.launch {
+            delay(UNDO_WINDOW)
+            departures.remove(id, departure)
+        }
+    }
+
+    fun takeDeparture(id: ConversationId) = departures.remove(id)
 
     val places: StateFlow<PlaceCounts> = graph.placeCounts().keep(PlaceCounts())
     fun reveal(id: ConversationId) { revealed = if (id in revealed) revealed - id else revealed + id }

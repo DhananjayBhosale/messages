@@ -35,7 +35,6 @@ import com.dhananjaytech.messages.design.component.AppIcon
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.ButtonKind
 import com.dhananjaytech.messages.design.icon.LineIcons
-import com.dhananjaytech.messages.design.motion.shimmer
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.AppPermission
@@ -99,7 +98,7 @@ internal fun ContactsNotice(graph: AppGraph, modifier: Modifier = Modifier) {
 @Composable
 internal fun LoadingBubbles(modifier: Modifier = Modifier) {
     val loading = stringResource(R.string.chat_loading)
-    Column(modifier.fillMaxWidth().padding(16.dp).clearAndSetSemantics { contentDescription = loading }.shimmer(), Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxWidth().padding(16.dp).clearAndSetSemantics { contentDescription = loading }, Arrangement.spacedBy(10.dp)) {
         Blank(190.dp, false); Blank(230.dp, true); Blank(150.dp, false); Blank(210.dp, false, 62.dp); Blank(120.dp, true)
     }
 }
@@ -116,7 +115,7 @@ private fun Blank(width: Dp, mine: Boolean, height: Dp = 40.dp) {
 internal fun LoadingCards(modifier: Modifier = Modifier) {
     val colors = AppTheme.colors
     val loading = stringResource(R.string.chat_loading)
-    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).clearAndSetSemantics { contentDescription = loading }.shimmer(), Arrangement.spacedBy(12.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).clearAndSetSemantics { contentDescription = loading }, Arrangement.spacedBy(12.dp)) {
         listOf(168.dp, 64.dp, 180.dp).forEach { height ->
             Box(Modifier.fillMaxWidth().heightIn(min = height).drawBehind { drawRoundRect(colors.trackStrong, cornerRadius = CornerRadius(22.dp.toPx())) })
         }

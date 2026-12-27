@@ -33,6 +33,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollDispatcher
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
@@ -117,22 +118,26 @@ private class Reorder<K : Any>(private val scope: CoroutineScope) {
         order.addAll(ids)
     }
 
-    /** Moves the held row by [amount]; true when it passed the middle of a neighbour and took its place. */
+    /** Moves the held row by [amount]; true when it passed the middle of a neighbour, or of several, and took its place. */
     fun dragBy(id: K, amount: Float, motion: AppMotion): Boolean {
         drag += amount
-        val index = order.indexOf(id)
-        val next = order.getOrNull(index + 1)
-        val previous = order.getOrNull(index - 1)
-        if (next != null && drag > height(next) / 2) {
-            drag -= height(next)
-            swap(index, index + 1, motion)
-        } else if (previous != null && drag < -height(previous) / 2) {
-            drag += height(previous)
-            swap(index, index - 1, motion)
-        } else {
-            return false
+        var moved = false
+        repeat(order.size) {
+            val index = order.indexOf(id)
+            val next = order.getOrNull(index + 1)
+            val previous = order.getOrNull(index - 1)
+            if (next != null && drag > height(next) / 2) {
+                drag -= height(next)
+                swap(index, index + 1, motion)
+            } else if (previous != null && drag < -height(previous) / 2) {
+                drag += height(previous)
+                swap(index, index - 1, motion)
+            } else {
+                return moved
+            }
+            moved = true
         }
-        return true
+        return moved
     }
 
     private fun height(id: K) = (heights[id] ?: 0).toFloat()
@@ -155,11 +160,12 @@ private class Reorder<K : Any>(private val scope: CoroutineScope) {
     fun pick(id: K) {
         before = order.toList()
         held = id
-        drag = 0f
+        // A row that is still on its way home is taken where it stands.
+        drag = shift(id).value
     }
 
-    /** With [keep] false, when the system took the finger away, everything goes back to where it was. */
-    fun drop(id: K, motion: AppMotion, keep: Boolean = true) {
+    /** [speed] is the finger's, in pixels a second. With [keep] false, when the system took the finger away, everything goes back to where it was. */
+    fun drop(id: K, motion: AppMotion, speed: Float = 0f, keep: Boolean = true) {
         val shift = shift(id)
         var from = drag
         if (!keep && order.toList() != before) {
@@ -171,7 +177,7 @@ private class Reorder<K : Any>(private val scope: CoroutineScope) {
             shift.snapTo(from)
             held = null
             drag = 0f
-            shift.animateTo(0f, motion.spring(Springs.Flick))
+            shift.animateTo(0f, motion.spring(Springs.Flick), if (motion.full) speed else 0f)
         }
     }
 
@@ -234,20 +240,24 @@ private fun <K : Any> ReorderSlot(state: Reorder<K>, id: K, commit: () -> Unit, 
     val down = stringResource(R.string.common_move_down)
     val shift = state.shift(id)
     val grip = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val speed = remember { VelocityTracker() }
     val handle = Modifier.onPlaced { grip[0] = it }.pointerInput(id) {
         detectDragGestures(
             onDragStart = {
                 state.finger = grip[0]?.localToRoot(it)?.y ?: 0f
+                speed.resetTracking()
                 state.pick(id)
                 haptics.hold()
             },
             onDrag = { change, amount ->
                 change.consume()
                 state.finger += amount.y
+                // On the screen: the row itself moves under the finger.
+                speed.addPosition(change.uptimeMillis, Offset(0f, state.finger))
                 if (state.dragBy(id, amount.y, motion)) haptics.tick()
             },
             onDragEnd = {
-                state.drop(id, motion)
+                state.drop(id, motion, speed.calculateVelocity().y)
                 commit()
             },
             onDragCancel = { state.drop(id, motion, keep = false) },

@@ -81,7 +81,9 @@ import com.dhananjaytech.messages.model.AppClock
 import kotlinx.coroutines.delay
 
 /** What the words on a ticket are called for each way to travel. */
-private class TripWords(@param:StringRes val title: Int, @param:StringRes val number: Int, @param:StringRes val seat: Int, @param:StringRes val reference: Int)
+private class TripWords(@param:StringRes val title: Int, @param:StringRes val number: Int, @param:StringRes val seat: Int, @param:StringRes val reference: Int) {
+    val seats get() = if (seat == R.string.chat_coach_seat) R.string.chat_coach_seats else DesignR.string.common_seats
+}
 
 private fun Detail.Trip.Mode.words(): TripWords = when (this) {
     Detail.Trip.Mode.TRAIN -> TripWords(R.string.chat_train_ticket, DesignR.string.common_train, R.string.chat_coach_seat, R.string.chat_pnr)
@@ -233,7 +235,7 @@ internal fun TripTop(ui: DetailUi, trip: Detail.Trip) {
             val cells = listOfNotNull(
                 leaves?.let { Cell(stringResource(DesignR.string.common_date), if (time.daysFrom(now, it) == 0) time.near(it, now) else time.weekdayAndDay(time.date(it)), marked = today, place = places.day) },
                 trip.number?.takeIf { !cab }?.let { Cell(stringResource(words.number), it) },
-                trip.seats.takeIf { it.isNotEmpty() }?.let { seats -> Cell(stringResource(words.seat), seats.joinToString(" · ") { it.trim().replace(" ", ", ") }, large = today, place = places.seats) },
+                trip.seats.takeIf { it.isNotEmpty() }?.let { seats -> Cell(stringResource(if (seats.size > 1) words.seats else words.seat), seats.joinToString(" · ") { it.trim().replace(" ", ", ") }, large = today, place = places.seats) },
                 trip.reference?.let { Cell(stringResource(words.reference), groupReference(it)) },
             )
             cells.chunked(if (AppTheme.bigText) 1 else 2).forEach { pair ->

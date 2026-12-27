@@ -13,6 +13,7 @@ import com.dhananjaytech.messages.telephony.alarm.pauseAfter
 import com.dhananjaytech.messages.telephony.mms.Charsets
 import com.dhananjaytech.messages.telephony.mms.ImageFitter
 import com.dhananjaytech.messages.telephony.mms.MmsFiles
+import com.dhananjaytech.messages.telephony.mms.NoRoomException
 import com.dhananjaytech.messages.telephony.mms.PduPart
 import com.dhananjaytech.messages.telephony.mms.PduReader
 import com.dhananjaytech.messages.telephony.mms.PduWriter
@@ -20,6 +21,7 @@ import com.dhananjaytech.messages.telephony.mms.SendConf
 import com.dhananjaytech.messages.telephony.mms.SendReq
 import com.dhananjaytech.messages.telephony.mms.TooLargeException
 import com.dhananjaytech.messages.telephony.mms.smil
+import com.dhananjaytech.messages.telephony.sameNumber
 import com.dhananjaytech.messages.telephony.store.MmsStore
 import com.dhananjaytech.messages.telephony.store.SmsStore
 import kotlinx.coroutines.CoroutineScope
@@ -33,12 +35,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.util.UUID
 
 /** One alarm for the next message that is due. */
 interface OutboxAlarm {
     /** [failures] as in [pauseAfter]. */
-    fun set(at: Long, failures: Int = 0)
+    fun set(at: Long, failures: Int = 0, scheduled: Boolean = true)
     fun cancel()
 }
 
@@ -51,7 +54,7 @@ interface PhoneState {
 
 /**
  * Sends messages. The order for each recipient is: note it on disk, hand it to Android, note the result. A message
- * that was noted is never handed over again without the user, so a crash or a restart cannot send it twice.
+ * that was noted is never handed over again without the user, so no crash, restart or missing network can send it twice.
  */
 class Outbox(
     private val table: OutboxTable,
@@ -68,8 +71,12 @@ class Outbox(
     private val changed: suspend (ref: StoredRef, was: StoredRef?) -> Unit,
     /** A final result: sent, delivered or failed. */
     private val finished: suspend (OutboxItem) -> Unit,
+    /** The user put this message of Android's store into the bin. */
+    private val binned: suspend (StoredRef) -> Boolean? = { false },
 ) {
     private val lock = Mutex()
+    // Keep dueAt unchanged so an unavailable store cannot extend the deadline forever.
+    private val checkAgain = java.util.concurrent.ConcurrentHashMap<Long, Long>()
     private var timer: Job? = null
     /** Jobs that are changing the outbox now; see [settle]. */
     private var busy = 0
@@ -84,7 +91,8 @@ class Outbox(
 
     /**
      * Returns when the message is safely on disk, and in Android's store if it is due now. An error = it is not on disk and
-     * will not be sent. What fails after that is done again by the alarm: an error would make the user send it twice.
+     * will not be sent, for example because a picture cannot be read; its draft stays. What fails after that is done again
+     * by the alarm: an error would make the user send it twice.
      */
     suspend fun submit(message: Outgoing): OutboxItem {
         var kept: OutboxItem? = null
@@ -94,20 +102,18 @@ class Outbox(
     private suspend fun submit(message: Outgoing, kept: (OutboxItem) -> Unit): OutboxItem = detached {
         require(message.recipients.isNotEmpty() && message.recipients.all { it.isNotBlank() }) { "no recipient" }
         require(message.body.isNotBlank() || message.attachments.isNotEmpty()) { "empty message" }
+        val file = if (message.asMms) pack(message) else null
+        // Asked only now: large pictures take their time, and the user gets the whole delay.
         val phase = when {
             message.sendAt != null && message.sendAt > now() -> Phase.SCHEDULED
             message.holdMs > 0 -> Phase.HELD
             else -> Phase.ACTIVE
         }
         val sendAt = if (phase == Phase.SCHEDULED) message.sendAt else if (phase == Phase.HELD) now() + message.holdMs else null
-        val file = if (message.asMms) runCatching { pack(message) } else Result.success(null)
         val targets = if (message.asMms) listOf(message.recipients.joinToString(";")) else message.recipients
-        val (item, isNew) = table.add(message, if (file.isFailure) Phase.ACTIVE else phase, sendAt, targets, file.getOrNull())
+        val (item, isNew) = table.add(message, phase, sendAt, targets, file)
         kept(item)
-        if (isNew) {
-            file.exceptionOrNull()?.let { table.failOpen(item.id, if (it is TooLargeException) SendError.TOO_LARGE else SendError.OTHER) }
-            lock.withLock { advance(item.id) }
-        }
+        if (isNew) lock.withLock { advance(item.id) }
         settle()
         (table.item(item.id) ?: item).also { if (it.storeId == null) tell(it.ref, null) }
     }
@@ -131,9 +137,16 @@ class Outbox(
 
     /** Sends to the recipients that did not get it, on the same SIM. False = this message is not in the outbox. True also when nothing had to be done. */
     suspend fun retry(ref: StoredRef): Boolean = detached {
-        val item = table.item(ref) ?: return@detached false
-        if (item.kind == Store.MMS && item.file == null) return@detached false
-        lock.withLock { again(item.id) }
+        lock.withLock {
+            val item = table.item(ref) ?: return@detached false
+            // A stale tap must never fall through to adoption of the new owner's text.
+            if (item.storeId != null && !runCatching { isThere(item, item.storeId, allowSent = false) }.getOrDefault(false)) {
+                tell(item.ref, null)
+                return@detached true
+            }
+            if (item.kind == Store.MMS && item.file == null) return@detached true
+            again(item.id)
+        }
         true
     }
 
@@ -145,16 +158,19 @@ class Outbox(
 
     /** A failed SMS that is not in our outbox: written by another app, or restored from a backup. It keeps its row. */
     suspend fun adopt(ref: StoredRef): Boolean = detached {
-        val old = if (ref.store == Store.SMS) runCatching { sms.failed(ref.id) }.getOrNull() else null
+        val old = if (ref.store == Store.SMS) runCatching { sms.outgoing(ref.id)?.takeIf { it.type == Sms.MESSAGE_TYPE_FAILED } }.getOrNull() else null
         if (old == null || old.address.isBlank() || old.body.isBlank()) return@detached false
-        val message = Outgoing(old.address.split(';'), old.body, old.sub, operation = "adopt:${ref.id}:${old.at}")
+        val address = old.address.split(';').filter(String::isNotBlank)
+        // One text to several people, one by one, and nothing says who already got it.
+        check(address.size == 1) { "nobody knows who missed it" }
+        val message = Outgoing(address, old.body, old.sub, operation = "adopt:${ref.id}:${old.at}")
         lock.withLock {
             // It is ours: only [retry] may send it, and only to those who did not get it.
             if (table.item(ref) != null) return@detached false
             // Each step can be done again after a kill. The row comes last: with it the message is ours.
             val item = table.add(message, Phase.CLOSED, null, message.recipients, null).first
             table.failOpen(item.id, SendError.OTHER)
-            table.setStored(item.id, ref.id, old.thread)
+            table.setStored(item.id, ref.id, old.thread, old.at)
             again(item.id)
         }
         true
@@ -175,8 +191,10 @@ class Outbox(
     /** Sends what is due and closes what was left open by a crash. For the alarm, a start of the app and a restart of the phone. */
     suspend fun tick(failuresBefore: Int = 0) = detached(failuresBefore) {
         lock.withLock {
+            table.endOldRetries()
             for (item in table.waiting()) if (isDue(item)) advance(item.id)
             for (item in table.active()) { giveUpLost(item); advance(item.id) }
+            matchReports()
         }
         files.clean(table.purge(), now())
     }
@@ -192,10 +210,9 @@ class Outbox(
             val conf = answer?.let(PduReader::read) as? SendConf
             var verdict = SendResult.ofMms(code, radio.isAirplaneMode())
             if (verdict.ok && conf != null && !conf.accepted) verdict = Verdict(SendError.OTHER)
-            val target = table.partSent(id, 0, 0, attempt, verdict) ?: return@withLock
-            val storeId = table.item(id)?.storeId
-            if (storeId != null && conf != null) runCatching { mms.setOutgoing(storeId, Mms.MESSAGE_BOX_OUTBOX, conf.messageId, conf.responseStatus) }
+            val target = table.partSent(id, 0, 0, attempt, verdict, conf) ?: return@withLock
             finish(id, target)
+            matchReports()
         }
     }
 
@@ -203,24 +220,45 @@ class Outbox(
         lock.withLock { if (table.partDelivered(id, position, part, attempt, status)) publish(id) }
     }
 
-    /** The message centre says that a picture message was delivered. */
-    suspend fun onMmsDelivered(storeId: Long, delivered: Boolean) = detached {
-        lock.withLock {
-            val item = table.item(StoredRef(Store.MMS, storeId)) ?: return@withLock
-            if (table.partDelivered(item.id, 0, 0, item.targets.first().attempt, if (delivered) ReportStatus.DELIVERED else ReportStatus.FAILED)) publish(item.id)
-        }
+    /** The message centre says that a picture message was delivered to somebody, or not. */
+    suspend fun onMmsDelivered(report: MmsReport) = detached {
+        lock.withLock { if (!match(report)) table.keepReport(report) }
     }
 
+    /** The report may come before the answer that names the message, or while Android's store cannot be asked. */
+    private suspend fun matchReports() {
+        for (report in table.reports()) if (match(report)) table.dropReport(report)
+    }
+
+    /**
+     * False = nobody has this name yet, so the report waits. When it fits several messages, it is
+     * thrown away: later, when only one of them is left, it would mark the wrong one. They stay "sent". When it fits none
+     * with its name, it waits only for one that is on its way and has no name yet.
+     */
+    private suspend fun match(report: MmsReport): Boolean {
+        // Version 0.3.1 wrote the name only into Android's store.
+        val old = runCatching { mms.findSent(report.messageId) }.getOrDefault(emptyList()).mapNotNull { table.item(StoredRef(Store.MMS, it)) }.filter { it.messageId == null }
+        val named = (table.named(report.messageId) + old).filter { it.state != DeliveryState.SENDING }.ifEmpty { return false }
+        fun fits(item: OutboxItem) = (report.sub < 0 || item.sub == report.sub) && item.places(report.to).isNotEmpty()
+        val fitting = named.filter(::fits)
+        val mayStillFit = table.active().any { it.kind == Store.MMS && it.state == DeliveryState.SENDING && fits(it) }
+        // Without a SIM the name alone does not say which one: the message on its way may get the same name.
+        if (mayStillFit && (fitting.isEmpty() || report.sub < 0)) return false
+        val item = fitting.singleOrNull() ?: return true
+        val status = if (report.delivered) ReportStatus.DELIVERED else ReportStatus.FAILED
+        val news = item.places(report.to).count { table.partDelivered(item.id, 0, it, item.targets.first().attempt, status, item.recipients.size) }
+        if (news > 0) publish(item.id)
+        return true
+    }
+
+    /** Where [person] stands among the recipients. A report that names nobody is clear only for a message to one person. */
+    private fun OutboxItem.places(person: String): List<Int> =
+        if (person.isBlank()) recipients.indices.filter { recipients.size == 1 }
+        else recipients.indices.filter { if ('@' in person) recipients[it].equals(person, ignoreCase = true) else sameNumber(recipients[it], person) }
+
     private suspend fun finish(id: Long, target: Target) {
-        // The user was told "not sent" long ago. A late "no" changes nothing; a late "yes" does.
-        if (target.state != TargetState.SENT && target.state != TargetState.SENDING) return
-        if (target.state == TargetState.SENDING) {
-            // Only when every single part certainly did not leave the phone. Else the user decides.
-            val verdict = Verdict(target.error ?: SendError.OTHER, safeToRepeat = target.sent.all { it == 'R' })
-            val pause = SendResult.retryDelay(verdict, target.retries, table.item(id)?.scheduled == true)
-            if (pause != null) table.postpone(id, target.position, now() + pause, countRetry = true)
-            else table.fail(id, target.position, verdict.error ?: SendError.OTHER)
-        }
+        // Every part has its answer, and one of them is "no". Only the user may send it again.
+        if (target.state == TargetState.SENDING) table.fail(id, target.position, target.error ?: SendError.OTHER)
         publish(id)
     }
 
@@ -230,57 +268,97 @@ class Outbox(
         return now() >= at || item.phase == Phase.HELD && now() < item.createdAt - CLOCK_JUMP
     }
 
+    /** False = it has to wait. When it is further away than any pause, the clock was set back. */
+    private fun isDue(item: OutboxItem, target: Target): Boolean =
+        now() >= target.dueAt || target.dueAt - now() > (if (item.scheduled) 60 * MINUTE else MINUTE) + CLOCK_JUMP
+
     /** Does the next step for this message. Safe to call at any time and any number of times. */
     private suspend fun advance(id: Long) {
         var item = table.item(id) ?: return
         if (item.phase == Phase.CLOSED) return
         if (item.phase != Phase.ACTIVE) {
-            if (!isDue(item) || !table.activate(id)) return
-            val late = now() - (item.sendAt ?: now())
-            if (late > if (item.phase == Phase.HELD) HELD_MAX_LATE else SCHEDULED_MAX_LATE) table.failOpen(id, SendError.OTHER)
+            // Only for the time that was read here: the user may choose another one in this moment.
+            if (!isDue(item) || !table.activate(id, item.sendAt)) return
             item = table.item(id) ?: return
         }
+        val waits = item.targets.any { it.state == TargetState.PENDING }
+        // Asked at each step and not only at the first: the phone may be switched off for days between two of them.
+        val late = item.targets.filter { it.state == TargetState.PENDING && now() - it.dueAt > if (item.scheduled) SCHEDULED_MAX_LATE else MAX_LATE }
+        late.forEach { table.fail(id, it.position, SendError.OTHER) }
+        if (late.isNotEmpty()) item = table.item(id) ?: return
         if (!phone.isDefaultApp()) { table.failOpen(id, SendError.NOT_DEFAULT_APP); return publish(id) }
-        if (item.storeId == null && item.targets.any { it.state == TargetState.PENDING }) {
+        checkAgain.remove(id)
+        var fresh = false
+        if (item.storeId == null && waits) {
             if (!item.scheduled && !phone.isSimPresent(item.sub)) table.failOpen(id, SendError.NO_SIM)
-            if (runCatching { save(item) }.isFailure) table.failOpen(id, SendError.OTHER)
+            fresh = runCatching { save(item) }.getOrElse { table.failOpen(id, SendError.OTHER); false }
             item = table.item(id) ?: return
             if (item.storeId != null) tell(item.ref, StoredRef(Store.OUTBOX, id))
         }
-        for (target in item.targets) if (target.state == TargetState.PENDING && target.dueAt <= now()) handOver(item, target)
+        var askIndex = true
+        for (target in item.targets) if (target.state == TargetState.PENDING && isDue(item, target)) {
+            if (askIndex && item.storeId != null) when (binned(item.ref)) {
+                true -> { table.failOpen(id, SendError.OTHER); break }
+                null -> if (fresh) askIndex = false else { checkAgain[id] = now() + MINUTE; break }
+                false -> Unit
+            }
+            handOver(item, target, fresh)
+            if (checkAgain.containsKey(id)) break
+        }
         publish(id)
     }
 
-    private fun handOver(item: OutboxItem, target: Target) {
+    private fun mayClaim(item: OutboxItem, target: Target, fresh: Boolean): Boolean {
+        val row = item.storeId ?: return false
+        val ours = runCatching {
+            if (fresh && item.kind == Store.SMS) sms.isRead(row) != null else isThere(item, row, allowSent = false)
+        }.getOrNull()
+        if (ours == null) checkAgain[item.id] = now() + MINUTE
+        else if (!ours) table.fail(item.id, target.position, SendError.OTHER)
+        return ours == true
+    }
+
+    private fun handOver(item: OutboxItem, target: Target, fresh: Boolean) {
+        // Asked for each person: the role can go while a message to many is on its way.
+        if (!phone.isDefaultApp()) { table.fail(item.id, target.position, SendError.NOT_DEFAULT_APP); return }
         // Android would leave the letters out and send to another number.
         if ((if (item.kind == Store.MMS) item.recipients else listOf(target.address)).any { '@' !in it && it.any(Char::isLetter) }) { table.fail(item.id, target.position, SendError.OTHER); return }
         if (!phone.isSimPresent(item.sub)) {
             // After a restart Android needs a moment to list the SIMs, and nobody watches a scheduled message.
-            val pause = if (item.scheduled) SendResult.retryDelay(Verdict(SendError.NO_SIM, safeToRepeat = true), target.retries, scheduled = true) else null
+            val pause = if (item.scheduled) SIM_PAUSES.getOrNull(target.retries) else null
             if (pause != null) table.postpone(item.id, target.position, now() + pause, countRetry = true) else table.fail(item.id, target.position, SendError.NO_SIM)
             return
         }
         try {
             if (item.kind == Store.MMS) {
                 val file = files.file(item.file!!)
-                val attempt = table.claim(item.id, target.position, 1) ?: return
+                if (!mayClaim(item, target, fresh)) return
+                val attempt = table.claim(item.id, target.position, 1, reports = item.recipients.size) ?: return
                 radio.sendMms(item.sub, files.uri(file), item.id, attempt)
             } else {
                 val parts = radio.split(item.body, item.sub)
                 val recent = table.partsSince(now() - MINUTE)
                 if (recent > 0 && recent + parts.size > PARTS_PER_MINUTE) { table.postpone(item.id, target.position, now() + MINUTE, countRetry = false); return }
+                if (!mayClaim(item, target, fresh)) return
                 val attempt = table.claim(item.id, target.position, parts.size) ?: return
                 radio.sendSms(item.sub, target.address, parts, item.id, target.position, attempt, item.report)
             }
-            table.handed(item.id, target.position)
+        } catch (e: SQLException) {
+            // Our disk failed, not Android. What stands on it says what comes next.
+            throw e
         } catch (_: RuntimeException) {
             // Android refused the call itself (no permission, wrong number), so nothing was sent.
             table.fail(item.id, target.position, SendError.OTHER)
+            return
         }
+        // Android has it. An error from here on may not say "Not sent": the user would send it twice.
+        table.handed(item.id, target.position)
     }
 
     /** Android answers within seconds. After a restart of the phone the answer never comes; after a crash it may not. */
-    private fun giveUpLost(item: OutboxItem) = item.targets.filter { it.state == TargetState.SENDING }.forEach { target ->
+    private suspend fun giveUpLost(item: OutboxItem) = item.targets.filter { it.state == TargetState.SENDING }.forEach { target ->
+        // The last answer is on disk, and the app was killed before it could act on it.
+        if ('.' !in target.sent) return@forEach finish(item.id, target)
         val patience = if (!target.handed) UNKNOWN_PATIENCE else if (item.kind == Store.MMS) MMS_PATIENCE else SMS_PATIENCE
         // The clock was set back: the waiting starts again, because nobody can say how long it was.
         if (now() < target.claimedAt - CLOCK_JUMP) table.restartWaiting(item.id, target.position)
@@ -288,43 +366,69 @@ class Outbox(
     }
 
     /** One row in Android's store for each message, also when it goes to several people one by one. */
-    private fun save(item: OutboxItem) {
+    private fun save(item: OutboxItem): Boolean {
+        var fresh = false
         val thread = item.thread ?: sms.threadId(item.recipients.toSet())
         val address = item.recipients.joinToString(";")
         val storeId = if (item.kind == Store.SMS) {
-            sms.findOutgoing(address, item.body, item.createdAt) ?: sms.insertOutgoing(address, item.body, item.createdAt, item.sub, thread, item.report)
+            val (row, inserted) = sms.saveOutgoing(address, item.body, item.createdAt, item.sub, thread, item.report)
+            fresh = inserted
+            row
         } else {
             val message = PduReader.read(files.file(item.file!!).readBytes()) as SendReq
-            (mms.findOutgoing(message.transactionId) ?: mms.insertOutgoing(message, item.createdAt, item.sub, thread)).also { mms.fillOutgoing(it, message) }
+            (mms.findOutgoing(message.transactionId) ?: mms.insertOutgoing(message, item.createdAt, item.sub, thread).also { fresh = true }).also { mms.fillOutgoing(it, message) }
         }
-        table.setStored(item.id, storeId, thread)
+        val storedAt = if (fresh && item.kind == Store.SMS) runCatching { sms.outgoing(storeId)?.at }.getOrNull() else null
+        table.setStored(item.id, storeId, thread, storedAt ?: item.createdAt)
+        return fresh
     }
 
     /** Writes the present state to Android's store and tells the app. When the state is final, the item is closed. */
     private suspend fun publish(id: Long) {
         val item = table.item(id) ?: return
         val state = item.state
-        val stored = item.storeId?.let { storeId -> runCatching { write(item, state, storeId) || isGone(item, storeId) }.getOrDefault(false) } ?: true
+        val stored = item.storeId?.let { row -> runCatching {
+            val sent = state == DeliveryState.SENT || state == DeliveryState.DELIVERED
+            if (isThere(item, row, allowSent = sent)) write(item, state, row) else {
+                // Leave a replacement row untouched. Keep our failed text available in the outbox.
+                if (state == DeliveryState.FAILED && item.kind == Store.SMS && sms.isRead(row) != null) {
+                    table.unbind(id)
+                    tell(StoredRef(Store.OUTBOX, id), null)
+                }
+                true
+            }
+        }.getOrDefault(false) } ?: true
         val final = state == DeliveryState.SENT || state == DeliveryState.DELIVERED || state == DeliveryState.FAILED
         // Not stored: it stays open, and [settle] comes back to it.
         if (final && stored) {
             table.close(id)
             if (state != DeliveryState.FAILED) item.file?.let { files.deleteAll(it.removeSuffix(PDU)) }
         }
-        if (final && told.put(id, state) != state) runCatching { finished(item) }
+        // Nobody waits for the end of a message that they deleted.
+        if (final && told.put(id, state) != state && !(state == DeliveryState.FAILED && isDeleted(item))) runCatching { finished(item) }
         tell(item.ref, null)
     }
 
     /** False = Android did not take it: another app has the SMS role, or the row is gone. */
     private fun write(item: OutboxItem, state: DeliveryState, storeId: Long): Boolean {
-        if (item.kind == Store.MMS) return mms.setOutgoing(storeId, when (state) { DeliveryState.FAILED -> Mms.MESSAGE_BOX_FAILED; DeliveryState.SENDING -> Mms.MESSAGE_BOX_OUTBOX; else -> Mms.MESSAGE_BOX_SENT })
-        if (state == DeliveryState.DELIVERED) sms.setStatus(storeId, Sms.STATUS_COMPLETE)
-        else if (item.targets.any { 'F' in it.delivered }) sms.setStatus(storeId, Sms.STATUS_FAILED)
-        return sms.setOutgoing(storeId, when (state) { DeliveryState.FAILED -> Sms.MESSAGE_TYPE_FAILED; DeliveryState.SENDING -> Sms.MESSAGE_TYPE_OUTBOX; else -> Sms.MESSAGE_TYPE_SENT })
+        if (item.kind == Store.MMS) return mms.setOutgoing(storeId, when (state) { DeliveryState.FAILED -> Mms.MESSAGE_BOX_FAILED; DeliveryState.SENDING -> Mms.MESSAGE_BOX_OUTBOX; else -> Mms.MESSAGE_BOX_SENT }, item.messageId, item.response, state == DeliveryState.DELIVERED)
+        val report = if (state == DeliveryState.DELIVERED) Sms.STATUS_COMPLETE else if (item.targets.any { 'F' in it.delivered }) Sms.STATUS_FAILED else null
+        return sms.setOutgoing(storeId, when (state) { DeliveryState.FAILED -> Sms.MESSAGE_TYPE_FAILED; DeliveryState.SENDING -> Sms.MESSAGE_TYPE_OUTBOX; else -> Sms.MESSAGE_TYPE_SENT }, report)
     }
 
-    /** The user deleted the message: nothing is left to write. */
-    private fun isGone(item: OutboxItem, storeId: Long) = (if (item.kind == Store.MMS) mms.isRead(storeId) else sms.isRead(storeId)) == null
+    /** False = the row is gone. Android gives its number to another message then, so the number alone says nothing. Throws when nobody can say. */
+    private fun isThere(item: OutboxItem, storeId: Long, allowSent: Boolean): Boolean = when {
+        item.kind == Store.SMS -> sms.outgoing(storeId)?.matches(item.recipients, item.body, item.createdAt, item.sub, allowSent) == true
+        item.file == null -> mms.isRead(storeId) != null
+        else -> mms.findOutgoing(item.file.removeSuffix(PDU), allowSent) == storeId
+    }
+
+    /** Suppress a failure only when the user actually removed the message. */
+    suspend fun isDeleted(item: OutboxItem): Boolean {
+        val row = item.storeId ?: return false
+        return runCatching { if (item.kind == Store.SMS) sms.isRead(row) == null else mms.isRead(row) == null }.getOrDefault(false) ||
+            binned(item.ref) == true
+    }
 
     private suspend fun tell(ref: StoredRef, was: StoredRef?) {
         unsentState.value = table.unsent()
@@ -332,17 +436,23 @@ class Outbox(
     }
 
     /** Builds the whole picture message now: later we may no longer read the picked photo. */
-    private fun pack(message: Outgoing): String {
+    private suspend fun pack(message: Outgoing): String {
         val limits = radio.mmsLimits(message.sub)
         if (message.recipients.size > limits.maxRecipients) throw TooLargeException()
         val text = message.body.toByteArray(kotlin.text.Charsets.UTF_8)
-        val pictures = fitter.fit(message.attachments, text.size, limits)
+        // Not an [IOException]: that says that the phone is full.
+        val pictures = try { fitter.fitInTime(message.attachments, text.size, limits) } catch (e: IOException) { throw IllegalStateException("an attachment cannot be read", e) }
         val words = if (text.isEmpty()) emptyList() else listOf(PduPart("text/plain", text, Charsets.UTF8, contentId = "text", contentLocation = "text.txt"))
         val content = pictures + words
         val transaction = "M" + UUID.randomUUID().toString().replace("-", "")
         val bytes = PduWriter.write(SendReq(transaction, message.recipients, null, (message.sendAt ?: now()) / 1000, message.report, listOf(smil(content)) + content))
-        pictures.forEach { files.write("$transaction-${it.contentLocation}", it.data) }
-        return files.write(transaction + PDU, bytes).name
+        try {
+            pictures.forEach { files.write("$transaction-${it.contentLocation}", it.data) }
+            return files.write(transaction + PDU, bytes).name
+        } catch (e: NoRoomException) {
+            files.deleteAll(transaction)
+            throw e
+        }
     }
 
     private fun mimeOf(name: String) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.')) ?: "application/octet-stream"
@@ -356,28 +466,30 @@ class Outbox(
     private fun settle(change: Int = 0) {
         busy += change
         timer?.cancel()
-        val planned = try {
+        val (planned, scheduled) = try {
             unsentState.value = table.unsent()
             nextStep()
         } catch (_: SQLException) {
-            now() // Our database cannot be read. Nobody knows what waits in it.
+            now() to true // Our database cannot be read. Nobody knows what waits in it.
         }
         // After a failure not at once: on a full disk the same step would fail again and again.
         val next = planned?.coerceAtLeast(now() + if (failures == 0) 1 else pauseAfter(failures - 1))
         // Something is at work and plans again when it ends, so this one comes only when the app dies in it.
         if (busy > 0) return alarm.set(now() + pauseAfter(failures), failures + 1)
-        alarm.set(next ?: return alarm.cancel(), failures)
+        alarm.set(next ?: return alarm.cancel(), failures, scheduled)
         // The last job plans what comes next. A timer before that would start one round after the other.
         val pause = next - now()
         if (pause <= MINUTE) timer = scope.launch { delay(pause); tick() }
     }
 
-    private fun nextStep(): Long? {
-        val waiting = table.waiting().mapNotNull { it.sendAt }
-        val open = table.active().flatMap { item ->
+    /** The earliest wake-up, and whether any scheduled message still needs a fallback alarm. */
+    private fun nextStep(): Pair<Long?, Boolean> {
+        val waiting = table.waiting()
+        val active = table.active()
+        val open = active.flatMap { item ->
             val steps = item.targets.mapNotNull { target ->
                 when (target.state) {
-                    TargetState.PENDING -> target.dueAt
+                    TargetState.PENDING -> checkAgain[item.id] ?: if (isDue(item, target)) now() else target.dueAt
                     TargetState.SENDING -> target.claimedAt + if (!target.handed) UNKNOWN_PATIENCE else if (item.kind == Store.MMS) MMS_PATIENCE else SMS_PATIENCE
                     else -> null
                 }
@@ -386,7 +498,7 @@ class Outbox(
             if (steps.isNotEmpty() || !phone.isDefaultApp()) steps
             else listOf(now() + (now() - item.targets.maxOf { maxOf(it.claimedAt, item.createdAt) }).coerceIn(MINUTE, 60 * MINUTE))
         }
-        return (waiting + open).minOrNull()
+        return (waiting.mapNotNull { it.sendAt } + open).minOrNull() to (waiting.any { it.scheduled } || active.any { it.scheduled })
     }
 
     /** The work goes on when the screen that asked for it is closed. The next alarm is right afterwards, whatever happened. */
@@ -412,8 +524,10 @@ class Outbox(
         const val UNKNOWN_PATIENCE = MINUTE
         const val CLOCK_JUMP = MINUTE
         /** "I am at the door" makes no sense hours later: after this the user decides. */
-        const val HELD_MAX_LATE = 60 * MINUTE
+        const val MAX_LATE = 60 * MINUTE
         const val SCHEDULED_MAX_LATE = 24 * 60 * MINUTE
+        /** How long a scheduled message waits for its SIM: about six hours. */
+        private val SIM_PAUSES = listOf(1, 5, 15, 30, 60, 60, 60, 60, 60).map { it * MINUTE }
         private const val PDU = ".pdu"
         private const val TELL_TIME = 3_000L
     }

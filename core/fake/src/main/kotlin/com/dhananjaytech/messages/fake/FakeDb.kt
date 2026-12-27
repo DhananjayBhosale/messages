@@ -20,6 +20,7 @@ import com.dhananjaytech.messages.model.RuleCondition
 import com.dhananjaytech.messages.model.SavedCorrection
 import com.dhananjaytech.messages.model.SimFilter
 import com.dhananjaytech.messages.model.SortRule
+import com.dhananjaytech.messages.model.defaultCategory
 
 /** All dummy data as one immutable value. A change makes a new value; undo puts the old value back. */
 internal data class FakeDb(
@@ -38,6 +39,7 @@ internal data class FakeDb(
     val corrections: List<SavedCorrection> = emptyList(),
     val blockRules: List<BlockRule> = emptyList(),
     val recentSearches: List<String> = emptyList(),
+    val ignored: List<FakeIgnored.Item> = emptyList(),
 )
 
 internal fun FakeDb.view(c: Conversation, bin: Boolean = false): Conversation {
@@ -57,7 +59,7 @@ internal fun FakeDb.list(filter: ConversationFilter): List<Conversation> {
         .filter { bin || it.folder == filter.folder }
         .map { view(it, bin) }
         .filter { it.last != null || (!bin && it.draft != null) }
-        .filter { if (filter.category == null || filter.category == CategoryId.ALL) bin || it.category != CategoryId.SPAM else it.category == filter.category }
+        .filter { if (filter.category == null || filter.category == CategoryId.ALL) filter.folder != Folder.INBOX || it.category != CategoryId.SPAM else it.category == filter.category }
         .filter { filter.sim.matches(it.last) }
         .filter { !filter.unreadOnly || it.unreadCount > 0 }
         .filter { !filter.peopleOnly || it.kind != ConversationKind.COMPANY }
@@ -81,9 +83,17 @@ internal fun SortRule.matches(message: Message): Boolean {
             is RuleCondition.BodyContains -> c.text.isNotBlank() && message.body.contains(c.text, ignoreCase = true)
             is RuleCondition.KindIs -> message.insight?.kind == c.kind
             is RuleCondition.OnSim -> message.simId == c.simId
+            is RuleCondition.InTab -> message.tab() == c.category
         }
     }
     return if (matchAll) conditions.all(test) else conditions.any(test)
+}
+
+/** Where the message is without a rule. */
+internal fun Message.tab(): CategoryId? = when (insight?.topic) {
+    "health" -> CategoryId.HEALTH
+    "food" -> CategoryId.FOOD
+    else -> insight?.defaultCategory()
 }
 
 /** The amount a message is about, if any. */

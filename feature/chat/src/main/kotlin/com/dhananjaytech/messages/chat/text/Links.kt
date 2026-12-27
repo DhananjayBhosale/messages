@@ -16,20 +16,27 @@ private const val trailing = ".,;:!?)]}'\"”’>"
 
 /** Finds links, phone numbers and email addresses. Works on any text and never throws. */
 internal fun findLinks(body: String): List<TextLink> {
+    // Even a toll-free number has at least nine digits. Most short replies need no pattern matching.
+    val web = '.' in body
+    val email = '@' in body
+    val numbers = body.length >= 9 && body.count(Char::isDigit) >= 9
+    if (!web && !email && !numbers) return emptyList()
     val found = mutableListOf<TextLink>()
     fun add(range: IntRange, kind: LinkKind, target: String, host: String? = null) {
         if (found.none { it.range.first <= range.last && range.first <= it.range.last }) found += TextLink(range, kind, target, host)
     }
-    for (m in lead.findAll(body) + bare.findAll(body)) {
+    if (web) for (m in lead.findAll(body) + bare.findAll(body)) {
         val text = m.value.trimEnd { it in trailing }
         if (text.length < 4) continue
         val url = if (text.startsWith("http", ignoreCase = true)) text else "https://$text"
         val host = hostOf(url) ?: continue
         add(m.range.first until m.range.first + text.length, LinkKind.WEB, url, host)
     }
-    val mail = Patterns.EMAIL_ADDRESS.matcher(body)
-    while (mail.find()) add(mail.start() until mail.end(), LinkKind.EMAIL, "mailto:" + mail.group())
-    for (m in phone.findAll(body)) add(m.range, LinkKind.PHONE, "tel:" + m.value.filter { it.isDigit() || it == '+' })
+    if (email) {
+        val mail = Patterns.EMAIL_ADDRESS.matcher(body)
+        while (mail.find()) add(mail.start() until mail.end(), LinkKind.EMAIL, "mailto:" + mail.group())
+    }
+    if (numbers) for (m in phone.findAll(body)) add(m.range, LinkKind.PHONE, "tel:" + m.value.filter { it.isDigit() || it == '+' })
     return found.sortedBy { it.range.first }
 }
 

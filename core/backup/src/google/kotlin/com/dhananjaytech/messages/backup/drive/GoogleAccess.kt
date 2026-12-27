@@ -1,13 +1,12 @@
 package com.dhananjaytech.messages.backup.drive
 
 import android.accounts.Account
-import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import com.dhananjaytech.messages.backup.BackupException
 import com.dhananjaytech.messages.backup.BackupProblem
 import com.dhananjaytech.messages.backup.BuildConfig
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
-import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
@@ -23,22 +22,23 @@ import kotlin.coroutines.resumeWithException
  * made itself, never the user's other files. Google finds the app by its package name and signing key, so the client
  * id is not sent; it only says that the Google Cloud project exists.
  */
-internal class GoogleAccess(context: Context) {
+internal class GoogleAccess(private val context: Context) : GoogleSignIn {
     // Not before it is needed: a phone without Google Play must still open the app.
     private val client by lazy { Identity.getAuthorizationClient(context) }
 
-    /** [email] null = Google shows the account list. A result with a window means that the user must answer first. */
-    suspend fun authorize(email: String?): AuthorizationResult {
+    override suspend fun authorize(email: String?): SignInAnswer {
         val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(SCOPE)))
         email?.let { request.setAccount(Account(it, "com.google")) }
-        return client.authorize(request.build()).result()
+        return client.authorize(request.build()).result().run { SignInAnswer(accessToken, pendingIntent.takeIf { hasResolution() }) }
     }
 
-    /** Keys of this account only, whatever the user chooses meanwhile. */
-    fun forAccount(email: String): DriveAccess = object : DriveAccess {
+    override fun openWindow(email: String?) =
+        context.startActivity(Intent(context, DriveSignInActivity::class.java).putExtra(DriveSignInActivity.EMAIL, email).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    override fun forAccount(email: String): DriveAccess = object : DriveAccess {
         override suspend fun token(): String {
-            val result = authorize(email)
-            return result.accessToken?.takeUnless { result.hasResolution() } ?: throw BackupException(BackupProblem.SIGN_IN_NEEDED)
+            val answer = authorize(email)
+            return answer.token?.takeIf { answer.window == null } ?: throw BackupException(BackupProblem.SIGN_IN_NEEDED)
         }
 
         override suspend fun forget(token: String) {
@@ -60,13 +60,9 @@ internal class GoogleAccess(context: Context) {
 
     companion object {
         const val SCOPE = "https://www.googleapis.com/auth/drive.appdata"
-        val isSetUp: Boolean get() = BuildConfig.DRIVE_CLIENT_ID.isNotEmpty()
         private val NETWORK = setOf(CommonStatusCodes.NETWORK_ERROR, CommonStatusCodes.TIMEOUT)
     }
 }
 
-/** What the sign-in window hands back to the app. */
-internal sealed interface SignInStep {
-    data class Ask(val window: PendingIntent) : SignInStep
-    data object Done : SignInStep
-}
+/** Null = this build has no Google Cloud client (`drive.clientId`). */
+internal fun googleSignIn(context: Context): GoogleSignIn? = if (BuildConfig.DRIVE_CLIENT_ID.isEmpty()) null else GoogleAccess(context)

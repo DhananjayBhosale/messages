@@ -9,6 +9,7 @@ import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.intel.ScamReason
 import com.dhananjaytech.messages.intel.SmsInsight
+import com.dhananjaytech.messages.model.FOREIGN_CURRENCY
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.SendError
 import com.dhananjaytech.messages.model.settings.LanguageSettings
@@ -45,8 +46,8 @@ private const val NUMBER = """\p{Nd}(?:,?\p{Nd}){0,30}(?:\.\p{Nd}{1,4})?(?:\s{0,
  * In "12 Rs 500" the sign can belong to either number, so both count.
  */
 internal val AMOUNT = Regex(
-    """(?i)(?:$NUMBER\s{0,3})?(?:(?<!\p{L})(?:rs\.?|inr|usd|eur|gbp|aed|रुपये|रुपए|रु\.?)|[₹€£${'$'}])\s{0,3}$NUMBER|""" +
-        """$NUMBER\s{0,3}(?:(?:[₹€£${'$'}]|rs|inr|rupees?|usd|eur|gbp|aed|रुपये|रुपए|रु)(?![\p{L}\p{M}])|/-)""",
+    """(?i)(?:$NUMBER\s{0,3})?(?:(?<!\p{L})(?:rs\.?|inr|रुपये|रुपए|रु\.?)|₹|(?-i:$FOREIGN_CURRENCY))\s{0,3}$NUMBER|""" +
+        """$NUMBER\s{0,3}(?:(?:₹|rs|inr|rupees?|(?-i:$FOREIGN_CURRENCY)|रुपये|रुपए|रु)(?![\p{L}\p{M}])|/-)""",
 )
 
 /** The words of a notification. [context] speaks the user's language; [use24Hour] null = as the phone does. */
@@ -120,9 +121,8 @@ class Words(val context: Context, private val now: Long, private val zone: ZoneI
         }
     }
 
-    /** What the code is for: "Swiggy, ₹459". While Money is locked: "Swiggy". */
-    fun purpose(code: Detail.Otp, hideMoney: Boolean = false): String? =
-        listOfNotNull(code.purpose?.takeIf { it.isNotBlank() }?.let { if (hideMoney) quiet(it) else it }, code.amount?.takeIf { !hideMoney }?.let(::money)).joinToString(", ").ifEmpty { null }
+    /** What the code is for, or who gets the money: "Swiggy". */
+    fun purpose(code: Detail.Otp, hideMoney: Boolean = false): String? = code.purpose?.takeIf { it.isNotBlank() }?.let { if (hideMoney) quiet(it) else it }
 
     /** The text with every amount covered, for the lock on Money. The inbox does the same. */
     fun quiet(text: String): String = AMOUNT.replace(text, HIDDEN_AMOUNT)

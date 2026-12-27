@@ -16,6 +16,8 @@ import com.dhananjaytech.messages.model.settings.ChatOverrides
 import com.dhananjaytech.messages.model.settings.NotifyMode
 import com.dhananjaytech.messages.telephony.Phone.Companion.ASHA
 import com.dhananjaytech.messages.telephony.Phone.Companion.RAVI
+import com.dhananjaytech.messages.telephony.notify.ChannelKey
+import com.dhananjaytech.messages.telephony.notify.Channels
 import com.dhananjaytech.messages.telephony.send.Outgoing
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -105,6 +107,26 @@ class ChoicesTest {
         chat(ASHA, ChatOverrides(sound = bell)); receive("One")
         chat(ASHA, null); receive("Two")
         assertEquals("category:personal:sound", only.channelId)
+    }
+
+    @Test fun `Health and Food are as quiet as Transactions`() {
+        settings { it.copy(notifications = it.notifications.copy(categories = mapOf(CategoryId.MONEY to NotifyMode.SILENT))) }
+        ports.change = { it.copy(category = CategoryId.FOOD) }
+        receive("Rs 250 paid", from = shop)
+        assertEquals("category:spend-food:silent", only.channelId)
+        assertFalse(only.rings())
+    }
+
+    @Test fun `what the user set for Transactions in Android counts for Health and Food too`() {
+        val channels = Channels(phone.app)
+        val money = manager.getNotificationChannel(channels.ensure(ChannelKey.OfCategory(CategoryId.MONEY, NotifyMode.SOUND), "Transactions", true))
+        money.importance = NotificationManager.IMPORTANCE_LOW
+        money.setSound(null, null)
+        val health = manager.getNotificationChannel(channels.ensure(ChannelKey.OfCategory(CategoryId.HEALTH, NotifyMode.SOUND), "Health", true))
+        assertEquals(NotificationManager.IMPORTANCE_LOW, health.importance)
+        assertEquals(null, health.sound)
+        val travel = manager.getNotificationChannel(channels.ensure(ChannelKey.OfCategory(CategoryId.TRAVEL, NotifyMode.SOUND), "Travel", true))
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, travel.importance)
     }
 
     // ---- Mute, silent, off
@@ -242,7 +264,8 @@ class ChoicesTest {
         assertEquals(mapOf(ASHA to 2, RAVI to 1), phone.radio.sent.associate { it.address to it.sub })
         phone.sims(1 to "Airtel", 4 to "Vi")
         phone.telephony.respond(listOf(ASHA), "Later", sub = 4)
-        assertEquals(4, phone.radio.sent.last().sub, "the SIM of the chat is gone; the call came on this one")
+        assertEquals(2, phone.radio.sent.size, "the SIM of the chat is gone: not on another one")
+        assertEquals(1, phone.shown.size, "the user is told")
     }
 
     @Test fun `all choices at once`() {

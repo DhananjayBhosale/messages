@@ -1,6 +1,8 @@
 package com.dhananjaytech.messages.data
 
 import android.app.Application
+import androidx.paging.PagingDataEvent
+import androidx.paging.PagingDataPresenter
 import androidx.work.ListenableWorker.Result
 import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
@@ -21,14 +23,24 @@ import com.dhananjaytech.messages.intel.ModelRole
 import com.dhananjaytech.messages.intel.ModelValue
 import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.Conversation
+import com.dhananjaytech.messages.model.ConversationAction
+import com.dhananjaytech.messages.model.ConversationFilter
+import com.dhananjaytech.messages.model.Folder
 import com.dhananjaytech.messages.model.MessageAction
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.ReminderFilter
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.junit.Test
 import org.robolectric.annotation.Config
 import java.util.Collections
+import java.util.concurrent.Executors
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -182,6 +194,48 @@ class ModelReadTest : DataTest() {
         assertEquals(chats, rows("SELECT * FROM conversation ORDER BY id, sim, binned"))
     }
 
+    /**
+     * The bin was seen with two rows of one name. The model gives a part of a deleted company chat another category, and each
+     * category is a chat of its own: two rows with different messages. No message may be there twice, also not between two pages.
+     */
+    @Test fun theBinShowsNoMessageTwiceWhileTheModelReads() = test {
+        repeat(130) { n ->
+            val sender = "VM-SH${'A' + n / 26}${'A' + n % 26}OP-S"
+            phone.sms(sender, "sale $n", NOW - DAY - n * MIN)
+            phone.sms(sender, "sale odd $n", NOW - 2 * DAY - n * MIN)
+        }
+        withModel()
+        data.syncer.sync()
+        data.conversations.apply(inbox().map { it.id }.toSet(), ConversationAction.DELETE)
+        assertEquals(130, inbox(folder = Folder.BIN).size)
+        reader.each = { Thread.sleep(2) }
+        val sizes = HashSet<Int>()
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { page ->
+            val list = object : PagingDataPresenter<Conversation>(page) { override suspend fun presentPagingDataEvent(event: PagingDataEvent<Conversation>) = Unit }
+            suspend fun shown() = withContext(page) { list.snapshot().items }
+            coroutineScope {
+                val pages = launch(page) { data.conversations.paged(ConversationFilter(Folder.BIN)).collectLatest { list.collectFrom(it) } }
+                // Scrolls up and down, so that pages come in while the rows change.
+                val hand = launch(page) {
+                    for (step in generateSequence(0) { it + 37 }) {
+                        if (list.size > 0) list[step % list.size]
+                        val rows = list.snapshot().items
+                        assertEquals(emptyMap(), rows.groupBy { it.id }.filterValues { it.size > 1 }, "the same chat")
+                        assertEquals(emptyMap(), rows.groupBy { it.last!!.id }.filterValues { it.size > 1 }, "the same message")
+                        sizes += rows.size
+                        delay(2)
+                    }
+                }
+                until("the first pages") { shown().size == 130 }
+                assertEquals(Result.success(), worker())
+                until("all rows") { shown().size == 260 }
+                assertEquals(setOf(2), shown().groupBy { it.title }.values.map { it.size }.toSet())
+                hand.cancel(); pages.cancel()
+            }
+        }
+        assertTrue(sizes.any { it in 131..259 }, "seen while it changed: $sizes")
+    }
+
     // ---- When
 
     private fun inFront() { withModel(); times.front = true; data.start() }
@@ -235,6 +289,23 @@ class ModelReadTest : DataTest() {
     }
 
     /** The rules read first. A killed process goes on with the next group. */
+    @Test fun equalDatesAcrossPageAndPriorityBoundariesResumeWithoutRepeats() = test {
+        repeat(725) { phone.sms("VM-SHOPPY-P", "sale $it", NOW - DAY) }
+        withModel()
+        data.syncer.sync()
+        val order = rows("SELECT body FROM message ORDER BY at DESC, `row` DESC")
+        reader.each = { if (it == 610) times.strong = false }
+        assertEquals(Result.retry(), worker())
+        assertEquals(order.take(610), reader.asked)
+        assertEquals(115, left())
+        times.strong = true
+        restart()
+        (context as OwnerApp).data = data
+        assertEquals(Result.success(), worker())
+        assertEquals(order, reader.asked)
+        assertEquals(0, left())
+    }
+
     @Test fun afterAKillItGoesOn() = test {
         fill(300)
         withModel()
@@ -344,6 +415,43 @@ class ModelReadTest : DataTest() {
         assertEquals(
             types.associate { it.name to when (it) { Detail.Event.Type.FILM, Detail.Event.Type.SHOW -> ReminderKind.FILM; Detail.Event.Type.DOCTOR -> ReminderKind.DOCTOR; else -> ReminderKind.EVENT } }, kinds,
         )
+    }
+
+    /** "Pay before 28 Dec and get Rs 200 cashback": the rules see a bill, the model an offer. */
+    @Test fun aWrongBillOfTheRulesGoesWhenTheModelHasReadIt() = test {
+        intel.facts = { if (it == "odd cashback") MessageKind.BILL to Detail.Bill(null, Money(200_00), null, NOW + 2 * DAY, null, "bills") else if (it == "model: odd cashback") MessageKind.OFFER to null else null }
+        reader.kind = { MessageKind.OFFER }
+        phone.sms("VM-SHOPPY-P", "odd cashback", NOW - DAY)
+        withModel()
+        data.syncer.sync()
+        assertEquals(1, data.reminders.reminders(ReminderFilter.ALL).first().size)
+        worker()
+        assertEquals(0, data.reminders.reminders(ReminderFilter.ALL).first().size)
+    }
+
+    @Test fun aNewReadingLeavesUserChoicesAndTheOtherMessageOfABillAlone() = test {
+        fun bill(day: Int, text: String) = data.messageId(Ref(0, phone.sms("VM-SHOPPY-P", "$text bill on 2026-12-$day", NOW - DAY + day)))
+        val real = bill(27, "Rs.500")
+        val changed = data.messageId(Ref(0, phone.sms("VM-SHOPPY-P", "odd bill Rs.200 on 2026-12-27", NOW - MIN)))
+        val edit = bill(28, "odd Rs.100")
+        val paid = bill(29, "odd Rs.300")
+        val ignored = bill(30, "odd Rs.400")
+        reader.kind = { if ("odd" in it) MessageKind.OFFER else MessageKind.BILL }
+        withModel()
+        data.syncer.sync()
+        suspend fun reminders() = data.reminders.reminders(ReminderFilter.ALL).first().associateBy { it.sourceMessageId }
+        val before = reminders()
+        assertEquals(Money(200_00), before.getValue(changed).amount)
+        data.reminders.save(before.getValue(edit).copy(title = "My plan"))
+        data.reminders.setDone(before.getValue(paid).id, true)
+        data.ignored.ignore(ignored)
+        assertEquals(Result.success(), worker())
+        val after = reminders()
+        assertEquals(3, after.size)
+        assertEquals(Money(500_00), after.getValue(real).amount)
+        assertEquals("My plan", after.getValue(edit).title)
+        assertTrue(after.getValue(paid).doneByHand)
+        assertTrue(data.ignored.isIgnored(ignored).first())
     }
 
     /** The shop's message becomes a payment only by the model, and the bank wrote about it too. */

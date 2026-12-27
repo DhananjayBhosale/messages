@@ -73,7 +73,7 @@ internal fun List<Reminder>.byMonth(zone: ZoneId): List<Pair<YearMonth?, List<Re
 @Composable
 internal fun DoneList(
     ui: RemindersUi, naming: Naming, list: LazyListState, dates: Dates, colours: KindColours, bottom: Dp,
-    open: (MessageId) -> Unit, reopen: (ReminderId) -> Unit, pay: (ReminderId) -> Unit, delete: (ReminderId) -> Unit,
+    open: (MessageId) -> Unit, reopen: (ReminderId) -> Unit, pay: (ReminderId) -> Unit, away: (Reminder) -> Unit,
 ) {
     val motion = AppTheme.motion
     LazyColumn(
@@ -89,7 +89,7 @@ internal fun DoneList(
             }
             itemsIndexed(reminders, key = { _, it -> it.id.value }, contentType = { _, _ -> "done" }) { i, reminder ->
                 DoneRow(
-                    naming.named(reminder), ui, dates, colours, divider = i > 0, { open(it) }, { reopen(reminder.id) }, { pay(reminder.id) }, { delete(reminder.id) },
+                    naming.named(reminder), ui, dates, colours, divider = i > 0, { open(it) }, { reopen(reminder.id) }, { pay(reminder.id) }, { away(reminder) },
                     Modifier.animateItem(
                         if (motion.off) null else motion.fade(), if (motion.full) motion.spring(Springs.Card) else null, if (motion.off) null else motion.fade(),
                     ).padding(top = if (!band && m > 0 && i == 0) 12.dp else 0.dp).cardSlice(first = !band && i == 0, last = i == reminders.lastIndex),
@@ -102,14 +102,14 @@ internal fun DoneList(
 @Composable
 private fun DoneRow(
     reminder: Reminder, ui: RemindersUi, dates: Dates, colours: KindColours, divider: Boolean,
-    open: (MessageId) -> Unit, reopen: () -> Unit, pay: () -> Unit, delete: () -> Unit, modifier: Modifier,
+    open: (MessageId) -> Unit, reopen: () -> Unit, pay: () -> Unit, away: () -> Unit, modifier: Modifier,
 ) {
-    val source = reminder.paidByMessageId ?: reminder.sourceMessageId
+    val source = reminder.sourceMessageId ?: reminder.paidByMessageId
     val day = reminder.closedAt?.let { dates.day(dates.date(it), ui.today) }.orEmpty()
     val ending = reminder.ending()
     val state = stringResource(ending.words, day)
     val back = stringResource(R.string.plan_move_back, reminder.title)
-    val remove = stringResource(DesignR.string.common_delete)
+    val remove = stringResource(if (reminder.byApp) DesignR.string.common_ignore else DesignR.string.common_delete)
     val big = AppTheme.bigText
     val button: @Composable () -> Unit = {
         if (ending == Ending.DUE) SmallButton(stringResource(DesignR.string.common_mark_paid), pay, soft = true, spoken = stringResource(R.string.plan_mark_paid_named, reminder.title))
@@ -119,7 +119,7 @@ private fun DoneRow(
     Column(
         modifier.fillMaxWidth().rowDivider(divider)
             .then(if (source != null) Modifier.tap(stringResource(R.string.plan_open_message)) { open(source) } else Modifier)
-            .semantics { customActions = listOf(CustomAccessibilityAction(remove) { delete(); true }) }
+            .semantics { customActions = listOf(CustomAccessibilityAction(remove) { away(); true }) }
             .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 10.dp),
         Arrangement.Center,
     ) {

@@ -122,7 +122,7 @@ private fun AccountCard(ui: DetailUi) {
     AppCard {
         SettingRow(
             account.ending?.let { "${account.name} ••$it" } ?: account.name, value = stringResource(account.kind.words()),
-            leading = { Avatar(account.name, size = 32.dp) }, onClick = ui.nav.openMoney,
+            leading = { Avatar(account.name, size = 32.dp) }, onClick = { ui.nav.openAccount(account.id) },
         )
     }
 }

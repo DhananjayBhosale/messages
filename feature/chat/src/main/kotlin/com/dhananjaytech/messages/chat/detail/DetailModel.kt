@@ -39,6 +39,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -50,6 +51,8 @@ internal data class DetailState(val message: Message, val chat: Conversation?, v
     val correction: Correction? = null,
     /** The user's own spending category for a bill or a parcel. */
     val spend: String? = null,
+    /** The user said that the app read this message wrongly. Then it is only a message. */
+    val ignored: Boolean = false,
 ) {
     /** The facts, with the user's corrections and the state of the reminder on top. */
     val detail: Detail? = facts()
@@ -58,7 +61,7 @@ internal data class DetailState(val message: Message, val chat: Conversation?, v
     val isPayment: Boolean get() = message.isPayment || detail is Detail.Transaction || detail is Detail.Bill
 
     /** Without a payment that the user, here or for this sender, called "not a payment". */
-    val shown: Detail? get() = detail.takeUnless { it is Detail.Transaction && (correction?.notMoney == true || (it.status == Detail.Transaction.Status.DONE && entry == null)) }
+    val shown: Detail? get() = detail.takeUnless { ignored || it is Detail.Transaction && (correction?.notMoney == true || (it.status == Detail.Transaction.Status.DONE && entry == null)) }
 
     private fun facts(): Detail? {
         val read = message.insight?.detail
@@ -82,11 +85,11 @@ internal class DetailModel(private val graph: AppGraph, val id: MessageId) : Vie
         if (message == null) return@flatMapLatest flowOf(Loaded(null))
         combine(
             graph.conversations.conversation(message.conversationId), graph.reminders.forMessage(id), graph.money.entry(id), graph.money.accounts,
-            combine(graph.money.correction(id), graph.money.spendCategory(id), ::Pair),
-        ) { chat, reminder, entry, accounts, (fix, spend) ->
-            val ending = (message.insight?.detail as? Detail.Transaction)?.accountEnding
-            val account = accounts.firstOrNull { it.owns(entry?.accountId) } ?: accounts.singleOrNull { ending != null && it.ending == ending }
-            Loaded(DetailState(message, chat, reminder, entry, account, fix, spend))
+            combine(graph.money.correction(id), graph.money.spendCategory(id), graph.ignored.isIgnored(id), ::Triple),
+        ) { chat, reminder, entry, accounts, (fix, spend, ignored) ->
+            // Two banks can have cards with the same last figures, so only a known account opens.
+            val account = accounts.firstOrNull { it.owns(entry?.accountId) }
+            Loaded(DetailState(message, chat, reminder, entry, account, fix, spend, ignored))
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -98,14 +101,22 @@ internal class DetailModel(private val graph: AppGraph, val id: MessageId) : Vie
 
     private var wasRead = false
 
-    /** The page shows the message. A message behind a lock stays unread. */
+    /** The page shows the message. A message behind a lock stays unread, and so does a picture that waits for its download. */
     fun read() {
         val message = now?.message ?: return
-        if (wasRead) return
+        if (wasRead || message.waiting != null) return
         wasRead = true
         if (message.read || message.outgoing) return
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            withContext(NonCancellable) { if (!quietly { graph.messages.apply(setOf(id), MessageAction.MARK_READ) }) wasRead = false }
+            withContext(NonCancellable) {
+                // Android can refuse without an error: then the message is still unread, and the next look asks again.
+                var done = false
+                quietly {
+                    graph.messages.apply(setOf(id), MessageAction.MARK_READ)
+                    done = graph.messages.message(id).first()?.read != false
+                }
+                wasRead = done
+            }
         }
     }
 
@@ -113,7 +124,9 @@ internal class DetailModel(private val graph: AppGraph, val id: MessageId) : Vie
 
     fun apply(action: MessageAction, done: (Boolean) -> Unit = {}) = act(done = done) { graph.messages.apply(setOf(id), action) }
     fun apply(action: ConversationAction, done: (Boolean) -> Unit = {}) = act(done = done) { now?.let { graph.conversations.apply(setOf(it.message.conversationId), action) } }
-    fun move(to: CategoryId, always: Boolean) = act { now?.let { graph.conversations.move(setOf(it.message.conversationId), to, always) } }
+    fun move(to: CategoryId, always: Boolean) = act {
+        if (always) now?.let { graph.conversations.move(setOf(it.message.conversationId), to, always = true) } else graph.conversations.moveMessage(id, to)
+    }
 
     fun notScam() {
         cleared = true
@@ -133,6 +146,9 @@ internal class DetailModel(private val graph: AppGraph, val id: MessageId) : Vie
     // ---------- corrections ----------
 
     fun correct(correction: Correction, remember: Boolean) = act { graph.money.correct(id, correction, remember) }
+
+    fun ignore() = act { graph.ignored.ignore(id) }
+    fun bringBack() = act { graph.ignored.bringBack(id) }
 
     /** A category of a payment is a correction of the payment; a bill or a parcel keeps its own, and its reminder shows the same. */
     fun spendCategory(key: String, remember: Boolean) = act {

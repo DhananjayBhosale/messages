@@ -29,7 +29,7 @@ import com.dhananjaytech.messages.design.theme.TicketStyle
 internal fun Styles(spec: DesignSpec) = Page {
     Column(Modifier.fillMaxWidth().padding(14.dp), Arrangement.spacedBy(12.dp)) {
         TicketStyle.entries.forEach {
-            AppTheme(spec.copy(ticketStyle = it)) { CodeTicket("₹2,499 at Myntra", "482 916", it.name, {}, timeLeft = 0.6f) }
+            AppTheme(spec.copy(ticketStyle = it)) { CodeTicket(MyntraPay, "482 916", it.name, {}, timeLeft = 0.6f) }
         }
         CardStyle.entries.forEachIndexed { i, it ->
             AppTheme(spec.copy(cardStyle = it, avatarShape = AvatarShape.entries[i], cardCorner = if (it == CardStyle.Flat) 4.dp else null)) {

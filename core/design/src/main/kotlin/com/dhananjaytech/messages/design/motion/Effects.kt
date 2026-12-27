@@ -3,11 +3,6 @@ package com.dhananjaytech.messages.design.motion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -17,19 +12,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -37,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.MotionPart
 import kotlinx.coroutines.delay
@@ -58,10 +53,11 @@ fun rememberMoment(trigger: Any?, delayMillis: Int = 0, plays: Boolean = true, s
     val progress = remember { Animatable(1f) }
     val motion = AppTheme.motion
     var seen by remember { mutableStateOf(trigger) }
-    LaunchedEffect(trigger) {
-        if (trigger == seen) return@LaunchedEffect
+    LaunchedEffect(trigger, motion.full) {
+        val fresh = trigger != seen
         seen = trigger
-        if (!motion.full || !plays) return@LaunchedEffect
+        if (!motion.full) progress.snapTo(1f)
+        if (!fresh || !motion.full || !plays) return@LaunchedEffect
         progress.snapTo(1f)
         if (delayMillis > 0) delay(motion.millis(delayMillis).toLong())
         progress.snapTo(0f)
@@ -202,9 +198,14 @@ fun PulseRing(trigger: Any?, modifier: Modifier = Modifier, color: Color = AppTh
 fun Modifier.celebrate(trigger: Any?): Modifier {
     if (!AppTheme.motion.of(MotionPart.Celebration).lively) return this
     val beat = rememberMoment(trigger) { it.tween(620, easing = LinearEasing) }
+    val pose = remember { Pose() }
     return graphicsLayer {
         val t = beat.value
-        if (t >= 1f) return@graphicsLayer
+        // A repeat goes on from the pose of the last frame.
+        if (t < pose.time) pose.begin()
+        pose.time = t
+        if (t >= 1f) return@graphicsLayer pose.rest()
+        val taken = (t / 0.14f).coerceAtMost(1f)
         val s = when {
             t < 0.14f -> 1f - 0.18f * Curves.Beat.transform(t / 0.14f)
             t < 0.40f -> 0.82f + 0.32f * Curves.Beat.transform((t - 0.14f) / 0.26f)
@@ -213,9 +214,30 @@ fun Modifier.celebrate(trigger: Any?): Modifier {
                 1f + 0.14f * exp(-4f * q) * cos(q * 9f)
             }
         }
-        scaleX = s
-        scaleY = s
-        rotationZ = if (t < 0.14f) 0f else -8f * sin((t - 0.14f) / 0.86f * 2f * PI.toFloat() * 1.25f) * (1f - t)
+        pose.scale = lerp(pose.fromScale, s, taken)
+        pose.turn = if (t < 0.14f) lerp(pose.fromTurn, 0f, taken) else -8f * sin((t - 0.14f) / 0.86f * 2f * PI.toFloat() * 1.25f) * (1f - t)
+        scaleX = pose.scale
+        scaleY = pose.scale
+        rotationZ = pose.turn
+    }
+}
+
+/** What [celebrate] drew last, and where its present run began. */
+private class Pose {
+    var time = 1f
+    var scale = 1f
+    var turn = 0f
+    var fromScale = 1f
+    var fromTurn = 0f
+
+    fun begin() {
+        fromScale = scale
+        fromTurn = turn
+    }
+
+    fun rest() {
+        scale = 1f
+        turn = 0f
     }
 }
 
@@ -265,11 +287,13 @@ internal fun fourFrames(t: Float, a: Float, b: Float, c: Float, d: Float): Float
 fun FoldAway(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val motion = AppTheme.motion
     val open = remember { Animatable(if (visible) 1f else 0f) }
-    LaunchedEffect(visible, motion.level) { open.animateTo(if (visible) 1f else 0f, motion.tween(AppMotion.Slow, easing = Curves.House)) }
+    LaunchedEffect(visible, motion.level) { open.animateTo(if (visible) 1f else 0f, motion.tween(AppMotion.Quick, easing = Curves.House)) }
     val present by remember { androidx.compose.runtime.derivedStateOf { open.value > 0f } }
     if (!present && !visible) return
     androidx.compose.foundation.layout.Box(
         modifier
+            // What is folding never lies over the rows that close up under it.
+            .drawWithContent { if (open.value >= 1f) drawContent() else clipRect { this@drawWithContent.drawContent() } }
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
                 val height = (placeable.height * open.value).roundToInt()
@@ -316,23 +340,5 @@ fun Modifier.entrance(entrance: Entrance, index: Int): Modifier {
         translationY = 14.dp.toPx() * (1f - p)
         // Never fully invisible: the words are there from the first frame.
         alpha = 0.35f + 0.65f * p.coerceIn(0f, 1f)
-    }
-}
-
-/** A band of light that runs over a placeholder while [active]. Nothing runs when it is not. */
-@Composable
-fun Modifier.shimmer(active: Boolean = true): Modifier {
-    val motion = AppTheme.motion
-    if (!active || !motion.full) return this
-    val colors = AppTheme.colors
-    val run = rememberInfiniteTransition(label = "shimmer").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(motion.millis(1300), easing = LinearEasing), RepeatMode.Restart), label = "shimmer",
-    )
-    return clipToBounds().drawWithContent {
-        drawContent()
-        val band = size.width * 0.5f
-        val x = -band + (size.width + 2 * band) * run.value
-        val light = colors.card.copy(alpha = if (colors.isDark) 0.35f else 0.7f)
-        drawRect(Brush.linearGradient(listOf(light.copy(alpha = 0f), light, light.copy(alpha = 0f)), Offset(x - band / 2, 0f), Offset(x + band / 2, size.height)))
     }
 }

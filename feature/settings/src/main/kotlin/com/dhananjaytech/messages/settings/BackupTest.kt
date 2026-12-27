@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppCard
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.TileTint
@@ -70,7 +71,7 @@ private fun TestedRow(check: BackupCheck, times: Times, now: Long) {
     ) {
         Box(Modifier.size(TILE), Alignment.Center) { DrawnMark(HealthResult.OK, TileTint.Green, 28.dp) }
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            AppText(stringResource(if (check.target == BackupTarget.GOOGLE_DRIVE) R.string.settings_drive else R.string.settings_folder), style = AppTheme.type.bodyMedium)
+            AppText(stringResource(if (check.target == BackupTarget.GOOGLE_DRIVE) DesignR.string.common_google_drive else R.string.settings_folder), style = AppTheme.type.bodyMedium)
             AppText(
                 if (check.pictures == 0) stringResource(R.string.settings_tested, day, messages) else stringResource(R.string.settings_tested_both, day, messages, pictures),
                 style = AppTheme.type.value, color = AppTheme.colors.inkSoft,
@@ -85,7 +86,7 @@ internal fun TestPlaces(folder: String?, onFolder: (() -> Unit)?, onDrive: () ->
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AppCard {
             if (onFolder != null) LinkRow(LineIcons.SaveToPhone.ref, stringResource(R.string.settings_folder), onFolder, folder, TileTint.Brown, first = true)
-            LinkRow(TileIcon.ConnectGoogleDrive.ref, stringResource(R.string.settings_drive), onDrive, first = onFolder == null)
+            LinkRow(TileIcon.ConnectGoogleDrive.ref, stringResource(DesignR.string.common_google_drive), onDrive, first = onFolder == null)
         }
         Note(stringResource(R.string.settings_test_drive_loads))
     }

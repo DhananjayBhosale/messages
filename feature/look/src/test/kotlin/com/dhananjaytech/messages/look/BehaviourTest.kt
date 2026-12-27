@@ -34,11 +34,13 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.design.component.ref
+import com.dhananjaytech.messages.design.icon.CategoryIcon
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.look.preview.ChatSample
 import com.dhananjaytech.messages.look.preview.Samples
@@ -48,13 +50,16 @@ import com.dhananjaytech.messages.look.screen.ChatLookPage
 import com.dhananjaytech.messages.look.screen.ChatTab
 import com.dhananjaytech.messages.look.screen.LookPage
 import com.dhananjaytech.messages.look.screen.LookTab
+import com.dhananjaytech.messages.look.screen.asTab
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.Category
 import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.CategoryOrigin
 import com.dhananjaytech.messages.model.CategoryRepository
 import com.dhananjaytech.messages.model.RuleCondition
 import com.dhananjaytech.messages.model.SettingsRepository
 import com.dhananjaytech.messages.model.SimRule
+import com.dhananjaytech.messages.model.SortRule
 import com.dhananjaytech.messages.model.chat
 import com.dhananjaytech.messages.model.settings.AppIcon
 import com.dhananjaytech.messages.model.settings.AppSettings
@@ -251,10 +256,10 @@ internal class BehaviourTest : Stage() {
         show(graph) { TabsScreen(graph, {}, {}) }
         tap("Add a tab")
         // The sheet is the last window; the page below may have a tab of the same name.
-        rule.onAllNodesWithText("Food").onLast().performClick()
+        rule.onAllNodesWithText("Groceries").onLast().performClick()
         rule.waitForIdle()
-        assertTrue("spend-food" in order(graph))
-        rule.onAllNodesWithText("Food").onLast().assertIsSelected()
+        assertTrue("spend-groceries" in order(graph))
+        rule.onAllNodesWithText("Groceries").onLast().assertIsSelected()
     }
 
     @Test fun aSecondTapOnAnAddedTabOpensItAndDeletesNothing() {
@@ -268,6 +273,19 @@ internal class BehaviourTest : Stage() {
         }
         assertEquals(CategoryId("spend-food"), opened)
         assertTrue("spend-food" in order(graph))
+    }
+
+    /** Health and Food are there from the start in the real app. */
+    @Test fun aBuiltInSpendingTabIsNotAddedAgain() {
+        val graph = graph()
+        runBlocking { graph.categories.save(CategoryIcon.Food.asTab().copy(origin = CategoryOrigin.BUILT_IN)) }
+        var opened: CategoryId? = null
+        show(graph) { TabsScreen(graph, {}, { opened = it }) }
+        tap("Add a tab")
+        rule.onAllNodesWithText("Food").onLast().assertIsSelected().performClick()
+        rule.waitForIdle()
+        assertEquals(CategoryId("spend-food"), opened)
+        assertEquals(1, order(graph).count { it == "spend-food" })
     }
 
     @Test fun aDeletedCategoryKeepsItsRowSizeForUndo() {
@@ -306,6 +324,54 @@ internal class BehaviourTest : Stage() {
         val made = runBlocking { graph.categories.categories.first().firstOrNull { it.name == "Shops" } }
         assertNotNull(made)
         assertEquals(listOf(RuleCondition.SenderContains("HDFC")), runBlocking { graph.categories.rules.first().first { it.target == made!!.id }.conditions })
+    }
+
+    @Test fun aRuleLooksForWholeWords() {
+        val graph = graph()
+        show(graph) { CategoryScreen(graph, CategoryId.OFFERS, {}) }
+        tap("Add a rule")
+        tap("Words")
+        rule.onNodeWithText("Words in the message").intoView().performTextInput("gas")
+        tap("Save")
+        fun saved() = runBlocking { graph.categories.rules.first().first { it.target == CategoryId.OFFERS }.conditions }
+        assertEquals(listOf(RuleCondition.BodyContains("gas", whole = true)), saved())
+    }
+
+    @Test fun aRuleOfBeforeStaysLooseUntilTheUserChangesIt() {
+        val graph = graph()
+        runBlocking { graph.categories.saveRule(SortRule("r", CategoryId.OFFERS, listOf(RuleCondition.BodyContains("gas")))) }
+        show(graph) { CategoryScreen(graph, CategoryId.OFFERS, {}) }
+        rule.onNodeWithText("Save").intoView().assertIsNotEnabled()
+        tap("Whole words only")
+        tap("Save")
+        assertEquals(listOf(RuleCondition.BodyContains("gas", whole = true)), runBlocking { graph.categories.rules.first().first { it.id == "r" }.conditions })
+    }
+
+    /** Save left the old rule at work and the page said nothing. */
+    @Test fun aStoredRuleWithoutWordsCannotBeSaved() {
+        val graph = graph()
+        runBlocking { graph.categories.saveRule(SortRule("r", CategoryId.OFFERS, listOf(RuleCondition.BodyContains("gas")))) }
+        show(graph) { CategoryScreen(graph, CategoryId.OFFERS, {}) }
+        rule.onNodeWithText("gas").intoView().performTextClearance()
+        rule.onNodeWithText("Save").intoView().assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Remove rule", substring = true).intoView().performClick()
+        tap("Save")
+        assertTrue(runBlocking { graph.categories.rules.first() }.none { it.id == "r" })
+    }
+
+    /** The user hides them in the message list. */
+    @Test fun theExamplesOfARuleHideCodesAndAmounts() {
+        val graph = graph()
+        runBlocking {
+            graph.settings.update { it.copy(otp = it.otp.copy(hideInList = true), money = it.money.copy(hideAmounts = true)) }
+            graph.categories.saveRule(SortRule("r", CategoryId.OFFERS, listOf(RuleCondition.SenderContains("HDFCBK")), enabled = false))
+        }
+        show(graph) { CategoryScreen(graph, CategoryId.OFFERS, {}) }
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+        val said = rule.onAllNodes(SemanticsMatcher("any text") { it.config.getOrNull(SemanticsProperties.Text) != null }).fetchSemanticsNodes().flatMap { n -> n.config[SemanticsProperties.Text].map { it.text } }
+        assertTrue("the examples are there", said.any { "is your OTP" in it } && said.any { "debited" in it })
+        assertTrue(said.toString(), said.none { "482916" in it || "1,856" in it || "2,499" in it })
     }
 
     @Test fun aTabGetsItsOwnRowSize() {

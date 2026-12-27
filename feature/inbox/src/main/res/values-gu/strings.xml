@@ -58,6 +58,7 @@
     <string name="inbox_draft">ડ્રાફ્ટ:</string>
     <string name="inbox_not_sent">મોકલાયો નથી:</string>
     <string name="inbox_not_sure_action">આ ક્યાં મૂકવું તે પસંદ કરો</string>
+    <string name="inbox_change_category">કૅટેગરી બદલો</string>
     <string name="inbox_possible_scam">કદાચ છેતરપિંડી</string>
     <string name="inbox_you">તમે</string>
     <string name="inbox_who_says">%1$s: %2$s</string>

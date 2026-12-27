@@ -26,9 +26,12 @@ private fun moment(new: Long?, newDay: Boolean, old: Long?, oldDay: Boolean, zon
     else -> new to newDay
 }
 
+/** "6E 202" and "6E-202" are one flight. */
+private fun plain(number: String) = number.filter(Char::isLetterOrDigit).uppercase()
+
 private fun trip(new: Detail.Trip, old: Detail.Trip, zone: ZoneId): Detail.Trip {
-    // One booking can hold two trains: the seat of one must not stand on the ticket of the other.
-    if (new.number != null && old.number != null && !new.number.equals(old.number, ignoreCase = true)) return new
+    // Another train for the same way: the seat of one must not stand on the ticket of the other.
+    if (new.number != null && old.number != null && plain(new.number!!) != plain(old.number!!)) return new
     val (departs, dayOnly) = moment(new.departsAt, new.dayOnly, old.departsAt, old.dayOnly, zone)
     return Detail.Trip(
         new.mode, new.number ?: old.number, new.name ?: old.name, new.from ?: old.from, new.to ?: old.to, departs,
@@ -82,10 +85,33 @@ internal fun faceOf(d: Detail?, zone: ZoneId): Face? = when (d) {
 /** The id of the reminder these facts belong to, made from the facts alone. A parcel often has no number: see `ReminderBook.parcel`. */
 internal fun factId(chat: String, at: Long, name: String, d: Detail?, zone: ZoneId): String? = when (d) {
     is Detail.Bill -> "bill:$chat:${d.accountEnding.orEmpty()}:" + (d.dueAt?.let { day(it, zone) } ?: ("m" + day(at, zone).take(7)))
-    is Detail.Trip -> d.reference?.let { "trip:${d.mode}:${it.uppercase()}" } ?: d.departsAt?.let { "trip:${d.mode}:${d.number ?: chat}:${day(it, zone)}" }
+    is Detail.Trip -> bookingId(d) ?: d.departsAt?.let { "trip:${d.mode}:${d.number ?: chat}:${day(it, zone)}" }
     is Detail.Event -> d.at?.let { "event:$chat:" + (d.reference ?: "${SearchText.normalise(d.title ?: d.place ?: name)}:${day(it, zone)}") }
     // A number or an item can come twice, so a parcel has its id from its first message: `ReminderBook.parcels`.
     else -> null
+}
+
+/** Null without a reference. The first journey of a booking has this id, the others have more behind it: `ReminderBook.journeys`. */
+internal fun bookingId(d: Detail.Trip): String? = d.reference?.let { "trip:${d.mode}:${it.uppercase()}" }
+
+/**
+ * How surely two messages of one booking are about the same journey, 0 = they are not. The way back and the next flight have another
+ * place at both ends. With one end the same it is the same journey on another train or day. Another number, and no places to compare:
+ * two journeys, because one card too many is better than a journey that is gone.
+ */
+internal fun sameJourney(new: Detail.Trip, old: Detail.Trip?, zone: ZoneId): Int {
+    if (old == null) return 1
+    fun place(one: String?, other: String?) = one != null && other != null && SearchText.normalise(one) == SearchText.normalise(other)
+    if (place(new.from, old.to) && place(new.to, old.from)) return 0
+    val sameDay = new.departsAt != null && old.departsAt != null && day(new.departsAt!!, zone) == day(old.departsAt!!, zone)
+    val numbers = listOfNotNull(new.number, old.number).map(::plain)
+    if (numbers.size == 2 && numbers[0] == numbers[1]) return if (sameDay) 4 else 3
+    if (new.from != null && new.to != null && old.from != null && old.to != null) {
+        // "PNQ" and "Pune" can be one place: then the minute tells it.
+        val sameTime = new.departsAt == old.departsAt && sameDay && !new.dayOnly && !old.dayOnly
+        if (!place(new.from, old.from) && !place(new.to, old.to) && !sameTime) return 0
+    } else if (numbers.size == 2) return 0
+    return if (sameDay) 2 else 1
 }
 
 /**

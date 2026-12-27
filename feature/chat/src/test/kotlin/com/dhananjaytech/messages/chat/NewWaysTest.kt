@@ -16,11 +16,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.chat.common.LocalSpeaker
 import com.dhananjaytech.messages.chat.common.Speaker
 import com.dhananjaytech.messages.chat.common.needsLabelGround
@@ -31,6 +34,8 @@ import com.dhananjaytech.messages.chat.text.placeOfClock
 import com.dhananjaytech.messages.chat.text.placeOfDay
 import com.dhananjaytech.messages.chat.text.spokenWords
 import com.dhananjaytech.messages.chat.text.withCoveredAmounts
+import com.dhananjaytech.messages.chat.write.Composer
+import com.dhananjaytech.messages.chat.write.ComposerBar
 import com.dhananjaytech.messages.fake.FakeAppGraph
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.MessageKind
@@ -58,6 +63,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 /** The other points of review 3: sending later, choosing several messages, reading aloud, the chat's own rules. */
 class NewWaysTest : Stage() {
@@ -75,6 +81,19 @@ class NewWaysTest : Stage() {
         tap("Attach")
         tap("Schedule")
         await("Previous month")
+    }
+
+    @Test @Config(qualifiers = "en-rIN-w360dp-h640dp-xhdpi")
+    fun aLongTimeAndNoSimLeaveRoomToWriteAndClearTheTime() {
+        val composer = Composer().apply { sendAt = 1L }
+        show(Big) {
+            ComposerBar(composer, emptyList(), null, { error("empty draft") }, false, {}, {},
+                onAttach = {}, chosenTime = "Wednesday, 30 December, 11:59 PM")
+        }
+        rule.onNode(hasSetTextAction()).assertWidthIsAtLeast(48.dp)
+        rule.onNode(named("Send now instead")).assertIsDisplayed()
+        tap("Send now instead")
+        rule.runOnIdle { assertNull(composer.sendAt) }
     }
 
     @Test fun sendLaterReallySends() {
@@ -130,7 +149,7 @@ class NewWaysTest : Stage() {
         shoot("new_one_each")
         tap("One SMS to each")
         await("Group MMS")
-        assertTrue(graph.settings.settings.value.sending.groupAsMms)
+        assertFalse("the rule for other groups stays", graph.settings.settings.value.sending.groupAsMms)
         tap("Group MMS")
         await("One SMS to each")
         assertFalse(graph.settings.settings.value.sending.groupAsMms)

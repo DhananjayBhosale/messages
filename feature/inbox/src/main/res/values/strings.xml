@@ -83,6 +83,7 @@
     <string name="inbox_draft">Draft:</string>
     <string name="inbox_not_sent">Not sent:</string>
     <string name="inbox_not_sure_action">Choose where this belongs</string>
+    <string name="inbox_change_category">Change category</string>
     <string name="inbox_possible_scam">Possible scam</string>
     <string name="inbox_you">You</string>
     <!-- "Priya: On my way" -->

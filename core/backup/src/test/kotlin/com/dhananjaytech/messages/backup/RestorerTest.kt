@@ -11,6 +11,7 @@ import com.dhananjaytech.messages.backup.store.MessageKey
 import com.dhananjaytech.messages.backup.store.MessageRef
 import com.dhananjaytech.messages.backup.store.MmsAddress
 import com.dhananjaytech.messages.backup.store.MmsPart
+import com.dhananjaytech.messages.backup.store.MmsRecord
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import kotlin.test.assertContentEquals
@@ -185,6 +186,16 @@ class RestorerTest {
         assertEquals(MessageKey.of(to("+919000000001;+919000000002")), MessageKey.of(to("9000000002; 90000 00001;")))
     }
 
+    @Test fun `a photo that could not be written has no link, not even to its twin`() {
+        val known = KnownMessages()
+        val photo = MmsRecord(date = 1_710_000_000_000L, box = Box.SENT, messageType = 128, recipients = listOf("+919000012345"), parts = listOf(MmsPart("image/jpeg", name = "a.jpg")))
+        val twin = MessageRef(MessageRef.Kind.MMS, 7)
+        known.add(photo, twin)
+        known.note(photo, twin)
+        known.note(photo, null)
+        assertEquals(listOf(twin, null), (0..1).map { known.findLinked(MessageKey.of(photo), it) })
+    }
+
     @Test fun `the key table keeps every id`() {
         val known = KnownMessages()
         repeat(50_000) { known.add(it * 7_919L, MessageRef(if (it % 3 == 0) MessageRef.Kind.MMS else MessageRef.Kind.SMS, it + 1L)) }
@@ -223,6 +234,41 @@ class RestorerTest {
         val file = old.write()
         assertEquals(3, phone.restore(file).added)
         assertEquals(3, phone.restore(file).alreadyThere)
+    }
+
+    @Test fun `a photo that was still being sent when the backup was made is no second message`() = runBlocking {
+        fun photo(n: Int) = MmsRecord(
+            date = 1_710_000_000_000L, box = Box.OUTBOX, messageType = 128, transactionId = "M" + "%032x".format(n), recipients = listOf("+919000012345"),
+            addresses = listOf(MmsAddress("insert-address-token", 137), MmsAddress("+919000012345", 151)), parts = listOf(MmsPart("image/jpeg", name = "a.jpg")),
+        )
+        // Two photos of one second have the same key until the network gives them names.
+        val phone = FakePhone()
+        val ids = (1..2).map { phone.store.add(photo(it), picture(10, it)) }
+        fun named(vararg sent: Int) = ids.forEachIndexed { i, id -> phone.store.mms[id] = if (i + 1 in sent) photo(i + 1).copy(box = Box.SENT, messageId = "S${i + 1}") else photo(i + 1) }
+        val file = phone.write()
+        for (sent in listOf(intArrayOf(1), intArrayOf(2), intArrayOf(1, 2))) {
+            named(*sent)
+            assertEquals(0, Restorer(phone.store, phone.content::mergeMarks).preview(feed(file)).new, sent.toList().toString())
+            assertEquals(RestoreProgress(2, alreadyThere = 2), phone.restore(file), sent.toList().toString())
+        }
+        // The other way round: the file has the network's names, and the phone does not.
+        val later = phone.write()
+        named()
+        assertEquals(2, phone.restore(later).alreadyThere)
+        // One row stands for one message only, and for the right one: the photo that is gone comes back.
+        for (gone in 1..2) {
+            val one = FakePhone()
+            val left = one.store.add(photo(3 - gone), picture(10, 3 - gone))
+            assertEquals(1, Restorer(one.store, one.content::mergeMarks).preview(feed(file)).new)
+            assertEquals(listOf(1, 1), one.restore(file).let { listOf(it.added, it.alreadyThere) })
+            assertEquals(setOf(photo(1).transactionId, photo(2).transactionId), one.store.mms.values.map { it.transactionId }.toSet())
+            assertEquals(photo(3 - gone).transactionId, one.store.mms.getValue(left).transactionId)
+            for ((id, row) in one.store.mms) assertContentEquals(picture(10, if (row.transactionId == photo(1).transactionId) 1 else 2), one.store.picturesOf(id).single())
+            assertEquals(2, one.restore(file).alreadyThere)
+        }
+        // The name that another app gave may come twice.
+        val other = FakePhone().apply { store.add(photo(1).copy(transactionId = "T1", messageId = "S1"), picture(10, 1)) }
+        assertEquals(1, other.restore(FakePhone().apply { store.add(photo(1).copy(transactionId = "T1"), picture(10, 1)) }.write()).added)
     }
 
     @Test fun `the key of an MMS without an id does not need the address table`() {

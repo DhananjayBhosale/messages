@@ -41,6 +41,8 @@ data class MmsWaiting(
     val downloading: Boolean = false,
     /** The last try did not work. */
     val failed: Boolean = false,
+    /** All parts are on this phone. Saving them can be retried after the network copy expires. */
+    val local: Boolean = false,
 )
 
 enum class DeliveryState {
@@ -85,6 +87,10 @@ data class SendRequest(
     val sendAt: Long? = null,
     /** The text was written in the chat, so the draft of the chat goes with it. False for a text from another place: the draft stays. */
     val fromDraft: Boolean = true,
+    /** Goes out exactly as it is, without the signature: a report that the user read before. */
+    val unsigned: Boolean = false,
+    /** What the page said at the tap about a message to several people: true = one group MMS, false = one SMS to each. Null = as the setting says. */
+    val asGroup: Boolean? = null,
 )
 
 /** Shown under the text field while typing. */

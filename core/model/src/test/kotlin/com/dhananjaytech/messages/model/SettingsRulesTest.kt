@@ -6,6 +6,7 @@ import com.dhananjaytech.messages.model.settings.ChatOverrides
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockSettings
 import com.dhananjaytech.messages.model.settings.LookSettings
+import com.dhananjaytech.messages.model.settings.NotificationSettings
 import com.dhananjaytech.messages.model.settings.NotifyMode
 import com.dhananjaytech.messages.model.settings.SettingsCodec
 import com.dhananjaytech.messages.model.settings.ThemeMode
@@ -16,6 +17,15 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SettingsRulesTest {
+    /** Their payments were in Transactions before these tabs came, so whoever made that tab quiet hears nothing new. */
+    @Test
+    fun healthAndFoodSoundLikeTransactionsUntilTheUserChooses() {
+        val quiet = NotificationSettings(categories = mapOf(CategoryId.MONEY to NotifyMode.SILENT))
+        assertEquals(listOf(NotifyMode.SILENT, NotifyMode.SILENT, NotifyMode.SILENT, NotifyMode.SOUND), listOf(CategoryId.MONEY, CategoryId.HEALTH, CategoryId.FOOD, CategoryId.BILLS).map(quiet::modeOf))
+        assertEquals(NotifyMode.SOUND, quiet.copy(categories = quiet.categories + (CategoryId.FOOD to NotifyMode.SOUND)).modeOf(CategoryId.FOOD))
+        assertEquals(NotifyMode.SOUND, NotificationSettings().modeOf(CategoryId.HEALTH))
+    }
+
     @Test
     fun onANewPhoneNoChoiceNamesASim() {
         val friend = ConversationId("tel:+910000000001")

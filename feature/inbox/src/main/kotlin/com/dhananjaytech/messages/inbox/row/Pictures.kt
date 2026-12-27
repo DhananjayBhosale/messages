@@ -58,9 +58,10 @@ private fun iconOf(insight: SmsInsight): IconRef? = when (val d = insight.detail
     is Detail.Transaction -> spend(d.spendCategory, CategoryIcon.Cash).takeIf { it != CategoryIcon.Other }?.ref
     is Detail.Bill -> spend(d.spendCategory, CategoryIcon.Bills).ref
     is Detail.Trip -> CategoryIcon.Travel.ref
-    is Detail.Parcel -> CategoryIcon.Shopping.ref
+    is Detail.Parcel -> spend(insight.topic, CategoryIcon.Shopping).ref
     is Detail.Offer -> CategoryIcon.GiftsRewards.ref
-    is Detail.Event -> when (d.type) {
+    // What the user, or else the message, says it is about; then the kind of the date.
+    is Detail.Event -> CategoryIcon.find(insight.topic)?.ref ?: when (d.type) {
         Detail.Event.Type.DOCTOR -> CategoryIcon.Health.ref
         Detail.Event.Type.FILM, Detail.Event.Type.SHOW -> CategoryIcon.Entertainment.ref
         // Stored before the engine knew the type. Only a film or a show has seats.
@@ -68,7 +69,7 @@ private fun iconOf(insight: SmsInsight): IconRef? = when (val d = insight.detail
         else -> LineIcons.Calendar.ref
     }
     is Detail.Balance -> LineIcons.Wallet.ref
-    null -> null
+    null -> CategoryIcon.find(insight.topic)?.ref
 }
 
 /** The same pictures and colours as on Reminders. [orders] is the colour of the Orders tab. */

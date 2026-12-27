@@ -66,6 +66,7 @@
     <string name="settings_buttons">బటన్‌లు</string>
     <string name="settings_buttons_title">గరిష్ఠంగా మూడు బటన్‌లు</string>
     <string name="settings_preview">మెసేజ్ చూపించండి</string>
+    <string name="settings_sticky">OTP అలాగే ఉంచండి</string>
     <string name="settings_quiet">రాత్రి నిశ్శబ్దం</string>
     <string name="settings_quiet_hours">%1$s నుండి %2$s</string>
     <string name="settings_quiet_note">కోడ్‌లు, వ్యక్తిగత మెసేజ్‌లు, మోసం హెచ్చరికలు మాత్రం మోగుతాయి.</string>
@@ -90,6 +91,8 @@
     <string name="settings_check_notifications">నోటిఫికేషన్‌లకు అనుమతి</string>
     <string name="settings_check_sound">నోటిఫికేషన్ సౌండ్</string>
     <string name="settings_check_battery">బ్యాటరీ పరిమితి లేదు</string>
+    <string name="settings_check_battery_bad">బ్యాటరీ పరిమితి ఉంది</string>
+    <string name="settings_check_battery_look">బ్యాటరీ సెట్టింగ్‌లు చెక్ చేయండి</string>
     <string name="settings_check_autostart">బ్యాక్‌గ్రౌండ్‌లో పని చేస్తుంది</string>
     <string name="settings_check_alarms">సమయానికి రిమైండర్‌లు</string>
     <string name="settings_check_sim">SIM కార్డ్</string>
@@ -207,7 +210,6 @@
     <string name="settings_folder">ఫోల్డర్</string>
     <string name="settings_place_card">మెమరీ కార్డ్</string>
     <string name="settings_place_other">వేరే యాప్</string>
-    <string name="settings_drive">Google Drive</string>
     <string name="settings_last_backup">చివరి బ్యాకప్</string>
     <string name="settings_not_yet">ఇంకా లేదు</string>
     <string name="settings_just_now">ఇప్పుడే</string>
@@ -248,8 +250,8 @@
     <string name="settings_restored_of">%2$sలో %1$s రీస్టోర్ అయ్యాయి</string>
     <string name="settings_restored_so_far">%1$s రీస్టోర్ అయ్యాయి</string>
     <string name="settings_progress">%1$s, %3$sలో %2$s</string>
-    <string name="settings_backup_note">మెసేజ్‌లు ఈ ఫోన్‌లోనే ఉంటాయి. Google Drive బ్యాకప్ మాత్రమే వాటిని అప్‌లోడ్ చేస్తుంది, అది కూడా ఆన్‌లో ఉన్నప్పుడు మాత్రమే.</string>
-    <string name="settings_backup_note_card">బ్యాకప్‌లు మెమరీ కార్డ్‌కు వెళ్తాయి. Google Drive బ్యాకప్ మాత్రమే మెసేజ్‌లను అప్‌లోడ్ చేస్తుంది, అది కూడా ఆన్‌లో ఉన్నప్పుడు మాత్రమే.</string>
+    <string name="settings_backup_note">ఈ బ్యాకప్‌లు ఈ ఫోన్‌లోనే ఉంటాయి.</string>
+    <string name="settings_backup_note_card">ఈ బ్యాకప్‌లు మెమరీ కార్డ్‌కు వెళ్తాయి.</string>
     <string name="settings_backup_note_app">%1$s ఈ బ్యాకప్‌లను ఉంచుతుంది, వాటిని అప్‌లోడ్ కూడా చేయవచ్చు.</string>
     <string name="settings_more">మరిన్ని ఆప్షన్‌లు</string>
     <string name="settings_schedule">ఆటోమేటిక్ బ్యాకప్</string>
@@ -266,12 +268,14 @@
     <string name="settings_export">ఎక్స్‌పోర్ట్ చేయండి</string>
     <string name="settings_exported">ఫైల్ సేవ్ అయింది</string>
     <string name="settings_drive_ask">Google Driveకు బ్యాకప్ చేయాలా?</string>
-    <string name="settings_drive_what">మీ మెసేజ్‌లు మీ సొంత Google Driveకు అప్‌లోడ్ అవుతాయి.</string>
+    <string name="settings_drive_what">మీ మెసేజ్‌లు ఈ ఫోన్‌లోనే ఎన్‌క్రిప్ట్ అయి, మీ సొంత Google Driveకు అప్‌లోడ్ అవుతాయి.</string>
+    <string name="settings_drive_password_why">Google Driveలోని బ్యాకప్‌లు ఈ పాస్‌వర్డ్‌తో ఎన్‌క్రిప్ట్ అవుతాయి. పాస్‌వర్డ్, రికవరీ కీ రెండూ పోతే, వాటిని ఎవరూ తెరవలేరు.</string>
+    <string name="settings_password_remove_drive">Google Driveకు బ్యాకప్ ఆగిపోతుంది.</string>
+    <string name="settings_drive_copies">Google Drive బ్యాకప్‌లు</string>
+    <string name="settings_drive_delete_all">Google Drive బ్యాకప్‌లన్నీ తొలగించండి</string>
+    <string name="settings_sign_out">సైన్ అవుట్ చేయండి</string>
     <string name="settings_choose_account">అకౌంట్ ఎంచుకోండి</string>
     <string name="settings_choose_folder">ఫోల్డర్ ఎంపిక</string>
-    <string name="settings_error_network">ఇంటర్నెట్ కనెక్షన్ లేదు</string>
-    <string name="settings_error_wifi">Wi-Fi కనెక్షన్ లేదు</string>
-    <string name="settings_error_sign_in">Google Driveలో మళ్లీ సైన్ ఇన్ చేయండి</string>
     <string name="settings_error_space">బ్యాకప్‌కు తగినంత స్పేస్ లేదు</string>
     <string name="settings_error_phone_space">ఫోన్‌లో తగినంత స్పేస్ లేదు</string>
     <string name="settings_free_up">స్పేస్ పెంచండి</string>
@@ -285,8 +289,6 @@
     <string name="settings_error_not_set_up">ఈ వెర్షన్‌లో Google Drive సెటప్ కాలేదు</string>
     <string name="settings_error_password_needed">బ్యాకప్‌లకు పాస్‌వర్డ్ కావాలి</string>
     <string name="settings_error_newer">ఈ బ్యాకప్ యాప్ కొత్త వెర్షన్‌లో చేసినది</string>
-    <string name="settings_error_default">డిఫాల్ట్ SMS యాప్ మాత్రమే మెసేజ్‌లను రీస్టోర్ చేయగలదు</string>
-    <string name="settings_error_no_drive_backup">Google Driveలో బ్యాకప్ ఏదీ దొరకలేదు</string>
     <string name="settings_password">పాస్‌వర్డ్</string>
     <string name="settings_new_password">కొత్త పాస్‌వర్డ్</string>
     <string name="settings_password_again">అదే పాస్‌వర్డ్ మళ్లీ</string>
@@ -317,7 +319,6 @@
     <string name="settings_fact_pictures">జోడించాల్సిన ఫోటోలు</string>
     <string name="settings_not_in_backup">ఈ బ్యాకప్‌లో లేవు</string>
     <string name="settings_import_pictures">జోడించిన ఫోటోలు</string>
-    <string name="settings_reading_drive">Google Driveలో వెతుకుతోంది</string>
     <string name="settings_delete_backup">ఈ బ్యాకప్‌ను తొలగించాలా?</string>
     <string name="settings_delete_named">%1$s తొలగించండి</string>
     <string name="settings_fact_dates">తేదీలు</string>
@@ -335,13 +336,15 @@
     <string name="settings_policy">ప్రైవసీ పాలసీ</string>
     <string name="settings_policy_web">వెబ్‌లో తెరవండి</string>
     <string-array name="settings_policy_text">
-        <item>మీ మెసేజ్‌లు ఈ ఫోన్‌లోనే ఉంటాయి. వాటిని సర్దడానికి, కోడ్‌లు, బిల్లులు, ప్రయాణాలను కనుగొనడానికి, మోసాల గురించి మిమ్మల్ని హెచ్చరించడానికి యాప్ వాటిని ఇక్కడే చదువుతుంది. వాటిని ఎవరికీ పంపదు, ఈ యాప్‌ను తయారు చేసేవారికి కూడా పంపదు.</item>
+        <item>యాప్ మీ మెసేజ్‌లను ఈ ఫోన్‌లోనే చదివి వేరు చేస్తుంది. కోడ్‌లు, బిల్లులు, ప్రయాణాలను కనుగొనడానికి, మోసాల గురించి హెచ్చరించడానికి ఇది అవసరం. యాప్ తయారు చేసేవారికి అవి అందవు.</item>
         <item>ఇందులో అకౌంట్ లేదు, ప్రకటనలు లేవు, ట్రాకింగ్ లేదు. మీరు యాప్‌ను ఎలా వాడుతున్నారనే సమాచారాన్ని యాప్ సేకరించదు.</item>
-        <item>యాప్ Google Drive బ్యాకప్ కోసం మాత్రమే ఆన్‌లైన్‌కు వెళ్తుంది, అది కూడా మీరు దాన్ని ఆన్ చేస్తేనే. బ్యాకప్ మీ సొంత Google అకౌంట్‌కు వెళ్తుంది. పాస్‌వర్డ్ పెడితే దాన్ని ఇంకెవరూ చదవలేరు.</item>
-        <item>అన్ని SMS యాప్‌లలో లాగానే, SMS, ఫోటో మెసేజ్‌లు మీ మొబైల్ ఆపరేటర్ ద్వారా వెళ్తాయి.</item>
-        <item>పేర్లు చూపించడానికి యాప్ కాంటాక్ట్‌లను వాడుతుంది. వాటిని కాపీ చేయదు, ఎక్కడికీ పంపదు.</item>
-        <item>మీరు అన్నిటినీ తొలగించవచ్చు: మెసేజ్‌లను యాప్‌లో తొలగించండి, బ్యాకప్‌లను బ్యాకప్ పేజీలో తొలగించండి, యాప్‌ను తీసివేస్తే అన్ని సెట్టింగ్‌లు పోతాయి.</item>
+        <item>యాప్ Google Drive బ్యాకప్ కోసం మాత్రమే ఆన్‌లైన్‌కు వెళ్తుంది, అది కూడా మీరు దాన్ని ఆన్ చేస్తేనే. బ్యాకప్ మీ సొంత Google అకౌంట్‌కు వెళ్తుంది. అది ఎప్పుడూ మీ పాస్‌వర్డ్‌తో ఎన్‌క్రిప్ట్ అయి ఉంటుంది, కాబట్టి దాన్ని ఇంకెవరూ చదవలేరు.</item>
+        <item>బ్యాకప్‌లు, ఎక్స్‌పోర్ట్‌లు మీరు ఎంచుకున్న చోటికి వెళ్తాయి. ఆ చోటు క్లౌడ్ యాప్ వంటి వేరే యాప్‌దైతే, అది వాటిని అప్‌లోడ్ చేయవచ్చు. పాస్‌వర్డ్ లేకపోతే, ఫైల్ దొరికిన ఎవరైనా దాన్ని చదవగలరు. ఎక్స్‌పోర్ట్‌లకు ఎప్పుడూ పాస్‌వర్డ్ ఉండదు.</item>
+        <item>ప్రతి SMS యాప్‌లో లాగే, SMS, ఫోటో మెసేజ్‌లు మీ మొబైల్ కంపెనీ ద్వారా వెళ్తాయి. మీరు పంపేవి, షేర్ చేసేవి లేదా రిపోర్ట్ చేసేవి ఫోన్ నుంచి బయటకు వెళ్తాయి.</item>
+        <item>పేర్లు, ఫోటోలు చూపడానికి కాంటాక్ట్‌లను వాడుతుంది. యాప్ వాటి కాపీని ఈ ఫోన్‌లో ఉంచుతుంది. మీరు మెసేజ్‌కు జోడించినప్పుడు మాత్రమే కాంటాక్ట్ పంపబడుతుంది.</item>
+        <item>మెసేజ్‌లను యాప్‌లో, బ్యాకప్‌లను వాటి ఫోల్డర్‌లో తొలగించవచ్చు. యాప్‌ను తీసేస్తే దాని సెట్టింగ్‌లు, అది గుర్తించిన సమాచారం తొలగిపోతాయి.</item>
     </string-array>
+    <string name="settings_policy_offline">ఈ వెర్షన్‌కు ఇంటర్నెట్ అనుమతి లేదు.</string>
     <string name="settings_source">సోర్స్ కోడ్</string>
     <string name="settings_report">సమస్యను రిపోర్ట్ చేయండి</string>
     <string name="settings_rate">యాప్‌కు రేటింగ్ ఇవ్వండి</string>
@@ -351,8 +354,9 @@
     <string name="settings_reset_ask">అన్ని సెట్టింగ్‌లను రీసెట్ చేయాలా?</string>
     <string name="settings_reset_what">మీ మెసేజ్‌లు అలాగే ఉంటాయి. లుక్, ట్యాబ్‌లు, సిగ్నేచర్, క్విక్ రిప్లైలు, యాప్ లాక్ మొదట్లో ఉన్నట్లు మారిపోతాయి.</string>
     <string name="settings_reset_done">సెట్టింగ్‌లు రీసెట్ అయ్యాయి</string>
-    <string name="settings_privacy_phone">మెసేజ్‌లు ఈ ఫోన్‌లోనే ఉంటాయి</string>
-    <string name="settings_privacy_online">యాప్ Google Drive బ్యాకప్ కోసం మాత్రమే ఆన్‌లైన్‌కు వెళ్తుంది, అది కూడా మీరు దాన్ని ఆన్ చేస్తేనే</string>
+    <string name="settings_privacy_phone">మెసేజ్‌లు ఈ ఫోన్‌లోనే వేరు చేయబడతాయి</string>
+    <string name="settings_privacy_online">యాప్ మీ సొంత Google Driveకు ఎన్‌క్రిప్ట్ చేసిన బ్యాకప్ కోసం మాత్రమే ఆన్‌లైన్‌కు వెళ్తుంది, అది కూడా మీరు దాన్ని ఆన్ చేస్తేనే</string>
+    <string name="settings_privacy_offline">యాప్‌కు ఇంటర్నెట్ అనుమతి లేదు</string>
     <string name="settings_privacy_tracking">ప్రకటనలు లేవు, ట్రాకింగ్ లేదు</string>
     <string name="settings_licences">ఫాంట్‌లు, లైసెన్స్‌లు</string>
     <string name="settings_show_developer">డెవలపర్ ఆప్షన్‌లు చూపించండి</string>

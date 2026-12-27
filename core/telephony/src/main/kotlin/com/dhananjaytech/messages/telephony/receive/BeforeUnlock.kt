@@ -26,9 +26,7 @@ object BeforeUnlock {
         val storage = context.createDeviceProtectedStorageContext()
         if (!storage.getDatabasePath(TelephonyDb.FILE).exists()) return
         early(context, now) { early -> early.open().forEach {
-            val added = journal.add(it.sms, it.kind, it.push, it.receivedAt)
-            // It was worked on before, so it goes the careful way: over the index, and without the AI model.
-            journal.isUntouched(added.entry.id)
+            journal.add(it.sms, it.kind, it.push, it.receivedAt)
             // If the next one fails, all of this comes again.
             runCatching { early.done(it.id) }
         } }

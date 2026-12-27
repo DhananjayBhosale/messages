@@ -25,11 +25,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dhananjaytech.messages.design.icon.IconArt
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.motion.Curves
@@ -127,7 +125,7 @@ fun StepLine(names: List<String>, current: Int, modifier: Modifier = Modifier, c
                     names.forEachIndexed { i, name ->
                         val now = i == step
                         WholeWords(
-                            name, AppTheme.type.meta.copy(fontWeight = FontWeight(if (now) 700 else 500), fontSize = 11.sp, textAlign = TextAlign.Center),
+                            name, AppTheme.type.let { if (now) it.section else it.meta }.copy(textAlign = TextAlign.Center),
                             { if (now) colors.ink else colors.inkSoft }, Modifier.weight(1f).padding(horizontal = 2.dp), maxLines = 2,
                         )
                     }

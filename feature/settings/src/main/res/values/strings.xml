@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Words used on several pages -->
-    <string name="settings_title_app" translatable="false">DT Messages</string>
     <string name="settings_on">On</string>
     <string name="settings_none">None</string>
     <string name="settings_normal">Normal</string>
@@ -74,6 +73,8 @@
     <string name="settings_buttons">Buttons</string>
     <string name="settings_buttons_title">Up to three buttons</string>
     <string name="settings_preview">Show the message</string>
+    <!-- The notification of a code stays until it is copied or swiped away -->
+    <string name="settings_sticky">Sticky OTPs</string>
     <string name="settings_quiet">Quiet at night</string>
     <!-- 1 and 2: times, for example 10 PM and 7 AM -->
     <string name="settings_quiet_hours">%1$s to %2$s</string>
@@ -103,6 +104,8 @@
     <string name="settings_check_notifications">Notifications allowed</string>
     <string name="settings_check_sound">Notification sound</string>
     <string name="settings_check_battery">Battery not restricted</string>
+    <string name="settings_check_battery_bad">Battery restricted</string>
+    <string name="settings_check_battery_look">Check battery settings</string>
     <string name="settings_check_autostart">Runs in the background</string>
     <string name="settings_check_alarms">Reminders on time</string>
     <string name="settings_check_sim">SIM card</string>
@@ -193,11 +196,11 @@
         <item quantity="one">Deleted messages stay in the recycle bin for %1$d day. Starred messages are never deleted.</item>
         <item quantity="other">Deleted messages stay in the recycle bin for %1$d days. Starred messages are never deleted.</item>
     </plurals>
-    <string name="settings_clean_note_no_bin">Deleted messages are gone at once. Starred messages are never deleted.</string>
+    <string name="settings_clean_note_no_bin">Deleted messages are gone for good. Starred messages are never deleted.</string>
     <string name="settings_bin_days">Days in the bin</string>
     <string name="settings_bin_open">Open the bin</string>
     <string name="settings_bin_off_ask">Turn off the recycle bin?</string>
-    <string name="settings_bin_off_what">Without the bin, deleted messages are gone at once.</string>
+    <string name="settings_bin_off_what">Without the bin, deleted messages are gone for good.</string>
     <string name="settings_turn_off">Turn off</string>
 
     <!-- Blocked -->
@@ -245,7 +248,6 @@
     <!-- Places for a backup that are not the phone itself -->
     <string name="settings_place_card">Memory card</string>
     <string name="settings_place_other">Another app</string>
-    <string name="settings_drive">Google Drive</string>
     <string name="settings_last_backup">Last backup</string>
     <!-- Value of "Last backup" when this app has not made one -->
     <string name="settings_not_yet">Not yet</string>
@@ -299,8 +301,8 @@
     <string name="settings_restored_so_far">%1$s restored</string>
     <!-- 1: the job, for example Backing up; 2: done; 3: all -->
     <string name="settings_progress">%1$s, %2$s of %3$s</string>
-    <string name="settings_backup_note">Messages stay on this phone. Only a Google Drive backup uploads them, and only while it is on.</string>
-    <string name="settings_backup_note_card">Backups go to the memory card. Only a Google Drive backup uploads messages, and only while it is on.</string>
+    <string name="settings_backup_note">These backups stay on this phone.</string>
+    <string name="settings_backup_note_card">These backups go to the memory card.</string>
     <!-- 1: the app that holds the chosen folder, for example Dropbox -->
     <string name="settings_backup_note_app">%1$s keeps these backups and may upload them.</string>
     <string name="settings_more">More options</string>
@@ -319,13 +321,16 @@
     <string name="settings_export">Export</string>
     <string name="settings_exported">File saved</string>
     <string name="settings_drive_ask">Back up to Google Drive?</string>
-    <string name="settings_drive_what">Your messages will be uploaded to your own Google Drive.</string>
+    <string name="settings_drive_what">Your messages are encrypted on this phone and then uploaded to your own Google Drive.</string>
+    <!-- Above the two fields for a new password, before the first backup to Google Drive -->
+    <string name="settings_drive_password_why">Backups on Google Drive are encrypted with this password. If you lose it and the recovery key, nobody can open them.</string>
+    <!-- In the question before the password is removed, in front of settings_password_remove_what -->
+    <string name="settings_password_remove_drive">Backups to Google Drive will stop.</string>
+    <string name="settings_drive_copies">Backups on Google Drive</string>
+    <string name="settings_drive_delete_all">Delete all backups on Google Drive</string>
+    <string name="settings_sign_out">Sign out</string>
     <string name="settings_choose_account">Choose account</string>
     <string name="settings_choose_folder">Choose folder</string>
-    <string name="settings_error_network">No internet connection</string>
-    <!-- The backup may use Wi-Fi only, and there is none now -->
-    <string name="settings_error_wifi">No Wi-Fi connection</string>
-    <string name="settings_error_sign_in">Sign in to Google Drive again</string>
     <string name="settings_error_space">Not enough space for the backup</string>
     <string name="settings_error_phone_space">Not enough space on the phone</string>
     <string name="settings_free_up">Free up space</string>
@@ -339,8 +344,6 @@
     <string name="settings_error_not_set_up">Google Drive is not set up in this version</string>
     <string name="settings_error_password_needed">Backups need a password</string>
     <string name="settings_error_newer">This backup is from a newer version of the app</string>
-    <string name="settings_error_default">Only the default SMS app can restore messages</string>
-    <string name="settings_error_no_drive_backup">No backup found on Google Drive</string>
     <string name="settings_password">Password</string>
     <string name="settings_new_password">New password</string>
     <string name="settings_password_again">Same password again</string>
@@ -372,7 +375,6 @@
     <string name="settings_fact_pictures">Pictures to add</string>
     <string name="settings_not_in_backup">Not in this backup</string>
     <string name="settings_import_pictures">Pictures added</string>
-    <string name="settings_reading_drive">Looking on Google Drive</string>
     <string name="settings_delete_backup">Delete this backup?</string>
     <!-- 1: phone and date of a backup -->
     <string name="settings_delete_named">Delete %1$s</string>
@@ -397,13 +399,16 @@
     <string name="settings_policy_web">Open on the web</string>
     <!-- The privacy policy. It must stay true: change it whenever the app handles data in a new way. -->
     <string-array name="settings_policy_text">
-        <item>Your messages stay on this phone. The app reads them here to sort them, to find codes, bills and trips, and to warn you about scams. It does not send them to anybody, also not to the people who make it.</item>
+        <item>The app reads and sorts your messages on this phone: to find codes, bills and trips, and to warn you about scams. The people who make the app do not receive them.</item>
         <item>There is no account, no advertising and no tracking. The app does not collect how you use it.</item>
-        <item>The app goes online only for a Google Drive backup, and only if you turn it on. The backup goes to your own Google account. A password makes it unreadable for everybody else.</item>
-        <item>SMS and picture messages travel through your mobile operator, as in every SMS app.</item>
-        <item>Contacts are used to show names. They are not copied or sent.</item>
-        <item>You can delete everything: delete messages in the app, backups in Backup, and all settings by removing the app.</item>
+        <item>The app goes online only for a Google Drive backup, and only if you turn it on. The backup goes to your own Google account. It is always encrypted with your password, so nobody else can read it.</item>
+        <item>Backups and exports go to the place you choose. When another app holds that place, for example a cloud app, it may upload them. Without a password, anybody with the file can read it. Exports never have a password.</item>
+        <item>SMS and picture messages travel through your mobile operator, as in every SMS app. What you send, share or report leaves the phone.</item>
+        <item>Contacts are used to show names and pictures. The app keeps a copy of them on this phone. A contact is sent only when you attach it to a message.</item>
+        <item>You can delete messages in the app, and backups in their folder. Removing the app deletes its settings and what it worked out.</item>
     </string-array>
+    <!-- In a build without the Google Drive backup, in place of the third item above -->
+    <string name="settings_policy_offline">This version has no internet permission.</string>
     <string name="settings_source">Source code</string>
     <string name="settings_report">Report a problem</string>
     <string name="settings_rate">Rate the app</string>
@@ -414,8 +419,10 @@
     <string name="settings_reset_ask">Reset all settings?</string>
     <string name="settings_reset_what">Your messages stay. The look, tabs, signature, quick replies and the app lock go back to the start.</string>
     <string name="settings_reset_done">Settings were reset</string>
-    <string name="settings_privacy_phone">Messages stay on this phone</string>
-    <string name="settings_privacy_online">The app goes online only for a Google Drive backup, and only if you turn it on</string>
+    <string name="settings_privacy_phone">Messages are sorted on this phone</string>
+    <string name="settings_privacy_online">The app goes online only for an encrypted backup to your own Google Drive, and only if you turn it on</string>
+    <!-- In a build without the Google Drive backup, in place of settings_privacy_online -->
+    <string name="settings_privacy_offline">The app has no internet permission</string>
     <string name="settings_privacy_tracking">No ads and no tracking</string>
     <string name="settings_licences">Fonts and licences</string>
     <string name="settings_show_developer">Show Developer Options</string>

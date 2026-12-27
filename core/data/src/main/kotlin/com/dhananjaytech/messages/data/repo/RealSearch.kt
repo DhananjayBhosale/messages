@@ -5,6 +5,7 @@ import androidx.paging.Pager
 import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
+import com.dhananjaytech.messages.data.MessageIds
 import com.dhananjaytech.messages.data.db.MessageRow
 import com.dhananjaytech.messages.data.db.RecentSearchRow
 import com.dhananjaytech.messages.data.index.ContactBook
@@ -13,6 +14,8 @@ import com.dhananjaytech.messages.data.index.Senders
 import com.dhananjaytech.messages.data.search.SearchText
 import com.dhananjaytech.messages.model.AppClock
 import com.dhananjaytech.messages.model.ContactRepository
+import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.Participant
 import com.dhananjaytech.messages.model.SearchHit
 import com.dhananjaytech.messages.model.SearchQuery
@@ -65,6 +68,11 @@ class RealSearch(private val indexer: Indexer, private val mapper: Mapper, priva
         val sql = Queries.search(query, count = true, locked) ?: return@flow emit(0)
         emitAll(dao.watchCount(sql))
     } }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    override suspend fun all(query: SearchQuery): Map<MessageId, ConversationId> = withContext(Dispatchers.Default) {
+        val sql = if (query.isEmpty) null else Queries.search(query, count = false, cover.chats.first(), columns = "conversation, fingerprint, source, providerId, outbox")
+        sql?.let { dao.places(it) }.orEmpty().associateTo(LinkedHashMap()) { MessageIds.of(it.source, it.providerId, it.outbox) to ConversationId(it.conversation) }
+    }
 
     override suspend fun hit(query: SearchQuery, place: Int): SearchHit? = withContext(Dispatchers.Default) {
         if (query.isEmpty || place < 0) return@withContext null

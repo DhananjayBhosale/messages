@@ -7,6 +7,7 @@ import com.dhananjaytech.messages.data.db.ChatState
 import com.dhananjaytech.messages.data.db.MessageRow
 import com.dhananjaytech.messages.data.db.Source
 import com.dhananjaytech.messages.data.index.Indexer
+import com.dhananjaytech.messages.data.index.RestoringMarks
 import com.dhananjaytech.messages.data.index.Senders
 import com.dhananjaytech.messages.data.index.Syncer
 import com.dhananjaytech.messages.data.index.sortInput
@@ -62,7 +63,7 @@ class UserData(
         }.filterValues { it != Mark() }
     }
 
-    suspend fun keepMarks(marks: Map<Ref, Mark>) = withContext(Dispatchers.Default) {
+    suspend fun keepMarks(marks: Map<Ref, Mark>) = withContext(Dispatchers.Default + RestoringMarks()) {
         val rows = rowsNow(marks.keys)
         val keepMs = settings.settings.value.bin.keepDays * DAY
         indexer.change {
@@ -72,7 +73,7 @@ class UserData(
                 val row = rows[ref] ?: continue
                 if (mark.starred) messages.setStarred(listOf(row.row), true)
                 // The full time in the bin starts now: an old backup must not delete anything right after it came back.
-                if (mark.binnedAt != null && !row.binned) { if (row.source == Source.MMS) indexer.seal(listOf(row.row)); messages.bin(listOf(row.row), mark.binnedAt, clock.now() + keepMs); touched += row.conversation }
+                if (mark.binnedAt != null && !row.binned) { if (row.source == Source.MMS) indexer.seal(listOf(row.row)); messages.bin(listOf(row.row), clock.now(), clock.now() + keepMs); touched += row.conversation }
                 val to = mark.category?.value ?: continue
                 if (Senders.isOneChat(row.chat)) {
                     val state = user.state(row.conversation) ?: ChatState(row.conversation, row.chat)
@@ -84,7 +85,8 @@ class UserData(
             }
             indexer.summarise(touched)
         }
-        for ((ref, mark) in marks) mark.correction?.let { fix -> rows[ref]?.let { money.keep(messages.byRow(it.row) ?: it, fix) } }
+        val fixes = marks.mapNotNull { (ref, mark) -> mark.correction?.let { fix -> rows[ref]?.fingerprint?.let { it to fix } } }.toMap()
+        if (fixes.isNotEmpty()) money.keep(fixes)
     }
 
     suspend fun chats(include: Set<ConversationId>): List<Chat> = withContext(Dispatchers.Default) {

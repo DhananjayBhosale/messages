@@ -1,5 +1,6 @@
 package com.dhananjaytech.messages.backup.exchange
 
+import com.dhananjaytech.messages.backup.appdata.AppContent
 import com.dhananjaytech.messages.backup.format.backupJson
 import com.dhananjaytech.messages.model.settings.ChatWallpaper
 import com.dhananjaytech.messages.model.settings.LookPreset
@@ -58,7 +59,22 @@ internal data class SettingsFile(val format: String, val version: Int, val parts
         fun encode(parts: Map<String, String>): String =
             backupJson.encodeToString(serializer(), SettingsFile(FORMAT, 1, parts.mapValues { backupJson.parseToJsonElement(it.value) }))
 
-        fun decode(text: String): Map<String, String>? = runCatching { backupJson.decodeFromString(serializer(), text) }.getOrNull()
-            ?.takeIf { it.format == FORMAT && it.version == 1 }?.parts?.mapValues { it.value.toString() }
+        fun decode(text: String): Map<String, String>? {
+            val root = runCatching { backupJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
+            if ("format" !in root) return decodeOld(root, text)
+            return runCatching { backupJson.decodeFromJsonElement(serializer(), root) }.getOrNull()
+                ?.takeIf { it.format == FORMAT && it.version == 1 }?.parts?.mapValues { it.value.toString() }
+        }
+
+        /**
+         * The file that Developer options wrote up to version 0.3.1: the settings as this app stores them, with the tabs,
+         * rules and the block list under "organiser". Without "settings" nothing was changed in that app.
+         */
+        private fun decodeOld(root: JsonObject, text: String): Map<String, String>? {
+            if ("version" !in root || ("settings" !in root && (root.keys - "version" - "organiser").isNotEmpty())) return null
+            val organiser = root["organiser"] as? JsonObject
+            return mapOf(AppContent.SETTINGS to text) +
+                listOf(AppContent.CATEGORIES, AppContent.RULES, AppContent.BLOCKS).mapNotNull { name -> organiser?.get(name)?.let { name to it.toString() } }
+        }
     }
 }

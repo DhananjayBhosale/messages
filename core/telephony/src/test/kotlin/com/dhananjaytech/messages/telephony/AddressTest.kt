@@ -4,8 +4,6 @@ import android.content.pm.ProviderInfo
 import android.graphics.Bitmap
 import android.net.Uri
 import com.dhananjaytech.messages.model.Attachment
-import com.dhananjaytech.messages.model.DeliveryState
-import com.dhananjaytech.messages.model.SendError
 import com.dhananjaytech.messages.telephony.Phone.Companion.ASHA
 import com.dhananjaytech.messages.telephony.mms.PduReader
 import com.dhananjaytech.messages.telephony.mms.SendReq
@@ -20,6 +18,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -54,18 +53,15 @@ class AddressTest {
         )
         for (address in addresses) {
             shadowOf(app.contentResolver).registerInputStreamSupplier(Uri.parse(address)) { secret.byteInputStream() }
-            val item = outbox.item(send(Attachment(address, "text/x-vcard", "a.vcf", 10)).id)!!
-            assertEquals(DeliveryState.FAILED to SendError.OTHER, item.state to item.error, "\"$address\"")
-            assertTrue(phone.radio.mms.isEmpty(), "\"$address\"")
-            runBlocking { outbox.retry(item.ref) }
-            assertTrue(phone.radio.mms.isEmpty(), "try again: \"$address\"")
+            assertFails("\"$address\"") { send(Attachment(address, "text/x-vcard", "a.vcf", 10)) }
+            assertTrue(phone.radio.mms.isEmpty() && outbox.waitingOrRefused().isEmpty(), "\"$address\"")
         }
         assertTrue(File(app.filesDir, "mms").listFiles().orEmpty().none { secret in it.readText(Charsets.ISO_8859_1) })
     }
 
     @Test fun `one bad address among good ones - nothing is sent`() {
         val file = File(app.filesDir, "settings.pb").apply { writeText(secret) }
-        send(phone.picked(photo), Attachment(Uri.fromFile(file).toString(), "text/x-vcard", "a.vcf"))
+        assertFails { send(phone.picked(photo), Attachment(Uri.fromFile(file).toString(), "text/x-vcard", "a.vcf")) }
         assertTrue(phone.radio.mms.isEmpty())
     }
 

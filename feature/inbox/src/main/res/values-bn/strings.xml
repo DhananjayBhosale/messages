@@ -58,6 +58,7 @@
     <string name="inbox_draft">ড্রাফট:</string>
     <string name="inbox_not_sent">পাঠানো যায়নি:</string>
     <string name="inbox_not_sure_action">এটি কোথায় যাবে, বেছে নিন</string>
+    <string name="inbox_change_category">ক্যাটাগরি বদলান</string>
     <string name="inbox_possible_scam">প্রতারণা হতে পারে</string>
     <string name="inbox_you">আপনি</string>
     <string name="inbox_who_says">%1$s: %2$s</string>

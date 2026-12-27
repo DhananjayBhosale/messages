@@ -13,19 +13,26 @@ import com.dhananjaytech.messages.backup.format.BackupReader
 import com.dhananjaytech.messages.backup.format.CollectingVisitor
 import com.dhananjaytech.messages.backup.format.backupJson
 import com.dhananjaytech.messages.backup.restore.Restorer
+import com.dhananjaytech.messages.backup.store.Box
 import com.dhananjaytech.messages.backup.store.MessageRef
+import com.dhananjaytech.messages.backup.store.MmsAddress
+import com.dhananjaytech.messages.backup.store.MmsPart
+import com.dhananjaytech.messages.backup.store.MmsRecord
 import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.model.BlockKind
 import com.dhananjaytech.messages.model.BlockRule
 import com.dhananjaytech.messages.model.Category
 import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.CategoryOrigin
 import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderAlert
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.Repeat
 import com.dhananjaytech.messages.model.SimLook
+import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.FontChoice
+import com.dhananjaytech.messages.model.settings.OtpAutoDelete
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -33,6 +40,7 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** What is in a file beside the messages, also between an older and a newer app. */
 class AppContentTest {
@@ -95,6 +103,7 @@ class AppContentTest {
             "detail" to "read again from the message",
             "waitlist" to "read again from the messages",
             "over" to "worked out from the date each time",
+            "byApp" to "worked out from the id and the source message each time",
         )
         val old = FakePhone()
         val bill = MessageRef(MessageRef.Kind.SMS, old.store.add(sms(1)))
@@ -102,7 +111,7 @@ class AppContentTest {
         val alert = ReminderAlert(3, 555, minutesBefore = 45, automatic = true)
         val full = Reminder(
             ReminderId("r"), ReminderKind.CARD, "Card", at = 5, allDay = false, amount = Money(50_000), minimumDue = Money(2_500), note = "ending 1234", repeat = Repeat.MONTHLY,
-            alerts = listOf(alert), snoozedUntil = 6, done = true, doneAt = 7, edited = true, doneByHand = true, roundOf = "1234@hdr:AIRTEL",
+            alerts = listOf(alert), snoozedUntil = 6, done = true, doneAt = 7, edited = true, doneByHand = true, roundOf = "1234@hdr:AIRTEL", ignored = true,
         )
         val empty = Reminder(ReminderId(""), ReminderKind.OWN, "", at = null)
         fun same(a: Any, b: Any) = fieldsOf(a).let { left -> val right = fieldsOf(b); left.keys.filterTo(mutableSetOf()) { left[it] == right[it] } }
@@ -128,6 +137,37 @@ class AppContentTest {
         assertEquals(listOf(there[2] to there[1], there[0] to there[1]), new.data.reminders.map { it.source to it.paidBy })
     }
 
+    @Test fun `a reminder finds its photo that got the network's name after the backup`() = runBlocking {
+        val photo = MmsRecord(
+            date = 1_710_000_000_000L, box = Box.OUTBOX, messageType = 128, transactionId = "M" + "%032x".format(1), recipients = listOf("+919000012345"),
+            addresses = listOf(MmsAddress("+919000012345", 151)), parts = listOf(MmsPart("image/jpeg", name = "a.jpg")),
+        )
+        val old = FakePhone().apply { data.reminders = listOf(LinkedReminder(reminder(Repeat.NONE), MessageRef(MessageRef.Kind.MMS, store.add(photo, picture(10, 1))))) }
+        val now = FakePhone().apply { store.add(photo.copy(transactionId = "M" + "%032x".format(2), recipients = listOf("+919000054321"), addresses = listOf(MmsAddress("+919000054321", 151)), messageId = "S2"), picture(10, 2)) }
+        val here = now.store.add(photo.copy(box = Box.SENT, messageId = "S1"), picture(10, 1))
+        old.moveTo(now)
+        assertEquals(2, now.store.mms.size)
+        assertEquals(MessageRef(MessageRef.Kind.MMS, here), now.data.reminders.single().source)
+    }
+
+    @Test fun `a reminder finds the second of two photos of one second, whichever had the name of the network at the backup and has it now`() = runBlocking {
+        fun photo(n: Int, id: String?) = MmsRecord(
+            date = 1_710_000_000_000L, box = if (id == null) Box.OUTBOX else Box.SENT, messageType = 128, transactionId = "M" + "%032x".format(n), recipients = listOf("+919000012345"),
+            addresses = listOf(MmsAddress("+919000012345", 151)), parts = listOf(MmsPart("image/jpeg", name = "a.jpg")), messageId = id,
+        )
+        val none = null to null
+        for ((before, names) in listOf(none to ("S1" to "S2"), none to (null to "S2"), none to ("S1" to null), ("S1" to null) to ("S1" to null), ("S1" to null) to ("S1" to "S2"), (null to "S2") to (null to "S2"))) for (which in 0..1) {
+            val old = FakePhone().apply {
+                val both = listOf(before.first, before.second).mapIndexed { i, id -> MessageRef(MessageRef.Kind.MMS, store.add(photo(i + 1, id), picture(10, i + 1))) }
+                data.reminders = listOf(LinkedReminder(reminder(Repeat.NONE), both[which]))
+            }
+            val now = FakePhone()
+            val both = listOf(now.store.add(photo(1, names.first), picture(10, 1)), now.store.add(photo(2, names.second), picture(10, 2)))
+            old.moveTo(now)
+            assertEquals(MessageRef(MessageRef.Kind.MMS, both[which]), now.data.reminders.single().source, "$before, $names, $which")
+        }
+    }
+
     @Test fun `standard tabs that come back are no change by the user`() = runBlocking {
         val tabs = listOf("a", "b", "c").map { Category(CategoryId(it), colour = 1, iconKey = it) }
         val old = FakePhone().apply { categories.categories.value = tabs }
@@ -139,6 +179,52 @@ class AppContentTest {
         old.moveTo(same)
         assertEquals(old.categories.categories.value, same.categories.categories.value)
         assertEquals(2, same.categories.writes) // the changed tab, and the order
+    }
+
+    /** The standard tabs of this version, as `CategoryStore` has them. */
+    private val tabs = listOf("all", "personal", "money", "otp", "bills", "travel", "orders", "spend-health", "spend-food", "services", "offers", "spam").map {
+        Category(CategoryId(it), origin = CategoryOrigin.BUILT_IN, colour = 1, iconKey = it, spendCategory = it.substringAfter("spend-", "").ifEmpty { null })
+    }
+
+    private fun FakePhone.order() = categories.categories.value.map { it.id.value }
+
+    @Test fun `Sticky OTPs and the tabs Health and Food come back, also hidden and moved`() = runBlocking {
+        val old = FakePhone().apply { categories.categories.value = listOf(tabs[8]) + tabs.minus(tabs[8]).map { if (it == tabs[7]) it.copy(hidden = true) else it } }
+        old.settings.update { it.copy(otp = it.otp.copy(sticky = true)) }
+        val new = FakePhone().apply { categories.categories.value = tabs }
+        old.moveTo(new)
+        assertTrue(new.settings.settings.value.otp.sticky)
+        assertEquals(old.categories.categories.value, new.categories.categories.value)
+    }
+
+    /** What 0.3.1 wrote: no Health, no Food, no Sticky OTPs. Food as a tab was one that the user had added. */
+    @Test fun `a backup of version 0_3_1 comes into this version`() = runBlocking {
+        fun tab(id: String, more: String = "") = """{"id":"$id","origin":"BUILT_IN","colour":1,"iconKey":"$id"$more}"""
+        val before = listOf("all", "personal", "money", "otp", "bills", "travel", "orders", "services", "offers", "spam")
+        val sticky = AppSettings().let { it.copy(otp = it.otp.copy(sticky = true)) }
+        fun parts(tabs: List<String>) = mapOf(
+            AppContent.SETTINGS to """{"version":1,"settings":{"look":{"font":"SERIF"},"otp":{"autoDelete":"ONE_DAY","hideInList":true},"startDone":true,"phoneId":"old"}}""",
+            AppContent.SIMS to "[]",
+            AppContent.CATEGORIES to tabs.joinToString(",", "[", "]"),
+            AppContent.RULES to """[{"id":"r","target":"offers","conditions":[{"type":"bodyContains","text":"sale"}]}]""",
+            AppContent.BLOCKS to """[{"id":"b","kind":"WORD","value":"lottery"}]""",
+            AppContent.REMINDERS to """[{"id":"r","kind":"OWN","title":"Recharge","at":5,"alerts":[{"daysBefore":1,"minuteOfDay":540}]}]""",
+        )
+        val old = FakePhone().apply { store.add(sms(1)) }
+
+        val new = FakePhone().apply { categories.categories.value = tabs }
+        old.moveTo(new) { parts(before.map { tab(it) }) }
+        assertEquals(tabs, new.categories.categories.value)
+        assertEquals(0, new.categories.writes) // nothing was changed there, so the tabs go on following the standard ones
+        val settings = new.settings.settings.value
+        assertEquals(listOf(FontChoice.SERIF, OtpAutoDelete.ONE_DAY, true, false), listOf(settings.look.font, settings.otp.autoDelete, settings.otp.hideInList, settings.otp.sticky))
+        assertEquals(listOf(1, 1, 1, 1), listOf(new.store.sms.size, new.categories.rules.value.size, new.spam.blockRules.value.size, new.data.reminders.size))
+
+        // Moved, hidden and added tabs. Health stays in front of Food, the tab that follows it here.
+        val changed = FakePhone(sticky).apply { categories.categories.value = tabs }
+        old.moveTo(changed) { parts(listOf(tab("all"), tab("offers", ",\"hidden\":true"), """{"id":"spend-food","origin":"SPENDING","colour":2,"iconKey":"food","spendCategory":"food"}""") + (before - "all" - "offers").map { tab(it) }) }
+        assertEquals(listOf("all", "offers", "spend-health", "spend-food", "personal", "money", "otp", "bills", "travel", "orders", "services", "spam"), changed.order())
+        assertEquals(listOf("offers"), changed.categories.categories.value.filter { it.hidden }.map { it.id.value })
     }
 
     /** How the first version of the app read an alert and a reminder. */

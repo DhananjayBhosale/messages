@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,8 +28,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,13 +52,7 @@ import kotlinx.coroutines.launch
 /** A message that was held, and where it was. */
 internal class Held(val message: Message, val place: Rect)
 
-/** Blurs the page behind the menu on Android 12 and later; below that only the dark veil shows. */
-internal fun Modifier.behindMenu(strength: State<Float>): Modifier = graphicsLayer {
-    val radius = 9.dp.toPx() * strength.value
-    renderEffect = if (radius > 0.5f && android.os.Build.VERSION.SDK_INT >= 31) BlurEffect(radius, radius, TileMode.Clamp) else null
-}
-
-/** The held message above its menu, over the blurred chat. */
+/** The held message above its menu, over the darkened chat. [open] alone moves the bubble, the menu and the dark. */
 @Composable
 internal fun HoldMenu(held: Held, ui: ChatUi, items: List<MenuItem>, onDismiss: () -> Unit) {
     val colors = AppTheme.colors
@@ -70,13 +61,15 @@ internal fun HoldMenu(held: Held, ui: ChatUi, items: List<MenuItem>, onDismiss: 
     val open = remember { Animatable(if (motion.off) 1f else 0f) }
     var leaving by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { open.animateTo(1f, if (motion.full) motion.spring(Springs.Press) else motion.fade()) }
-    fun leave() {
-        if (leaving) return
+    /** False when the menu is on its way out already: then nothing in it works any more. */
+    fun leave(): Boolean {
+        if (leaving) return false
         leaving = true
         scope.launch {
             open.animateTo(0f, motion.fade(120))
             onDismiss()
         }
+        return true
     }
     BackHandler { leave() }
     val low = LocalWindowInfo.current.containerDpSize.height < 480.dp
@@ -121,7 +114,7 @@ internal fun HoldMenu(held: Held, ui: ChatUi, items: List<MenuItem>, onDismiss: 
                     }
                     transformOrigin = TransformOrigin(if (held.message.outgoing) 1f else 0f, 0f)
                 }.cardSurface(shape, colors.surface).clip(shape).verticalScroll(rememberScrollState()),
-            ) { MenuItems(items) { leave() } }
+            ) { MenuItems(items.map { item -> item.copy(onClick = { if (leave()) item.onClick() }) }) { } }
         }
         if (low) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.Bottom) { bubble(Modifier.weight(1f)); menu(Modifier.width(280.dp)) }

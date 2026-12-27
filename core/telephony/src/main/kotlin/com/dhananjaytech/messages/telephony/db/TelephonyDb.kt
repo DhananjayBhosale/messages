@@ -61,9 +61,26 @@ class TelephonyDb(context: Context) : SQLiteOpenHelper(context, FILE, null, VERS
         )
         db.execSQL("CREATE INDEX target_state ON target(state, due_at)")
         db.execSQL("CREATE TABLE note(name TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        addReports(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion >= 2) return
+        addReports(db)
+        // Version 1 kept one mark for a whole group, and nobody knows whose it was.
+        db.execSQL("UPDATE target SET delivered='.' WHERE delivered<>'' AND outbox IN (SELECT id FROM outbox WHERE kind='MMS' AND instr(recipients, char(10))>0)")
+    }
+
+    /** Since version 2: what the message centre answered to a picture message, and its delivery reports that have no message yet. */
+    private fun addReports(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE outbox ADD COLUMN message_id TEXT")
+        db.execSQL("ALTER TABLE outbox ADD COLUMN response INTEGER")
+        db.execSQL(
+            """CREATE TABLE report(
+            message_id TEXT NOT NULL, recipient TEXT NOT NULL, sub INTEGER NOT NULL, delivered INTEGER NOT NULL, at INTEGER NOT NULL,
+            PRIMARY KEY(message_id, recipient, sub))""",
+        )
+    }
 
     fun note(name: String): String? = readableDatabase.rows("SELECT value FROM note WHERE name=?", name) { it.getString(0) }.firstOrNull()
 
@@ -74,7 +91,7 @@ class TelephonyDb(context: Context) : SQLiteOpenHelper(context, FILE, null, VERS
 
     companion object {
         const val FILE = "telephony.db"
-        const val VERSION = 1
+        const val VERSION = 2
         private var shared: Pair<Context, TelephonyDb>? = null
 
         /** The one database of this process. The receiver uses it before the rest of the app exists. */

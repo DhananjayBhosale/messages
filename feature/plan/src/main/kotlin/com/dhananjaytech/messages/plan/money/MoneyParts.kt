@@ -28,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -122,8 +123,8 @@ internal fun AccountRow(account: MoneyAccount, due: CardDue?, hidden: Boolean, b
         BankMark(account.name, 48.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) {
             AppText(account.name, style = type.cardTitle, maxLines = 2)
-            AppText(account.kindAndEnding(), style = type.second, color = { colors.inkSoft }, maxLines = 1)
-            if (AppTheme.bigText) sum(Alignment.Start)
+            AppText(account.kindAndEnding(), style = type.sub, color = { colors.inkSoft }, maxLines = if (AppTheme.bigText) 2 else 1)
+            if (AppTheme.bigText) Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) { sum(Alignment.End) }
         }
         if (!AppTheme.bigText) sum(Alignment.End)
     }
@@ -150,8 +151,8 @@ private val Kinds = AccountKind.entries - AccountKind.OTHER
 internal fun KindSheet(account: MoneyAccount, onDismiss: () -> Unit, onChoose: (AccountKind?) -> Unit) {
     AppSheet(onDismiss, title = stringResource(R.string.plan_change_type)) { closer ->
         val found = if (account.foundKind == AccountKind.OTHER) stringResource(R.string.plan_type_unknown) else stringResource(account.foundKind.label)
-        RadioRow(stringResource(R.string.plan_automatic, found), !account.kindByUser, { closer.close { onChoose(null) } })
-        for (kind in Kinds) RadioRow(stringResource(kind.label), account.kindByUser && account.kind == kind, { closer.close { onChoose(kind) } }, divider = true)
+        RadioRow(stringResource(R.string.plan_automatic, found), !account.kindByUser, { closer.act { onChoose(null) } })
+        for (kind in Kinds) RadioRow(stringResource(kind.label), account.kindByUser && account.kind == kind, { closer.act { onChoose(kind) } }, divider = true)
     }
 }
 
@@ -209,6 +210,7 @@ internal fun EntryRow(
         append(rest.joinToString(", "))
     }
     val sure = entry.directionSure
+    val direction = if (sure && entry.status == Status.DONE) stringResource(if (entry.incoming) DesignR.string.common_received else DesignR.string.common_paid) else null
     // Red and green mean money that has moved.
     val ink = { if (hidden || !sure) colors.ink else if (entry.status != Status.DONE) colors.inkSoft else if (entry.incoming) colors.moneyIn else colors.moneyOut }
     val amount: @Composable (Alignment.Horizontal) -> Unit = { side ->
@@ -224,14 +226,16 @@ internal fun EntryRow(
     val spoken = stringResource(R.string.plan_change_category_of, title, label)
     Row(
         modifier.fillMaxWidth().rowDivider(divider, start = 74.dp).tap(stringResource(R.string.plan_open_message), onLongClick = onCategory, longLabel = change, onClick = onOpen)
+            .semantics { if (direction != null) stateDescription = direction }
             .heightIn(min = 74.dp).padding(horizontal = 14.dp, vertical = 13.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         Box(Modifier.smallTap(change, shape = RoundedCornerShape(14.dp), onClick = onCategory).semantics { contentDescription = spoken }) { CategoryTile(category) }
         Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) {
             AppText(title, style = AppTheme.type.cardTitle, maxLines = 2)
-            if (sub.isNotEmpty()) AppText(sub, style = AppTheme.type.second, color = { colors.inkSoft })
-            if (AppTheme.bigText) amount(Alignment.Start)
+            if (sub.isNotEmpty()) AppText(sub, style = AppTheme.type.sub, color = { colors.inkSoft })
+            // Large text: a line of its own, still at the edge where all amounts end.
+            if (AppTheme.bigText) Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) { amount(Alignment.End) }
             if (!sure) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SmallButton(stringResource(R.string.plan_paid), { onDirection(false) }, spoken = if (hidden) null else stringResource(R.string.plan_paid_amount, entry.amount.text()))
                 SmallButton(stringResource(DesignR.string.common_received), { onDirection(true) }, spoken = if (hidden) null else stringResource(R.string.plan_received_amount, entry.amount.text()))

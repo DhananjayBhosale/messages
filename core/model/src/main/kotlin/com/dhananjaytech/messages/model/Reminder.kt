@@ -56,6 +56,10 @@ data class Reminder(
     val doneByHand: Boolean = false,
     /** Whose bill this will be, while it is only the next round of a repeating bill. For the backup; a screen passes it on. */
     val roundOf: String? = null,
+    /** The app made it from a message, so it can be wrong: the user ignores it ([IgnoredRepository]). One of the user's own is deleted. */
+    val byApp: Boolean = false,
+    /** For backup and restore only. Ignored reminders keep the user's edits until brought back. */
+    val ignored: Boolean = false,
 )
 
 /**

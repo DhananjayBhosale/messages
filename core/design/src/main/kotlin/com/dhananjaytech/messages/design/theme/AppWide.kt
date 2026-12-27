@@ -7,7 +7,6 @@ import androidx.compose.runtime.compositionLocalOf
 
 /**
  * Two values that `:app` sets once for the whole app, so that every module means the same by them.
- * (Added by the architect for review points 7.5 and 1.14; this file belongs to `:core:design` like all others here.)
  */
 
 /**

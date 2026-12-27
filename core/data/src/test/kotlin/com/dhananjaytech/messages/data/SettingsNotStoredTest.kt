@@ -225,6 +225,8 @@ class SettingsNotStoredTest : DataTest() {
     /** No stand-in: a disk of 2 MB, filled to its last byte. */
     @Test fun aReallyFullDisk() = test(120) {
         assumeTrue("needs the disk tool of macOS", File("/usr/bin/hdiutil").canExecute())
+        // This file switches the test off, for a computer on which the disk tool does not answer.
+        assumeTrue("disk images are switched off here", !File("/tmp/no-disk-images").exists())
         val image = File(context.filesDir, "small-${System.nanoTime()}.dmg")
         val disk = File(context.filesDir, "disk-${System.nanoTime()}").apply { mkdirs() }
         tool("create", "-size", "2m", "-fs", "HFS+", "-volname", "small", image.path)

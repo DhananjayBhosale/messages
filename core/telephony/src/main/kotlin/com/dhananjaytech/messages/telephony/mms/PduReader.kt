@@ -18,7 +18,7 @@ object PduReader {
         private val depth: Int = 0,
     ) {
         private val more get() = at < end
-        /** Every part that was announced is there. A message without parts cannot tell. */
+        /** Every part that the envelope announced is there. A single file cannot tell. */
         private var whole = false
 
         fun pdu(): Pdu? {
@@ -80,19 +80,21 @@ object PduReader {
                 return listOf(PduPart(type, bytes.copyOfRange(at, end)))
             }
             val count = uintvar()
+            whole = true
             return buildList {
                 for (i in 0 until count) {
-                    if (!more) break
+                    if (!more) { whole = false; break }
                     // Up to 35 bits each: as Int a wrong length could look like a small one.
                     val headerLength = uintvar()
                     val dataLength = uintvar()
                     require(headerLength + dataLength <= end - at)
                     val headerEnd = at + headerLength.toInt()
                     val dataEnd = headerEnd + dataLength.toInt()
-                    addAll(Reader(bytes, at, headerEnd, depth).part(headerEnd, dataEnd))
+                    val child = Reader(bytes, at, headerEnd, depth)
+                    addAll(child.part(headerEnd, dataEnd))
+                    if (!child.whole) whole = false
                     require(size <= MAX_PARTS)
                     at = dataEnd
-                    whole = i == count - 1
                 }
             }
         }
@@ -120,9 +122,12 @@ object PduReader {
             }
             val decoded = if (encoding.equals("base64", ignoreCase = true)) java.util.Base64.getMimeDecoder().decode(bytes.copyOfRange(from, to)) else null
             // Some phones wrap the picture and its text in one more envelope.
-            if (depth < MAX_DEPTH && type.mime.contains("multipart", ignoreCase = true)) {
-                return (if (decoded != null) Reader(decoded, depth = depth + 1) else Reader(bytes, from, to, depth + 1)).body(type.mime)
+            if (type.mime.contains("multipart", ignoreCase = true)) {
+                require(depth < MAX_DEPTH)
+                val nested = if (decoded != null) Reader(decoded, depth = depth + 1) else Reader(bytes, from, to, depth + 1)
+                return nested.body(type.mime).also { whole = nested.whole }
             }
+            whole = true
             return listOf(PduPart(type.mime, decoded ?: bytes.copyOfRange(from, to), type.charset, name, id, location))
         }
 

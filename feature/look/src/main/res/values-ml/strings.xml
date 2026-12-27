@@ -145,6 +145,7 @@
     <string name="look_rule_words">വാക്കുകൾ</string>
     <string name="look_rule_sender_hint">പേര് അല്ലെങ്കിൽ സെൻഡർ ID</string>
     <string name="look_rule_words_hint">മെസേജിലെ വാക്കുകൾ</string>
+    <string name="look_whole_words">മുഴുവൻ വാക്കുകൾ മാത്രം</string>
     <string name="look_add_rule">നിയമം ചേർക്കുക</string>
     <string name="look_rule_on">ഈ നിയമം ഉപയോഗിക്കുക</string>
     <string name="look_remove_rule">നിയമം ഒഴിവാക്കുക</string>

@@ -145,6 +145,7 @@
     <string name="look_rule_words">शब्द</string>
     <string name="look_rule_sender_hint">नाम या भेजने वाले की ID</string>
     <string name="look_rule_words_hint">मैसेज के शब्द</string>
+    <string name="look_whole_words">सिर्फ़ पूरे शब्द</string>
     <string name="look_add_rule">नियम जोड़ें</string>
     <string name="look_rule_on">यह नियम इस्तेमाल करें</string>
     <string name="look_remove_rule">नियम हटाएं</string>

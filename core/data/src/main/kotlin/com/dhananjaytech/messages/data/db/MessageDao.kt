@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.Flow
 data class LightRow(
     val row: Long, val providerId: Long, val at: Long, val sentAt: Long, val threadId: Long,
     val read: Boolean, val outgoing: Boolean, val state: String, val conversation: String,
-    val waiting: String?, val keep: Boolean,
+    val waiting: String?, val keep: Boolean, val sim: Int,
 )
 
 /** What sorting needs, without the insight JSON. */
@@ -33,12 +33,12 @@ data class Numbers(val total: Int, val newest: Long, val unread: String) {
 /** By how much two sides differ. [unread] = what is unread on one side only; below zero = on the second one. */
 data class Gap(val total: Int, val newest: Long, val unread: Set<Long>)
 /** Enough to find what belongs to a message. */
-data class RefRow(val row: Long, val fingerprint: Long, val conversation: String, val source: Int, val providerId: Long, val outbox: Long?, val detail: String?)
+data class RefRow(val row: Long, val fingerprint: Long, val conversation: String, val source: Int, val providerId: Long, val outbox: Long?, val detail: String?, val sim: Int)
 data class PlaceRow(val conversation: String, val fingerprint: Long, val source: Int, val providerId: Long, val outbox: Long?)
 /** The messages of one chat, one SIM and one side of the bin. [heardAt] = the newest incoming one, [sent] = how many the user wrote. */
 data class GroupCount(val id: String, val binned: Boolean, val sim: Int, val total: Int, val unread: Int, val lastAt: Long, val firstAt: Long, val heardAt: Long?, val sent: Int, val lastRow: Long)
 /** A message that the AI model has not read. */
-data class UnreadByModel(val row: Long, val at: Long, val chat: String, val kind: String?, val confidence: Float)
+data class UnreadByModel(val row: Long, val at: Long)
 /** Only these two columns change, so no index does. */
 data class ReadingOf(val row: Long, val model: Int, @ColumnInfo(name = "model_reading") val modelReading: String?)
 data class SenderRow(val conversation: String, val address: String)
@@ -91,9 +91,9 @@ interface MessageDao {
     suspend fun saveMarks(rows: List<Long>)
     @Query("DELETE FROM message WHERE `row` IN (:rows)") suspend fun deleteRows(rows: List<Long>)
 
-    @Query("SELECT `row`, providerId, at, sentAt, threadId, read, outgoing, state, conversation, waiting, (starred OR binned OR kept OR moved IS NOT NULL OR outbox IS NOT NULL) AS keep FROM message WHERE source = :source")
+    @Query("SELECT `row`, providerId, at, sentAt, threadId, read, outgoing, state, conversation, waiting, sim, (starred OR binned OR kept OR moved IS NOT NULL OR outbox IS NOT NULL) AS keep FROM message WHERE source = :source")
     suspend fun light(source: Int): List<LightRow>
-    @Query("SELECT `row`, providerId, at, sentAt, threadId, read, outgoing, state, conversation, waiting, (starred OR binned OR kept OR moved IS NOT NULL OR outbox IS NOT NULL) AS keep FROM message WHERE source = :source AND providerId IN (:ids)")
+    @Query("SELECT `row`, providerId, at, sentAt, threadId, read, outgoing, state, conversation, waiting, sim, (starred OR binned OR kept OR moved IS NOT NULL OR outbox IS NOT NULL) AS keep FROM message WHERE source = :source AND providerId IN (:ids)")
     suspend fun light(source: Int, ids: List<Long>): List<LightRow>
     /** From indexes, without a row. A sent message is always read. */
     @Query("SELECT (SELECT COUNT(*) FROM message WHERE source = :source AND providerId > 0) AS total, (SELECT COALESCE(MAX(providerId), 0) FROM message WHERE source = :source) AS newest, COALESCE(GROUP_CONCAT(providerId), '') AS unread FROM message WHERE read = 0 AND source = :source")
@@ -107,14 +107,18 @@ interface MessageDao {
     @Query("SELECT * FROM message WHERE chat = :chat AND body = :body AND outgoing = 1 AND source = 0 AND sim = :sim") suspend fun sendings(chat: String, body: String, sim: Int): List<MessageRow>
     @Query("SELECT COUNT(*) FROM message") suspend fun total(): Int
     @Query("SELECT * FROM message WHERE fingerprint = :fingerprint") suspend fun byFingerprint(fingerprint: Long): List<MessageRow>
+    @Query("SELECT * FROM message WHERE fingerprint IN (:fingerprints)") suspend fun byFingerprints(fingerprints: List<Long>): List<MessageRow>
     @Query("SELECT * FROM message WHERE `row` = :row") suspend fun byRow(row: Long): MessageRow?
     @Query("SELECT * FROM message WHERE `row` IN (:rows)") suspend fun byRows(rows: List<Long>): List<MessageRow>
     @Query("SELECT * FROM message WHERE source = :source AND providerId = :id") suspend fun byProvider(source: Int, id: Long): MessageRow?
     @Query("SELECT `row` FROM message WHERE outbox IN (:ids)") suspend fun rowsOfOutbox(ids: List<Long>): List<Long>
     @Query("SELECT * FROM message WHERE outbox = :id") suspend fun byOutbox(id: Long): MessageRow?
-    @Query("SELECT `row`, fingerprint, conversation, source, providerId, outbox, detail FROM message WHERE source = :source AND providerId IN (:ids)") suspend fun refs(source: Int, ids: List<Long>): List<RefRow>
-    @Query("SELECT `row`, fingerprint, conversation, source, providerId, outbox, detail FROM message WHERE outbox IN (:ids)") suspend fun refsOfOutbox(ids: List<Long>): List<RefRow>
+    @Query("SELECT `row`, fingerprint, conversation, source, providerId, outbox, detail, sim FROM message WHERE source = :source AND providerId IN (:ids)") suspend fun refs(source: Int, ids: List<Long>): List<RefRow>
+    @Query("SELECT `row`, fingerprint, conversation, source, providerId, outbox, detail, sim FROM message WHERE outbox IN (:ids)") suspend fun refsOfOutbox(ids: List<Long>): List<RefRow>
     @Query("SELECT * FROM message WHERE source = :source AND providerId = :id") fun watchProvider(source: Int, id: Long): Flow<MessageRow?>
+    /** A message that goes out at once has no row of `outbox`; the young ones count too. An old one can stay "on its way" for ever. */
+    @Query("SELECT EXISTS(SELECT 1 FROM message WHERE outbox >= 0 AND state IN ('HELD', 'SENDING')) OR EXISTS(SELECT 1 FROM message WHERE at > :since AND state IN ('HELD', 'SENDING'))")
+    fun isSending(since: Long): Flow<Boolean>
     @Query("SELECT * FROM message WHERE outbox = :id") fun watchOutbox(id: Long): Flow<MessageRow?>
     /** Rows whose Android id is gone; they wait to be matched with the same message under a new id. */
     @Query("SELECT * FROM message WHERE source IN (0, 1) AND providerId < 0") suspend fun parked(): List<MessageRow>
@@ -134,8 +138,13 @@ interface MessageDao {
     @Query("SELECT DISTINCT chat FROM message WHERE detail = :detail AND at >= :since AND outgoing = 0") suspend fun chatsAbout(detail: String, since: Long): List<String>
     /** Messages with these details, for example "Bill"; of one sender or of all. Also the ones in the bin. */
     @Query("SELECT * FROM message WHERE detail = :detail AND at >= :since AND outgoing = 0 AND (:chat IS NULL OR chat = :chat)") suspend fun about(detail: String, chat: String?, since: Long): List<MessageRow>
+    /** Messages of all senders that say that a parcel came or went back. */
+    @Query("SELECT * FROM message WHERE detail = 'Parcel' AND at >= :since AND outgoing = 0 AND (instr(insight, '\"DELIVERED\"') > 0 OR instr(insight, '\"RETURNED\"') > 0)") suspend fun parcelEnds(since: Long): List<MessageRow>
     @Query("SELECT * FROM message WHERE chat = :chat AND kind = 'TRANSACTION'") suspend fun paymentsOf(chat: String): List<MessageRow>
-    @Query("SELECT * FROM message WHERE chat = :chat AND kind = 'TRANSACTION' ORDER BY at DESC LIMIT 1") suspend fun newestPaymentOf(chat: String): MessageRow?
+    /** Payments of all senders with one of these names in the lists. */
+    @Query("SELECT m.* FROM money_entry e CROSS JOIN message m ON m.`row` = e.`row` WHERE e.counterparty IN (:names)") suspend fun paymentsTo(names: List<String>): List<MessageRow>
+    /** Payments that a correction reaches. Their message can have another name than the lists. */
+    @Query("SELECT m.* FROM money_entry e CROSS JOIN message m ON m.`row` = e.`row` WHERE e.corrected = 1") suspend fun paymentsCorrected(): List<MessageRow>
     @Query("UPDATE message SET starred = :starred WHERE `row` IN (:rows)") suspend fun setStarred(rows: List<Long>, starred: Boolean)
     @Query("UPDATE message SET binned = 1, binnedAt = :at, purgeAt = :purgeAt WHERE `row` IN (:rows)") suspend fun bin(rows: List<Long>, at: Long, purgeAt: Long)
     @Query("UPDATE message SET seal = :seal WHERE `row` = :row") suspend fun setSeal(row: Long, seal: String)
@@ -152,29 +161,36 @@ interface MessageDao {
     @Query("UPDATE message SET category = :category WHERE `row` IN (:rows)") suspend fun setCategory(rows: List<Long>, category: String)
     @Query("UPDATE message SET engine = -1") suspend fun markAllStale()
 
-    @Query("SELECT $FLAGS FROM message WHERE conversation IN (:conversations) AND binned = :binned")
-    suspend fun flagsOf(conversations: List<String>, binned: Boolean): List<FlagRow>
-    @Query("SELECT $FLAGS FROM message WHERE conversation IN (:conversations) AND read = 0")
-    suspend fun unreadOf(conversations: List<String>): List<FlagRow>
+    /** [sim] = `SimKey`, here and in the next one. */
+    @Query("SELECT $FLAGS FROM message WHERE conversation IN (:conversations) AND binned = :binned AND (:sim = ${SimKey.ANY} OR sim = :sim)")
+    suspend fun flagsOf(conversations: List<String>, binned: Boolean, sim: Int = SimKey.ANY): List<FlagRow>
+    @Query("SELECT $FLAGS FROM message WHERE conversation IN (:conversations) AND binned = 0 AND read = 0 AND (:sim = ${SimKey.ANY} OR sim = :sim)")
+    suspend fun unreadOf(conversations: List<String>, sim: Int = SimKey.ANY): List<FlagRow>
+    @Query("SELECT $FLAGS FROM message WHERE conversation = :id AND binned = 0 AND read = 0 AND outgoing = 0 AND waiting IS NULL AND `row` <= :through")
+    suspend fun unreadThrough(id: String, through: Long): List<FlagRow>
     @Query("SELECT $FLAGS FROM message WHERE chat IN (:chats) AND (moved IS NOT NULL OR binned = 1)") suspend fun flagsOfChats(chats: List<String>): List<FlagRow>
     @Query("UPDATE message SET moved = NULL WHERE conversation = :conversation AND moved IS NOT NULL") suspend fun clearMoved(conversation: String)
     @Query("UPDATE message SET moved = NULL WHERE chat IN (:chats) AND moved IS NOT NULL") suspend fun clearMovedOfChats(chats: List<String>)
     @Query("UPDATE message SET moved = :to WHERE conversation = :conversation AND outgoing = 0") suspend fun setMovedOf(conversation: String, to: String)
+    @Query("SELECT DISTINCT fallback FROM message WHERE conversation = :conversation") suspend fun fallbacksOf(conversation: String): List<String>
     @Query("SELECT DISTINCT kind FROM message WHERE conversation = :conversation AND kind IS NOT NULL") suspend fun kindsOf(conversation: String): List<String>
     @Query("SELECT address FROM message WHERE chat = :chat LIMIT 1") suspend fun addressOf(chat: String): String?
     @Query("SELECT brandName FROM message WHERE conversation = :conversation AND brandName IS NOT NULL LIMIT 1") suspend fun brandOf(conversation: String): String?
     @Query("SELECT $FLAGS FROM message WHERE `row` IN (:rows)") suspend fun flags(rows: List<Long>): List<FlagRow>
 
     @Query("SELECT $SORT FROM message WHERE chat IN (:chats)") suspend fun sortInputs(chats: List<String>): List<SortInput>
+    /** The groups in which the people of these chats write. */
+    @Query("SELECT DISTINCT chat FROM message WHERE chat >= 'g:' AND chat < 'g;' AND outgoing = 0 AND (address IN (:chats) OR address IN (SELECT address FROM message WHERE chat IN (:chats)))")
+    suspend fun groupsOf(chats: List<String>): List<String>
     @Query("SELECT $SORT FROM message WHERE `row` > :after ORDER BY `row` LIMIT :limit") suspend fun sortInputs(after: Long, limit: Int): List<SortInput>
-    @Query("SELECT $SORT FROM message WHERE conversation = :conversation AND outgoing = 0 AND binned = 0 ORDER BY at DESC, `row` DESC LIMIT 1")
-    suspend fun newestIncoming(conversation: String): SortInput?
+    @Query("SELECT $SORT FROM message WHERE conversation = :conversation AND outgoing = 0 AND binned = 0 AND (:sim = ${SimKey.ANY} OR sim = :sim) ORDER BY at DESC, `row` DESC LIMIT 1")
+    suspend fun newestIncoming(conversation: String, sim: Int = SimKey.ANY): SortInput?
     @Query("UPDATE message SET engine = -1 WHERE chat IN (:chats)") suspend fun markStale(chats: List<String>)
-    @Query("UPDATE message SET engine = -1 WHERE threadId IN (:threads)") suspend fun markStaleOfThreads(threads: List<Long>)
+    @Query("UPDATE message SET engine = -1 WHERE threadId IN (:threads)") suspend fun markStaleOfThreads(threads: List<Long>): Int
     /** Also the ones that have only a draft. */
     @Query("SELECT conversation FROM message UNION SELECT conversation FROM draft") suspend fun allConversations(): List<String>
     @Query("SELECT category FROM message WHERE chat = :chat ORDER BY at DESC LIMIT 1") suspend fun newestCategory(chat: String): String?
-    @Query("SELECT $SORT FROM message WHERE spend = :spend AND fallback = 'money'") suspend fun sortInputsOfSpend(spend: String): List<SortInput>
+    @Query("SELECT $SORT FROM message WHERE spend = :spend") suspend fun sortInputsOfSpend(spend: String): List<SortInput>
     @Query("SELECT $SORT FROM message WHERE kind IN ('SPAM', 'SCAM')") suspend fun sortInputsOfBadKinds(): List<SortInput>
     @Query("SELECT $SORT FROM message WHERE category = :category") suspend fun sortInputsOfCategory(category: String): List<SortInput>
     @Query("SELECT $SORT FROM message WHERE `row` IN (:rows)") suspend fun sortInputsOf(rows: List<Long>): List<SortInput>
@@ -184,6 +200,7 @@ interface MessageDao {
     @RawQuery suspend fun sortInputs(query: SupportSQLiteQuery): List<SortInput>
     @RawQuery suspend fun rows(query: SupportSQLiteQuery): List<MessageRow>
     @RawQuery suspend fun flags(query: SupportSQLiteQuery): List<FlagRow>
+    @RawQuery suspend fun places(query: SupportSQLiteQuery): List<PlaceRow>
     @RawQuery suspend fun number(query: SupportSQLiteQuery): Int
 
     /** Rows that must be read again, newest first. */
@@ -193,9 +210,13 @@ interface MessageDao {
     suspend fun older(at: Long, row: Long, engine: Int, limit: Int): List<MessageRow>
     @Query("SELECT COUNT(*) FROM message WHERE at <= :at") suspend fun countUntil(at: Long): Int
 
-    /** Newest first, only rows after [from]. What the user wrote and a picture without words are left out. */
-    @Query("SELECT `row`, at, chat, kind, confidence FROM message WHERE `row` > :from AND model != :model AND outgoing = 0 AND source != 2 AND TRIM(body) != '' ORDER BY at DESC, `row` DESC")
-    suspend fun unreadByModel(from: Long, model: Int): List<UnreadByModel>
+    /** A fixed upper bound keeps arrivals for the next pass. The cursor also orders equal timestamps.
+     * Unary + keeps SQLite on the date index instead of sorting the entire row range on every page. */
+    @Query("SELECT `row`, at FROM message WHERE at <= :at AND (at < :at OR `row` < :row) " +
+        "AND +`row` > :from AND +`row` <= :top AND model != :model AND outgoing = 0 AND source != 2 AND TRIM(body) != '' " +
+        "AND (kind IS NOT 'PERSONAL' OR NOT EXISTS (SELECT 1 FROM contact WHERE `key` = message.chat)) " +
+        "AND (:sure IS NULL OR (confidence >= :threshold) = :sure) ORDER BY at DESC, `row` DESC LIMIT :limit")
+    suspend fun unreadByModel(from: Long, top: Long, model: Int, at: Long, row: Long, sure: Boolean?, threshold: Float, limit: Int): List<UnreadByModel>
     @Update(entity = MessageRow::class) suspend fun setReadings(rows: List<ReadingOf>)
 
     // The inbox rows, see `ChatRows`

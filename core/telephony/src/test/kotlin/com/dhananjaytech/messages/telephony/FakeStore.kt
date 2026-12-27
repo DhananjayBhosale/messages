@@ -61,6 +61,7 @@ class FakeStore : ContentProvider() {
         before("query $place")
         if (place == "mms-sms/threadID") return MatrixCursor(arrayOf("_id")).apply { addRow(arrayOf(thread(uri.getQueryParameters("recipient")))) }
         if (place == "mms/#/addr") return synchronized(this) { db.query("addr", columns, listOfNotNull(where, "msg_id=${uri.pathSegments[0]}").joinToString(" AND "), args, null, null, order).also { it.count } }
+        if (place == "mms/#/part") return synchronized(this) { db.query("part", columns, "mid=${uri.pathSegments[0]}", null, null, null, order).also { it.count } }
         val id = uri.lastPathSegment?.toLongOrNull()
         val limits = listOfNotNull(where, id?.let { "_id=$it" }).joinToString(" AND ").ifEmpty { null }
         return synchronized(this) { db.query(uri.authority!!, columns, limits, args, null, null, order).also { it.count } }

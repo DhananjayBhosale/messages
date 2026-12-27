@@ -272,7 +272,7 @@ private fun CheckRow(item: HealthItem, index: Int, onFix: () -> Unit) {
         },
     )
     SettingRow(
-        stringResource(item.check.title()), divider = index > 0, value = if (good || item.fix != null) null else state,
+        stringResource(item.title()), divider = index > 0, value = if (good || item.fix != null) null else state,
         leading = {
             Box(Modifier.size(TILE).semantics { this[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription] = listOf(state) }, Alignment.Center) {
                 DrawnMark(
@@ -291,6 +291,14 @@ private fun CheckRow(item: HealthItem, index: Int, onFix: () -> Unit) {
             SmallButton(stringResource(DesignR.string.common_fix), onFix, soft = true)
         }),
     )
+}
+
+/** "Battery not restricted" beside a warning would say the opposite of what is true. */
+private fun HealthItem.title() = when {
+    check != HealthCheck.BATTERY -> check.title()
+    result == HealthResult.PROBLEM -> R.string.settings_check_battery_bad
+    result == HealthResult.WARNING -> R.string.settings_check_battery_look
+    else -> check.title()
 }
 
 private fun HealthCheck.title() = when (this) {
@@ -320,9 +328,10 @@ internal fun StepsSheet(maker: PhoneMaker, onDismiss: () -> Unit) {
 
 @Composable
 internal fun Steps(maker: PhoneMaker) {
+    val app = stringResource(DesignR.string.app_name)
     AppCard {
         stringArrayResource(maker.steps).forEachIndexed { i, step ->
-            SettingRow(step, divider = i > 0, leading = { Box(Modifier.size(TILE), Alignment.Center) { AppText("${i + 1}", style = AppTheme.type.figureSmall, color = AppTheme.colors.onAccentSoft) } })
+            SettingRow(step.format(app), divider = i > 0, leading = { Box(Modifier.size(TILE), Alignment.Center) { AppText("${i + 1}", style = AppTheme.type.figureSmall, color = AppTheme.colors.onAccentSoft) } })
         }
     }
 }

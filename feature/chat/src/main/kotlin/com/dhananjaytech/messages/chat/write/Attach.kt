@@ -47,6 +47,7 @@ import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.Attachment
 import com.dhananjaytech.messages.model.Participant
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -78,7 +79,7 @@ internal fun AttachSheet(graph: AppGraph, onAdd: (List<Attachment>) -> Unit, onS
     if (contact) {
         PeopleSheet(graph, stringResource(R.string.chat_attach_contact), { contact = false; onDismiss() }, onPerson = { person ->
             scope.launch {
-                val card = withContext(Dispatchers.IO) { runCatching { context.contactCard(person) }.getOrNull() }
+                val card = withContext(Dispatchers.IO + NonCancellable) { runCatching { context.contactCard(person) }.getOrNull() }
                 if (card == null) onProblem(R.string.chat_file_problem) else onAdd(listOf(card))
                 onDismiss()
             }

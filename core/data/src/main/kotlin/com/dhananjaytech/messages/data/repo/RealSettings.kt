@@ -119,6 +119,9 @@ class RealSettings(private val file: File, private val scope: CoroutineScope, pr
     /** False while the values are the default ones only because the file could not be read. */
     val known: Boolean get() = reading.value == Reading.READ
 
+    /** A receiver uses its own timeout. A later successful read must still reach its long-lived observers. */
+    suspend fun verified() { reading.first { it == Reading.READ } }
+
     override suspend fun update(change: (AppSettings) -> AppSettings) = change(change, lockToo = false)
 
     /** For a chat that got another id by itself: its lock goes with it, on a full phone too. */

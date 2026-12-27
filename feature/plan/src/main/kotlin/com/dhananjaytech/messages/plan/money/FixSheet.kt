@@ -150,7 +150,7 @@ internal fun CorrectSheet(entry: MoneyEntry, accounts: List<MoneyAccount>, onDis
     var account by rememberSaveable { mutableStateOf(entry.accountId?.value) }
     val money = parseAmount(amount, entry.amount.currency)
     // The name as the messages write it. Without one there is nothing to know later payments by.
-    val before = entry.counterparty?.takeIf { it.isNotBlank() }
+    val before = entry.counterparty?.takeIf { it.isNotBlank() && entry.teaches }
     val renamed = name.trim().takeIf { it.isNotEmpty() && it != entry.counterparty }
     AppSheet(onDismiss, title = stringResource(DesignR.string.common_correct_the_details), scrolls = false) { closer ->
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {

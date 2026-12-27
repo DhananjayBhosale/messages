@@ -1,7 +1,6 @@
 package com.dhananjaytech.messages.design.motion
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -50,12 +50,12 @@ fun RollingText(text: String, value: Double, modifier: Modifier = Modifier, styl
         text.forEachIndexed { index, char ->
             // Count from the end, so the units stay in place when the number gets longer.
             key(text.length - index) {
-                AnimatedContent(
+                if (!char.isDigit()) AppText(char.toString(), style = style, color = color, maxLines = 1) else AnimatedContent(
                     targetState = char,
                     transitionSpec = {
                         val slide = motion.tween<IntOffset>(AppMotion.Standard)
                         (slideInVertically(slide) { if (up) it / 2 else -it / 2 } + fadeIn(motion.fade())) togetherWith
-                            (slideOutVertically(slide) { if (up) -it / 2 else it / 2 } + fadeOut(motion.fade(120))) using SizeTransform(clip = false)
+                            (slideOutVertically(slide) { if (up) -it / 2 else it / 2 } + fadeOut(motion.fade(120))) using null
                     },
                     label = "digit",
                 ) { AppText(it.toString(), style = style, color = color, maxLines = 1) }
@@ -74,24 +74,29 @@ fun SwapText(text: String, modifier: Modifier = Modifier, style: TextStyle = App
         transitionSpec = {
             val slide = motion.tween<IntOffset>(AppMotion.Quick)
             (slideInVertically(slide) { it / 2 } + fadeIn(motion.fade(120))) togetherWith
-                (slideOutVertically(slide) { -it / 2 } + fadeOut(motion.fade(90))) using SizeTransform(clip = false)
+                (slideOutVertically(slide) { -it / 2 } + fadeOut(motion.fade(90))) using null
         },
         contentAlignment = Alignment.Center,
         label = "swap",
     ) { AppText(it, style = style, color = color, maxLines = 1) }
 }
 
-/** An icon that turns into the next one: a quarter turn, one shrinks while the other grows. */
+/** An icon that turns into the next one: a quarter turn, one shrinks while the other grows. A change during the turn goes on from the present pose. */
 @Composable
 fun SwapIcon(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 22.dp, tint: () -> Color) {
     val motion = AppTheme.motion
+    if (!motion.full) return Box(modifier) { AppIcon(icon, tint, size = size) }
     val turn = remember { Animatable(1f) }
+    val side = remember { mutableFloatStateOf(1f) }
     val shown = remember { mutableStateOf(icon) }
     val before = remember { mutableStateOf(icon) }
     LaunchedEffect(icon) {
         if (icon == shown.value) return@LaunchedEffect
+        // The icon that was coming now goes, at the size and the angle it has.
+        val left = (1f - turn.value).coerceAtLeast(0f)
+        side.floatValue = if (left > 0f) -side.floatValue else 1f
         before.value = shown.value
-        turn.snapTo(0f)
+        turn.snapTo(left)
         shown.value = icon
         turn.animateTo(1f, motion.spring(Springs.Flick))
     }
@@ -102,7 +107,8 @@ fun SwapIcon(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 22.dp,
                 val p = turn.value
                 scaleX = p.coerceAtLeast(0f)
                 scaleY = scaleX
-                rotationZ = -90f * (1f - p)
+                alpha = p.coerceIn(0f, 1f)
+                rotationZ = -90f * (1f - p) * side.floatValue
             },
             size,
         )
@@ -113,7 +119,7 @@ fun SwapIcon(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 22.dp,
                 scaleX = 1f - p
                 scaleY = scaleX
                 alpha = 1f - p
-                rotationZ = 90f * p
+                rotationZ = 90f * p * side.floatValue
             },
             size,
         )

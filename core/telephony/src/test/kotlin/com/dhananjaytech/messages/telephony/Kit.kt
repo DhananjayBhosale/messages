@@ -106,7 +106,8 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
     @Volatile var settingsBroken = false
     /** The file is slow: nobody answers. */
     @Volatile var settingsLate = false
-    override val settings: Flow<AppSettings> = settingsState.map { if (settingsLate) kotlinx.coroutines.awaitCancellation() else if (settingsBroken) error("the settings file is broken") else it }
+    @Volatile var asksSettings: () -> Unit = {}
+    override val settings: Flow<AppSettings> = settingsState.map { asksSettings(); if (settingsLate) kotlinx.coroutines.awaitCancellation() else if (settingsBroken) error("the settings file is broken") else it }
     val categoriesState = MutableStateFlow(FakeData.categories)
     override val categories: Flow<List<Category>> = categoriesState
     override fun categoryName(category: Category, context: android.content.Context) = "Food".takeIf { category.spendCategory == "food" }
@@ -140,6 +141,7 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
     val changes = java.util.concurrent.CopyOnWriteArrayList<Pair<StoredRef, StoredRef?>>()
     val chats = MutableStateFlow<Map<ConversationId, Conversation>>(emptyMap())
     val indexed = java.util.concurrent.ConcurrentHashMap<MessageId, Message>()
+    override val binned = kotlinx.coroutines.flow.MutableSharedFlow<List<StoredRef>>()
     /** Closed until the test opens a part. */
     override val lock = object : LockRepository {
         override val unlocked = MutableStateFlow(false)
@@ -155,6 +157,7 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
     val messageActions = java.util.concurrent.CopyOnWriteArrayList<Pair<Set<MessageId>, MessageAction>>()
     val names = HashMap<String, String>()
     var undo: (suspend () -> Unit)? = null
+    @Volatile var keepsNoReminder = false
     var change: (Conversation) -> Conversation = { it }
 
     fun person(number: String, name: String? = null, keep: Boolean = true): Conversation = Conversation(
@@ -183,6 +186,8 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
         val (kind, category, detail) = when {
             "scam" in words -> Triple(MessageKind.SCAM, CategoryId.SPAM, null)
             "code is" in words -> Triple(MessageKind.OTP, CategoryId.OTP, Detail.Otp(body.substringAfter("code is ").take(6), "Swiggy", Money(45_900).takeIf { "459" in body }, null))
+            // Two numbers, and nobody can say which one is the code.
+            "one of the codes" in words -> Triple(MessageKind.OTP, CategoryId.OTP, null)
             "debited" in words -> Triple(MessageKind.TRANSACTION, CategoryId.MONEY, Detail.Transaction(Money(45_900), false, "Zepto", "7788", null, Money(1_234_500), at, "food", null))
             "was paid" in words -> Triple(MessageKind.BILL, CategoryId.BILLS, Detail.Bill("Airtel", Money(69_900), null, null, null, "Phone", paid = true))
             "bill of" in words -> Triple(MessageKind.BILL, CategoryId.BILLS, Detail.Bill("Airtel", Money(69_900), null, FakeData.dec(28), null, "Phone"))
@@ -204,10 +209,14 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
     @Volatile var knows: suspend (String) -> Conversation? = { address -> chats.value.values.firstOrNull { it.participants.singleOrNull()?.address == address } }
     override suspend fun known(address: String) = knows(address)
 
+    /** Runs when the chat of these people is looked up; it may be slow. */
+    @Volatile var finding: suspend () -> Unit = {}
     /** Runs when the index hears about a message; it may be slow. */
     @Volatile var hearing: suspend () -> Unit = {}
     override suspend fun changed(ref: StoredRef, was: StoredRef?) { changes += ref to was; hearing() }
     override fun messageId(ref: StoredRef) = MessageId("${ref.store}:${ref.id}")
+    var ignored: suspend (MessageId) -> Boolean = { false }
+    override suspend fun isIgnored(id: MessageId) = ignored(id)
     /** True = the index does not have the new outbox message yet. */
     @Volatile var behind = false
     override suspend fun ref(id: MessageId): StoredRef? = if (behind) null else StoredRef(Store.valueOf(id.value.substringBefore(':')), id.value.substringAfter(':').toLong())
@@ -215,10 +224,11 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
     override val conversations: ConversationRepository = object : ConversationRepository by graph.conversations {
         override fun conversation(id: ConversationId) = chats.map { it[id] }
         override suspend fun apply(ids: Set<ConversationId>, action: ConversationAction) { chatActions += ids to action }
-        override suspend fun findOrCreate(recipients: List<String>) = (if (recipients.size == 1) person(recipients[0]) else group(*recipients.toTypedArray())).id
+        override suspend fun findOrCreate(recipients: List<String>) = finding().let { if (recipients.size == 1) person(recipients[0]) else group(*recipients.toTypedArray()) }.id
     }
+    @Volatile var readingMessage: () -> Unit = {}
     override val messages: MessageRepository = object : MessageRepository by graph.messages {
-        override fun message(id: MessageId): Flow<Message?> = kotlinx.coroutines.flow.flowOf(indexed[id])
+        override fun message(id: MessageId): Flow<Message?> = readingMessage().let { kotlinx.coroutines.flow.flowOf(indexed[id]) }
         override suspend fun apply(ids: Set<MessageId>, action: MessageAction) { messageActions += ids to action }
     }
     override val reminders: ReminderRepository = object : ReminderRepository {
@@ -226,6 +236,7 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
         override fun reminder(id: ReminderId) = remindersState.map { all -> all.firstOrNull { it.id == id } }
         override fun forMessage(id: MessageId) = remindersState.map { all -> all.firstOrNull { it.sourceMessageId == id } }
         override suspend fun save(reminder: Reminder): ReminderId {
+            if (keepsNoReminder) return ReminderId("lost")
             val id = if (reminder.id.value.isBlank()) ReminderId("own:${remindersState.value.size}") else reminder.id
             remindersState.value = remindersState.value.filter { it.id != id } + reminder.copy(id = id)
             return id
@@ -246,7 +257,9 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
         drafts.value = if (draft == null) drafts.value - id else drafts.value + (id to draft)
         afterDraft()
     }
-    override fun offerSendUndo(windowMs: Long, undo: suspend () -> Unit) { this.undo = undo }
+    /** How long "Undo" was offered. */
+    @Volatile var undoMs = 0L
+    override fun offerSendUndo(windowMs: Long, undo: suspend () -> Unit) { undoMs = windowMs; this.undo = undo }
 }
 
 /** One phone. [start] begins a new process of our app; the disk, Android's store and the notifications stay. */
@@ -289,6 +302,8 @@ class Phone {
         TelephonyDb.of(app).untouched.clear()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         telephony = Telephony(app, ports, scope, { time }, radio)
+        // Robolectric knows the files of other apps only as streams.
+        telephony.fitter.opens = { uri, _ -> app.contentResolver.openInputStream(uri) }
         shadowOf(Looper.getMainLooper()).idle()
         (app as? TestApp)?.make = { telephony }
         return telephony

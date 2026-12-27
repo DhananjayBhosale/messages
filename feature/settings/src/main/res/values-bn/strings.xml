@@ -66,6 +66,7 @@
     <string name="settings_buttons">বোতাম</string>
     <string name="settings_buttons_title">সবচেয়ে বেশি তিনটি বোতাম</string>
     <string name="settings_preview">মেসেজ দেখান</string>
+    <string name="settings_sticky">OTP ধরে রাখুন</string>
     <string name="settings_quiet">রাতে সাইলেন্ট</string>
     <string name="settings_quiet_hours">%1$s থেকে %2$s</string>
     <string name="settings_quiet_note">কোড, ব্যক্তিগত মেসেজ ও প্রতারণার সতর্কতা এলে তখনও আওয়াজ হবে।</string>
@@ -90,6 +91,8 @@
     <string name="settings_check_notifications">নোটিফিকেশনের অনুমতি আছে</string>
     <string name="settings_check_sound">নোটিফিকেশনের সাউন্ড</string>
     <string name="settings_check_battery">ব্যাটারি সীমিত নয়</string>
+    <string name="settings_check_battery_bad">ব্যাটারি সীমিত</string>
+    <string name="settings_check_battery_look">ব্যাটারি সেটিংস দেখুন</string>
     <string name="settings_check_autostart">ব্যাকগ্রাউন্ডে চলে</string>
     <string name="settings_check_alarms">ঠিক সময়ে রিমাইন্ডার</string>
     <string name="settings_check_sim">SIM কার্ড</string>
@@ -207,7 +210,6 @@
     <string name="settings_folder">ফোল্ডার</string>
     <string name="settings_place_card">মেমরি কার্ড</string>
     <string name="settings_place_other">অন্য অ্যাপ</string>
-    <string name="settings_drive">Google Drive</string>
     <string name="settings_last_backup">শেষ ব্যাক-আপ</string>
     <string name="settings_not_yet">এখনও হয়নি</string>
     <string name="settings_just_now">এইমাত্র</string>
@@ -248,8 +250,8 @@
     <string name="settings_restored_of">%2$sটির মধ্যে %1$sটি ফিরিয়ে আনা হয়েছে</string>
     <string name="settings_restored_so_far">%1$sটি ফিরিয়ে আনা হয়েছে</string>
     <string name="settings_progress">%1$s, %2$s / %3$s</string>
-    <string name="settings_backup_note">মেসেজ এই ফোনেই থাকে। শুধু Google Drive ব্যাক-আপ সেগুলো আপলোড করে, আর তা-ও শুধু এটি চালু থাকলে।</string>
-    <string name="settings_backup_note_card">ব্যাক-আপ মেমরি কার্ডে যায়। শুধু Google Drive ব্যাক-আপ মেসেজ আপলোড করে, আর তা-ও শুধু এটি চালু থাকলে।</string>
+    <string name="settings_backup_note">এই ব্যাক-আপগুলো এই ফোনেই থাকে।</string>
+    <string name="settings_backup_note_card">এই ব্যাক-আপগুলো মেমরি কার্ডে যায়।</string>
     <string name="settings_backup_note_app">%1$s এই ব্যাক-আপগুলো রাখে এবং আপলোডও করতে পারে।</string>
     <string name="settings_more">আরও অপশন</string>
     <string name="settings_schedule">নিজে থেকে ব্যাক-আপ</string>
@@ -266,12 +268,14 @@
     <string name="settings_export">এক্সপোর্ট করুন</string>
     <string name="settings_exported">ফাইল সেভ হয়েছে</string>
     <string name="settings_drive_ask">Google Drive-এ ব্যাক-আপ নেবেন?</string>
-    <string name="settings_drive_what">আপনার মেসেজ আপনার নিজের Google Drive-এ আপলোড হবে।</string>
+    <string name="settings_drive_what">আপনার মেসেজ এই ফোনেই এনক্রিপ্ট হয়ে আপনার নিজের Google Drive-এ আপলোড হবে।</string>
+    <string name="settings_drive_password_why">Google Drive-এর ব্যাক-আপ এই পাসওয়ার্ড দিয়ে এনক্রিপ্ট করা হয়। পাসওয়ার্ড আর রিকভারি কী দুটোই হারালে কেউ সেগুলো খুলতে পারবেন না।</string>
+    <string name="settings_password_remove_drive">Google Drive-এ ব্যাক-আপ নেওয়া বন্ধ হবে।</string>
+    <string name="settings_drive_copies">Google Drive-এর ব্যাক-আপ</string>
+    <string name="settings_drive_delete_all">Google Drive-এর সব ব্যাক-আপ মুছুন</string>
+    <string name="settings_sign_out">সাইন আউট করুন</string>
     <string name="settings_choose_account">অ্যাকাউন্ট বাছুন</string>
     <string name="settings_choose_folder">ফোল্ডার বাছুন</string>
-    <string name="settings_error_network">ইন্টারনেট কানেকশন নেই</string>
-    <string name="settings_error_wifi">Wi-Fi কানেকশন নেই</string>
-    <string name="settings_error_sign_in">Google Drive-এ আবার সাইন-ইন করুন</string>
     <string name="settings_error_space">ব্যাক-আপের জন্য যথেষ্ট জায়গা নেই</string>
     <string name="settings_error_phone_space">ফোনে যথেষ্ট জায়গা নেই</string>
     <string name="settings_free_up">জায়গা করুন</string>
@@ -285,8 +289,6 @@
     <string name="settings_error_not_set_up">এই ভার্সনে Google Drive সেট-আপ করা নেই</string>
     <string name="settings_error_password_needed">ব্যাক-আপের জন্য পাসওয়ার্ড লাগবে</string>
     <string name="settings_error_newer">এই ব্যাক-আপটি অ্যাপের আরও নতুন ভার্সনের</string>
-    <string name="settings_error_default">শুধু ডিফল্ট SMS অ্যাপ মেসেজ ফিরিয়ে আনতে পারে</string>
-    <string name="settings_error_no_drive_backup">Google Drive-এ কোনও ব্যাক-আপ পাওয়া যায়নি</string>
     <string name="settings_password">পাসওয়ার্ড</string>
     <string name="settings_new_password">নতুন পাসওয়ার্ড</string>
     <string name="settings_password_again">একই পাসওয়ার্ড আবার লিখুন</string>
@@ -317,7 +319,6 @@
     <string name="settings_fact_pictures">যেসব ছবি যোগ হবে</string>
     <string name="settings_not_in_backup">এই ব্যাক-আপে নেই</string>
     <string name="settings_import_pictures">যোগ হওয়া ছবি</string>
-    <string name="settings_reading_drive">Google Drive-এ খোঁজা হচ্ছে</string>
     <string name="settings_delete_backup">এই ব্যাক-আপটি মুছবেন?</string>
     <string name="settings_delete_named">%1$s মুছুন</string>
     <string name="settings_fact_dates">তারিখ</string>
@@ -335,13 +336,15 @@
     <string name="settings_policy">গোপনীয়তা নীতি</string>
     <string name="settings_policy_web">ওয়েবে খুলুন</string>
     <string-array name="settings_policy_text">
-        <item>আপনার মেসেজ এই ফোনেই থাকে। অ্যাপ এখানেই সেগুলো পড়ে, যাতে সেগুলো সাজাতে পারে, কোড, বিল ও ট্রিপ খুঁজে পায় এবং আপনাকে প্রতারণা থেকে সতর্ক করতে পারে। অ্যাপ সেগুলো কাউকে পাঠায় না, যাঁরা এই অ্যাপ বানান, তাঁদেরও নয়।</item>
+        <item>অ্যাপ আপনার মেসেজ এই ফোনেই পড়ে ও সাজায়, যাতে কোড, বিল ও যাত্রা খুঁজে পায় এবং আপনাকে প্রতারণার সতর্কতা দিতে পারে। যাঁরা অ্যাপ বানান, তাঁরা সেগুলো পান না।</item>
         <item>কোনও অ্যাকাউন্ট নেই, কোনও বিজ্ঞাপন নেই, কোনও ট্র্যাকিং নেই। আপনি অ্যাপটি কীভাবে ব্যবহার করেন, সেই তথ্য অ্যাপ সংগ্রহ করে না।</item>
-        <item>অ্যাপ শুধু Google Drive ব্যাক-আপের জন্য ইন্টারনেট ব্যবহার করে, আর তা-ও শুধু আপনি সেটি চালু করলে। ব্যাক-আপ আপনার নিজের Google অ্যাকাউন্টে যায়। পাসওয়ার্ড দিলে অন্য কেউ সেটি পড়তে পারেন না।</item>
-        <item>SMS ও ছবির মেসেজ আপনার মোবাইল অপারেটরের মাধ্যমে যাতায়াত করে, যেমন সব SMS অ্যাপেই হয়।</item>
-        <item>নাম দেখানোর জন্য কন্টাক্ট ব্যবহার করা হয়। সেগুলো কপি করা বা পাঠানো হয় না।</item>
-        <item>আপনি সবকিছু মুছতে পারেন: মেসেজ মুছুন অ্যাপে, ব্যাক-আপ মুছুন \"ব্যাক-আপ\" পেজে, আর সব সেটিংস মুছুন অ্যাপটি আনইনস্টল করে।</item>
+        <item>অ্যাপ শুধু Google Drive ব্যাক-আপের জন্য ইন্টারনেট ব্যবহার করে, আর তা-ও শুধু আপনি সেটি চালু করলে। ব্যাক-আপ আপনার নিজের Google অ্যাকাউন্টে যায়। সেটি সবসময় আপনার পাসওয়ার্ড দিয়ে এনক্রিপ্ট করা থাকে, তাই অন্য কেউ সেটি পড়তে পারেন না।</item>
+        <item>ব্যাক-আপ ও এক্সপোর্ট আপনার বেছে নেওয়া জায়গায় যায়। জায়গাটি অন্য কোনো অ্যাপের হলে, যেমন ক্লাউড অ্যাপের, সেটি এগুলো আপলোড করতে পারে। পাসওয়ার্ড না থাকলে, ফাইলটি যে পাবে সে-ই পড়তে পারবে। এক্সপোর্টে কখনও পাসওয়ার্ড থাকে না।</item>
+        <item>SMS ও ছবির মেসেজ আপনার মোবাইল কোম্পানির মাধ্যমে যায়, যেমন সব SMS অ্যাপে হয়। আপনি যা পাঠান, শেয়ার করেন বা রিপোর্ট করেন, তা ফোনের বাইরে যায়।</item>
+        <item>নাম ও ছবি দেখাতে কন্টাক্ট ব্যবহার করা হয়। অ্যাপ সেগুলোর একটি কপি এই ফোনে রাখে। আপনি মেসেজে যোগ করলে তবেই কোনও কন্টাক্ট পাঠানো হয়।</item>
+        <item>আপনি মেসেজ অ্যাপে এবং ব্যাক-আপ সেগুলোর ফোল্ডারে মুছতে পারেন। অ্যাপ সরালে তার সেটিংস ও তার খুঁজে পাওয়া তথ্য মুছে যায়।</item>
     </string-array>
+    <string name="settings_policy_offline">এই ভার্সনের ইন্টারনেটের অনুমতি নেই।</string>
     <string name="settings_source">সোর্স কোড</string>
     <string name="settings_report">সমস্যার কথা জানান</string>
     <string name="settings_rate">অ্যাপটিকে রেটিং দিন</string>
@@ -351,8 +354,9 @@
     <string name="settings_reset_ask">সব সেটিংস রিসেট করবেন?</string>
     <string name="settings_reset_what">আপনার মেসেজ থেকে যাবে। লুক, ট্যাব, সিগনেচার, চটজলদি উত্তর ও অ্যাপ লক শুরুর অবস্থায় ফিরে যাবে।</string>
     <string name="settings_reset_done">সেটিংস রিসেট হয়েছে</string>
-    <string name="settings_privacy_phone">মেসেজ এই ফোনেই থাকে</string>
-    <string name="settings_privacy_online">অ্যাপ শুধু Google Drive ব্যাক-আপের জন্য ইন্টারনেট ব্যবহার করে, আর তা-ও শুধু আপনি সেটি চালু করলে</string>
+    <string name="settings_privacy_phone">মেসেজ এই ফোনেই সাজানো হয়</string>
+    <string name="settings_privacy_online">অ্যাপ শুধু আপনার নিজের Google Drive-এ এনক্রিপ্ট করা ব্যাক-আপের জন্য ইন্টারনেট ব্যবহার করে, আর তা-ও শুধু আপনি সেটি চালু করলে</string>
+    <string name="settings_privacy_offline">অ্যাপের ইন্টারনেটের অনুমতি নেই</string>
     <string name="settings_privacy_tracking">বিজ্ঞাপন নেই, ট্র্যাকিংও নেই</string>
     <string name="settings_licences">ফন্ট ও লাইসেন্স</string>
     <string name="settings_show_developer">ডেভেলপার বিকল্প দেখান</string>

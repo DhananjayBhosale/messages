@@ -58,6 +58,7 @@
     <string name="inbox_draft">ഡ്രാഫ്റ്റ്:</string>
     <string name="inbox_not_sent">അയച്ചിട്ടില്ല:</string>
     <string name="inbox_not_sure_action">ഇത് എവിടെ വേണമെന്ന് തിരഞ്ഞെടുക്കുക</string>
+    <string name="inbox_change_category">വിഭാഗം മാറ്റുക</string>
     <string name="inbox_possible_scam">തട്ടിപ്പാകാം</string>
     <string name="inbox_you">നിങ്ങൾ</string>
     <string name="inbox_who_says">%1$s: %2$s</string>

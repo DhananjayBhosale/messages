@@ -58,6 +58,7 @@
     <string name="inbox_draft">ड्राफ्ट:</string>
     <string name="inbox_not_sent">पाठवले नाही:</string>
     <string name="inbox_not_sure_action">हे कुठे ठेवायचे ते निवडा</string>
+    <string name="inbox_change_category">कॅटेगरी बदला</string>
     <string name="inbox_possible_scam">फसवणूक असू शकते</string>
     <string name="inbox_you">तुम्ही</string>
     <string name="inbox_who_says">%1$s: %2$s</string>

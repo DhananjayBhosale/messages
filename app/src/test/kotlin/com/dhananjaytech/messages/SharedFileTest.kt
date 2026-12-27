@@ -68,4 +68,12 @@ class SharedFileTest {
             .putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(good, Uri.parse("file:///data/data/$ours/databases/messages.db"), Uri.parse("content://$ours.files/x")))
         assertEquals(listOf(good.toString()), (many.toDeepLink(context) as DeepLink.Compose).attachments.map { it.uri })
     }
+
+    @Test fun anSmsLinkKeepsItsWholeText() {
+        fun link(uri: String) = Intent(Intent.ACTION_SENDTO, Uri.parse(uri)).toDeepLink(context) as DeepLink.Compose
+        assertEquals("Tea & poha", link("smsto:9000001234?body=Tea%20%26%20poha").body)
+        assertEquals("a=b, 1+1 = 100%", link("sms:9000001234?x=1&body=a%3Db%2C%201%2B1%20%3D%20100%25").body)
+        assertEquals(listOf("+919000001234", "9000001235"), link("sms:%2B919000001234,9000001235?body=Hi").to)
+        assertEquals("\u0928\u092E\u0938\u094D\u0924\u0947", link("sms:9000001234?body=%E0%A4%A8%E0%A4%AE%E0%A4%B8%E0%A5%8D%E0%A4%A4%E0%A5%87").body)
+    }
 }

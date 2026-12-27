@@ -11,6 +11,7 @@ import com.dhananjaytech.messages.design.component.Money
 import com.dhananjaytech.messages.design.component.SimStyle
 import com.dhananjaytech.messages.design.component.TileTint
 import com.dhananjaytech.messages.design.component.marked
+import com.dhananjaytech.messages.design.text.withPay
 import com.dhananjaytech.messages.inbox.R
 import com.dhananjaytech.messages.inbox.text.HIDDEN_AMOUNT
 import com.dhananjaytech.messages.inbox.text.Words
@@ -28,6 +29,11 @@ import com.dhananjaytech.messages.model.DeliveryState
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.Sim
 import com.dhananjaytech.messages.model.settings.CodeGrouping
+import com.dhananjaytech.messages.model.mayHoldCode
+import com.dhananjaytech.messages.model.payee
+import com.dhananjaytech.messages.model.placeOf
+import com.dhananjaytech.messages.model.withCovered
+import com.dhananjaytech.messages.model.withCoveredCode
 import com.dhananjaytech.messages.model.withoutAmounts
 import java.time.LocalDate
 
@@ -114,11 +120,12 @@ internal class RowMaker(val words: Words, val today: LocalDate, val prefs: RowPr
             time = if (last == null || !prefs.time) "" else words.rowTime(last.at, today, prefs.headings, now.takeIf { prefs.ago }), spoken = spoken(said.spoken), spokenOld = said.old?.let(::spoken), group = group(last?.at),
             fact = said.fact, sim = sim, simName = prefs.simNames, unread = c.unreadCount, pinned = pinned, muted = c.muted, starred = last?.starred == true, category = c.category,
             phone = c.participants.singleOrNull()?.address?.takeIf { c.kind == ConversationKind.PERSON && it.count(Char::isDigit) >= 3 },
-            company = c.kind == ConversationKind.COMPANY,
+            company = c.kind == ConversationKind.COMPANY, split = c.kind == ConversationKind.COMPANY && !c.canReply,
             daysLeft = c.binnedAt?.let { (prefs.keepDays - (now - it) / DAY).toInt().coerceAtLeast(0) },
             money = last != null && last.isMoney && !(prefs.facts && last.insight?.detail is Detail.Bill && last.insight?.kind == MessageKind.BILL),
             // The amount leaves the row, so a tap cannot bring it back.
             quiet = quiet?.write(c, brief)?.let { r -> r.copy(fact = r.fact.takeIf { it !is Fact.Amount }) },
+            secret = (c.draft?.takeIf { it.isNotBlank() } ?: last?.body?.takeIf { last.outgoing })?.mayHoldCode() == true,
             at = last?.at ?: 0, loud = last != null && last.isLoud,
         )
     }
@@ -156,18 +163,23 @@ internal class RowMaker(val words: Words, val today: LocalDate, val prefs: RowPr
     private class Said(val text: AnnotatedString, val fact: Fact? = null, val spoken: String = text.text, /** [spoken] once the code is old. */ val old: String? = null)
 
     private fun say(c: Conversation, brief: Boolean): Said {
-        c.draft?.takeIf { it.isNotBlank() }?.let { return Said(lead(words.get(R.string.inbox_draft), plain(it))) }
+        c.draft?.takeIf { it.isNotBlank() }?.let { return Said(lead(words.get(R.string.inbox_draft), plain(own(it)))) }
         val m = c.last ?: return Said(AnnotatedString(""))
-        if (m.state == DeliveryState.FAILED) return Said(lead(words.get(R.string.inbox_not_sent), plain(m.body)))
+        if (m.state == DeliveryState.FAILED) return Said(lead(words.get(R.string.inbox_not_sent), plain(own(m.body))))
         val insight = m.insight
         val unsure = insight != null && insight.confidence < SURE && c.kind == ConversationKind.COMPANY
         val scam = insight?.kind == MessageKind.SCAM
         if (scam && prefs.scamWarnings && prefs.oneLine) return Said(bold(words.get(R.string.inbox_possible_scam)))
         val facts = if (prefs.facts && insight != null && !unsure && !scam && !m.outgoing) insight.detail?.let { if (brief) brief(it, c.category) else summary(it, c.category, m.at) } else null
-        val said = facts ?: Said(AnnotatedString(body(m, c)), Fact.NotSure.takeIf { unsure }, body(m, c) + if (unsure) ", " + words.get(DesignR.string.common_not_sure) else "")
+        val body = body(m, c)
+        val otp = (insight?.detail as? Detail.Otp)?.takeIf { !unsure && !scam && !prefs.hideAmounts }
+        val said = facts ?: Said(body.withPay(otp?.amount?.let(body::placeOf), otp?.payee), Fact.NotSure.takeIf { unsure }, body + if (unsure) ", " + words.get(DesignR.string.common_not_sure) else "")
         val id = m.address.takeIf { prefs.senderId && c.kind == ConversationKind.COMPANY } ?: return said
         return Said(buildAnnotatedString { append(id); append(" · "); append(said.text) }, said.fact, said.spoken, said.old)
     }
+
+    /** What the user writes or passes on has no detail that says where a code is. */
+    private fun own(text: String) = if (prefs.hideCodes) text.withCoveredCode() else text
 
     private fun lead(first: String, rest: String) = buildAnnotatedString {
         withStyle(strong) { append(first) }
@@ -177,7 +189,7 @@ internal class RowMaker(val words: Words, val today: LocalDate, val prefs: RowPr
     private fun bold(text: String, rest: String? = null) = lead(text, rest.orEmpty())
 
     private fun body(m: Message, c: Conversation): String {
-        val text = plain(m.body, m.insight?.detail)
+        val text = plain(if (m.outgoing) own(m.body) else m.body, m.insight?.detail)
         val said = text.ifEmpty { m.subject?.let { plain(it) } ?: attachment(m) }
         val who = when {
             m.outgoing -> words.get(R.string.inbox_you)
@@ -206,7 +218,7 @@ internal class RowMaker(val words: Words, val today: LocalDate, val prefs: RowPr
         var text = body.take(MAX_TEXT + MAX_NUMBER).replace(space, " ").trim()
         if (prefs.hideCodes) {
             val code = (detail as? Detail.Otp)?.code ?: (detail as? Detail.Parcel)?.deliveryCode
-            if (!code.isNullOrEmpty()) text = text.replace(code, dots(spaced(code, prefs.grouping)))
+            if (!code.isNullOrEmpty()) text = text.withCovered(code, dots(spaced(code, prefs.grouping)))
         }
         if (hideAmounts) text = text.withoutAmounts(HIDDEN_AMOUNT, detail)
         return text.take(MAX_TEXT)
@@ -236,10 +248,11 @@ internal class RowMaker(val words: Words, val today: LocalDate, val prefs: RowPr
             // A bank that names no end means minutes. After a day nobody can use the code.
             val fact = code(d.code, category, from = at, until = d.expiresAt ?: (at + DAY))
             val old = text + ", " + words.get(R.string.inbox_old_code_spoken, letters(d.code))
+            val shown = text.withPay(amount, d.payee)
             when {
-                fact.hidden -> Said(AnnotatedString(text), fact, text + ", " + words.get(R.string.inbox_code_hidden))
-                now >= (fact.until ?: Long.MAX_VALUE) -> Said(AnnotatedString(text), fact, old)
-                else -> Said(AnnotatedString(text), fact, text + ", " + words.get(R.string.inbox_code_spoken, letters(d.code)), old)
+                fact.hidden -> Said(shown, fact, text + ", " + words.get(R.string.inbox_code_hidden))
+                now >= (fact.until ?: Long.MAX_VALUE) -> Said(shown, fact, old)
+                else -> Said(shown, fact, text + ", " + words.get(R.string.inbox_code_spoken, letters(d.code)), old)
             }
         }
         is Detail.Transaction -> transaction(d)

@@ -1,12 +1,15 @@
 package com.dhananjaytech.messages.data.index
 
 import com.dhananjaytech.messages.data.correctionOf
+import com.dhananjaytech.messages.data.correctionText
 import com.dhananjaytech.messages.data.db.AccountRow
+import com.dhananjaytech.messages.data.db.CorrectionRow
 import com.dhananjaytech.messages.data.db.MessageRow
 import com.dhananjaytech.messages.data.db.MoneyDao
 import com.dhananjaytech.messages.data.db.MoneyRow
 import com.dhananjaytech.messages.data.db.SavedCorrectionRow
 import com.dhananjaytech.messages.data.db.ToldRow
+import com.dhananjaytech.messages.data.insightOf
 import com.dhananjaytech.messages.intel.AccountHint
 import com.dhananjaytech.messages.intel.AccountType
 import com.dhananjaytech.messages.intel.Detail
@@ -17,16 +20,34 @@ import com.dhananjaytech.messages.model.AppClock
 import com.dhananjaytech.messages.model.Correction
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
+
+/** Includes indexing the newly restored messages before their own marks are applied. */
+internal class RestoringMarks : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<RestoringMarks>
+}
 
 /** Payments and accounts found in messages, with the user's corrections on top. Runs inside the index's transaction. */
 class MoneyBook(private val dao: MoneyDao, private val clock: AppClock) {
     /** The user's corrections. It is the same object for as long as they stay the same, so a reader sees that they changed. */
     class Fixes(private val byMessage: Map<Long, Correction>, saved: List<Pair<SavedCorrectionRow, Correction>>) {
-        private val bySender = saved.groupBy { it.first.senderKey }
+        private val byShop = saved.filter { ShopName.isShop(it.first.id) }.associateBy { it.first.id }
+        private val bySender = saved.filterNot { ShopName.isShop(it.first.id) }.groupBy { it.first.senderKey }
         fun of(message: Long): Correction? = byMessage[message]
+        /** The messages that make no reminder. */
+        val ignored: Set<Long> = byMessage.filterValues { it.ignored }.keys
         /** A correction of a payment without a payee fits only payments without a payee, never the whole bank. */
-        fun habit(chat: String, counterparty: String?): Correction? = bySender[chat]?.firstOrNull { (row, _) -> row.counterparty.equals(counterparty, ignoreCase = true) }?.second
+        fun habit(chat: String, counterparty: String?): Correction? = ofSender(chat, counterparty)?.second
+        private fun ofSender(chat: String, counterparty: String?) = bySender[chat]?.firstOrNull { (row, _) -> row.counterparty.equals(counterparty, ignoreCase = true) }
+
+        /** The category of a shop counts at every bank. Before there were shops it was kept with the sender; the newer of the two wins. [names] = as the user calls the shop, and as the message does. */
+        fun spend(chat: String, counterparty: String?, incoming: Boolean, vararg names: String?): String? {
+            val shop = if (byShop.isEmpty() || Senders.isPrivate(chat)) null else names.firstNotNullOfOrNull { name -> ShopName.of(name)?.let { byShop[ShopName.id(it, incoming)] } }
+            return listOfNotNull(shop, ofSender(chat, counterparty)?.takeIf { it.second.spendCategory != null }).maxByOrNull { it.first.at }?.second?.spendCategory
+        }
     }
 
     /** Null = not read yet. Only a change of the index reads them, or old ones could come back after the user changed them. */
@@ -37,6 +58,18 @@ class MoneyBook(private val dao: MoneyDao, private val clock: AppClock) {
     suspend fun read() = Fixes(
         dao.corrections().mapNotNull { row -> correctionOf(row.json)?.let { row.fingerprint to it } }.toMap(HashMap()), dao.saved().mapNotNull { row -> correctionOf(row.json)?.let { row to it } },
     )
+
+    /** Also for what comes later about something that the user ignored. Leaves the accounts of this change as they are. */
+    suspend fun ignore(messages: Collection<Long>) {
+        if (messages.isEmpty()) return
+        for (message in messages) {
+            val old = dao.correction(message)
+            val fix = (correctionOf(old?.json) ?: Correction()).copy(notMoney = true, ignored = true)
+            val inherited = old == null && coroutineContext[RestoringMarks] != null
+            dao.put(CorrectionRow(message, correctionText(fix, inherited), clock.now()))
+        }
+        known = null
+    }
 
     /** Call after a correction was added or removed, and when a change failed. */
     fun forget() { known = null; before.clear(); accounts.clear() }
@@ -52,22 +85,29 @@ class MoneyBook(private val dao: MoneyDao, private val clock: AppClock) {
         if (fix?.notMoney == true || (fix == null && habit?.notMoney == true)) return null
         val amount = fix?.amount ?: read?.amount ?: return null
         val at = fix?.at ?: read?.moment(row.at) ?: row.at
+        val incoming = fix?.incoming ?: habit?.incoming ?: read?.incoming ?: false
+        val name = fix?.counterparty ?: habit?.counterparty ?: read?.counterparty
+        val learned = fixes.spend(row.chat, read?.counterparty, incoming, name, read?.counterparty)
         return MoneyRow(
             row = row.row,
             account = fix?.accountId?.value ?: habit?.accountId?.value ?: read?.let { accountId(row, it, insight.sender.sector) },
             amount = amount.minor, currency = amount.currency,
-            incoming = fix?.incoming ?: habit?.incoming ?: read?.incoming ?: false,
-            counterparty = fix?.counterparty ?: habit?.counterparty ?: read?.counterparty,
+            incoming = incoming,
+            counterparty = name,
             at = at,
-            spend = fix?.spendCategory ?: habit?.spendCategory ?: read?.spendCategory ?: "other",
+            spend = fix?.spendCategory ?: learned ?: read?.spendCategory ?: "other",
             // Without a sure direction it is in the list, but in no sum, and it pays no bill.
             status = (if (read?.directionSure == false && fix?.incoming == null && habit?.incoming == null) UNSURE else "") + (read?.status ?: Detail.Transaction.Status.DONE).name,
-            corrected = fix != null || habit != null,
+            corrected = fix != null || habit != null || learned != null,
             ending = (fix?.accountId ?: habit?.accountId)?.value?.substringAfterLast(':', "")?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: read?.accountEnding,
             reference = read?.reference, byBank = read?.teller != Detail.Transaction.Teller.OTHER,
             byHand = fix != null && (fix.amount != null || fix.incoming != null || fix.at != null || fix.accountId != null),
         )
     }
+
+    /** What the spending tabs sort by: the category of the payment, or what a message without a payment is about. The user's correction counts for both. */
+    fun spendOf(row: MessageRow, insight: SmsInsight?, fixes: Fixes): String? =
+        entryOf(row, insight, fixes)?.spend ?: if (row.outgoing) null else fixes.of(row.fingerprint)?.spendCategory ?: insight?.topic
 
     // ---- One payment, two messages: see `onePayment`
 
@@ -123,15 +163,48 @@ class MoneyBook(private val dao: MoneyDao, private val clock: AppClock) {
         accounts.clear()
     }
 
+    private fun accountId(row: MessageRow, insight: SmsInsight): String? {
+        val hint = insight.account
+        return when (val d = insight.detail) {
+            is Detail.Transaction -> accountId(row, d, insight.sender.sector)
+            is Detail.Bill -> d.accountEnding?.takeIf { d.minimumDue != null || hint.isFor(it) && (hint?.type == AccountType.CREDIT_CARD || hint?.type == AccountType.LOAN) }?.let { "${row.chat}:$it" }
+            is Detail.Balance -> known(row, d.accountEnding, insight.sender.sector)
+            else -> if (hint?.closed == true) known(row, hint.ending, insight.sender.sector) else null
+        }
+    }
+
     /** The account that a payment, a bill or a balance tells something about. The entry itself is stored by the caller. Then [close]. */
     suspend fun account(row: MessageRow, entry: MoneyRow?, insight: SmsInsight?) {
-        if (row.outgoing || insight == null) return
-        val hint = insight.account
+        if (row.outgoing || insight == null || row.fingerprint in fixes().ignored) return
+        val id = accountId(row, insight) ?: return
         when (val d = insight.detail) {
-            is Detail.Transaction -> if (entry != null) accountId(row, d, insight.sender.sector)?.let { account(it, row, d, insight) }
-            is Detail.Bill -> if (d.accountEnding != null && (d.minimumDue != null || hint.isFor(d.accountEnding) && (hint?.type == AccountType.CREDIT_CARD || hint?.type == AccountType.LOAN))) bill("${row.chat}:${d.accountEnding}", row, d, insight)
-            is Detail.Balance -> known(row, d.accountEnding, insight.sender.sector)?.let { id -> seen(id, row, insight, d.accountEnding).let { accounts[id] = it.balanced(d.balance, row.at) } }
-            else -> if (hint?.closed == true) known(row, hint.ending, insight.sender.sector)?.let { id -> accounts[id] = seen(id, row, insight, hint.ending) }
+            is Detail.Transaction -> if (entry != null) account(id, row, d, insight)
+            is Detail.Bill -> bill(id, row, d, insight)
+            is Detail.Balance -> accounts[id] = seen(id, row, insight, d.accountEnding).balanced(d.balance, row.at)
+            else -> accounts[id] = seen(id, row, insight, insight.account!!.ending)
+        }
+    }
+
+    /** After [close], replay just the affected accounts as in a full rebuild. An empty named account waits for its next message. */
+    suspend fun recount(changed: List<MessageRow>) {
+        val ids = changed.mapNotNull { row -> insightOf(row.insight)?.let { accountId(row, it) } }.distinct()
+        for (id in ids) {
+            val old = dao.account(id) ?: continue
+            dao.clearFacts(id)
+            val chat = id.substringBeforeLast(':')
+            var at = Long.MAX_VALUE
+            var row = Long.MAX_VALUE
+            while (true) {
+                val page = dao.accountMessages(chat, old.ending.orEmpty(), at, row)
+                for (message in page) {
+                    val insight = insightOf(message.insight) ?: continue
+                    if (accountId(message, insight) == id) account(message, entryOf(message, insight), insight)
+                }
+                if (page.size < 500) break
+                at = page.last().at
+                row = page.last().row
+            }
+            close()
         }
     }
 

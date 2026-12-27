@@ -13,6 +13,8 @@
     <string name="tel_category_spam">Spam</string>
     <string name="tel_category_other">Other</string>
     <string name="tel_channel_new">New messages</string>
+    <!-- The same words as settings_sticky -->
+    <string name="tel_channel_sticky">Sticky OTPs</string>
     <string name="tel_channel_scam">Scam warnings</string>
     <string name="tel_channel_reminders">Reminders</string>
     <string name="tel_channel_failed">Not sent</string>

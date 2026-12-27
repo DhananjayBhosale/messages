@@ -195,8 +195,8 @@ internal class TransactionReader {
     private val takenAlready = Rx("""తీసుకోబడింది|తీసుకోబడ్డాయి""", fold = true)
     private val returnedTo = Rx("""\breturned (?:back )?(?:to|in|into) your (?:[a-z]+ ){0,2}(?:a/?c|acc?t|account|card|wallet|bank)\b""")
     private val movedNext = Rx("""^[ ,]*(?:(?:has|have|is|was|were) )?(?:been )?(?:successfully )?(?:debited|deducted|charged|paid|spent|withdrawn|credited|refunded|kat|kaat)""")
-    private val asideBefore = Rx("""\b(?:discount|fees?|charges?|gst|igst|tax|stamp duty|duty|nav|mrp|bill|bill amount|bill value|order|order (?:value|total|amount)|cart value|fare|subtotal|saved|savings|outstanding|principal|unbilled|surcharge|tip|cap|(?:of|on|for|from|against) (?:your|an?|the)|earlier|commission|tds|price|worth|coupon|rate)(?: (?:of|is|was|incl|worth|amt|amount|applied|upto|up to|today))?[ :=(@-]*$""")
-    private val asideAfter = Rx("""^ ?(?:/-)? ?(?:(?:is |as |was )?(?:discount|off\b|saved|order\b|bill\b|fee\b|gst\b|charges?\b|delivery|convenience|coupon|tip\b|tha\b|thi\b)|(?:ki|ke|ka|wale) (?:chhoot|chhut|order|bill|discount|delivery)|[^.]{0,30}\bearlier\b|per unit)""")
+    private val asideBefore = Rx("""\b(?:discount|fees?|charges?|[cis]?gst|tax|stamp duty|duty|nav|mrp|bill|bill amount|bill value|order|order (?:value|total|amount)|cart value|fare|subtotal|saved|savings|outstanding|principal|unbilled|surcharge|tip|cap|(?:of|on|for|from|against) (?:your|an?|the)|earlier|commission|tds|price|worth|coupon|rate)(?: (?:of|is|was|incl|worth|amt|amount|applied|upto|up to|today))?[ :=(@-]*$""")
+    private val asideAfter = Rx("""^ ?(?:/-)? ?(?:(?:is |as |was )?(?:discount|off\b|saved|order\b|bill\b|fee\b|tax\b|[cis]?gst\b|charges?\b|delivery|convenience|coupon|tip\b|tha\b|thi\b)|(?:ki|ke|ka|wale) (?:chhoot|chhut|order|bill|discount|delivery)|[^.]{0,30}\bearlier\b|per unit)""")
     private val inRupees = Rx("""[ (/=~,-]*(?:(?:approx|equal to|equivalent|equiv|i\.e\.?|in|inr|about)[ .:]*)*""")
     private val maybe = Rx("""\b(?:if|agar|jar)\b|यदि|अगर|जर """)
     private val refundDone = Rx("""(?:has been|is|was) (?:credited|refunded|reversed)""")
@@ -308,7 +308,8 @@ internal class TransactionReader {
         return options.firstOrNull { it.money.currency == "INR" && it.start >= best.end && it.start - best.end <= 12 && inRupees.matches(m.low.substring(best.end, it.start)) } ?: best
     }
 
-    private fun isAside(m: Message, a: Amount): Boolean = !movedNext.containsMatchIn(m.f, m.after(a.end, 30)) && (asideBefore.containsMatchIn(m.f, m.before(a.start, 34)) || asideAfter.containsMatchIn(m.f, m.after(a.end, 34)))
+    /** A sum beside the payment: a fee, a tax, a discount, the price of the order. */
+    fun isAside(m: Message, a: Amount): Boolean = !movedNext.containsMatchIn(m.f, m.after(a.end, 30)) && (asideBefore.containsMatchIn(m.f, m.before(a.start, 34)) || asideAfter.containsMatchIn(m.f, m.after(a.end, 34)))
 
     private fun status(m: Message, event: Amount): Status {
         val done = doneAlready.containsMatchIn(m.f)
@@ -360,10 +361,10 @@ internal class TransactionReader {
 
     /** A shop from merchants.txt that is named after a lead word such as "at" or "to". */
     private fun shop(m: Message, event: Amount): Hit? =
-        m.hits.all(Tag.SHOP).filter { m.data.shops[it.value].name != null }.firstOrNull { h ->
+        m.hits.all(Tag.SHOP).filter { m.data.shops[it.value].name != null && !SpendRules.isAside(m, it) }.firstOrNull { h ->
             val lead = m.before(h.start, 28)
             LEADS.any { lead.endsWith(it) } || vpa.findAll(m.f).any { it.range.first <= h.start && h.end <= it.range.last + 1 }
-        } ?: m.hits.all(Tag.SHOP).firstOrNull { h -> m.data.shops[h.value].name != null && kotlin.math.abs(h.start - event.end) < 90 && !ownName(m, h) }
+        } ?: m.hits.all(Tag.SHOP).firstOrNull { h -> m.data.shops[h.value].name != null && kotlin.math.abs(h.start - event.end) < 90 && !ownName(m, h) && !SpendRules.isAside(m, h) }
 
     /** The sender's own name in its footer is not the shop. */
     private fun ownName(m: Message, h: Hit): Boolean {
@@ -420,6 +421,7 @@ internal class TransactionReader {
 
     fun category(m: Message, incoming: Boolean, instrument: String?, name: String?, shopHit: Hit?): String {
         val shops = m.hits.all(Tag.SHOP).filter { !ownName(m, it) }.map { m.data.shops[it.value].category }
+        if (SpendRules.isCardBill(m) && !m.has(Tag.TXN_REFUND, Tag.TXN_CASHBACK)) return "Bills"
         if (incoming) {
             if (m.has(Tag.TXN_CASHBACK) || "Cashback" in shops) return "Cashback"
             if (m.has(Tag.TXN_REFUND)) return "Refund"
@@ -427,13 +429,8 @@ internal class TransactionReader {
             return when (instrument) { "UPI" -> "UPI"; "NEFT", "IMPS", "RTGS", "Net Banking" -> "Transfer"; else -> "Other" }
         }
         if (instrument == "ATM") return "Cash"
-        shopHit?.let { return m.data.shops[it.value].category }
-        if (name != null) {
-            val low = Folded.plain(name)
-            m.data.index.find(low).all(Tag.SHOP).lastOrNull()?.let { return m.data.shops[it.value].category }
-        }
-        shops.firstOrNull { it !in INCOME || it == "SIP/Investment" }?.let { return it }
-        m.sender.brand?.let { b -> SECTOR_CATEGORY[b.sector]?.let { return it } }
+        val said = shopHit?.let { SpendRules.ofShop(m, it) } ?: name?.let { SpendRules.ofName(it, m.data) } ?: SpendRules.ofTrade(m) ?: SpendRules.ofText(m, name != null) { ownName(m, it) } ?: SpendRules.ofSender(m)
+        if (said != null) return said
         return when (instrument) { "UPI" -> "UPI"; "NEFT", "IMPS", "RTGS", "Net Banking" -> "Transfer"; else -> "Other" }
     }
 
@@ -441,7 +438,7 @@ internal class TransactionReader {
         private val LEADS = listOf(" at ", " to ", " on ", " for ", "\nat ", "\nto ", "towards ", "info: ", "info:", " from ", "via ", "vpa ", "/", " your ", "of ", "-", ": ")
         private val NOT_SHOPS = setOf("UPI", "FAILED", "ATM", "IMPS", "NEFT", "RTGS", "REF", "TXN", "UTR", "RRN", "XX", "A", "AC", "RS", "INR", "SMS", "EMI", "OTP", "AUTOPAY", "NACH", "SUCCESS", "PENDING", "DECLINED", "DEBIT", "CREDIT", "CARD", "BANK", "BHIM", "AM", "PM", "IOB", "BOB", "BOI", "PNB", "SBI", "HDFC", "ICICI", "AXIS", "KOTAK", "MANDATE", "ID", "NO", "BAL", "AVL", "APP", "KYC", "POS", "DATE", "REFUND", "REVERSED", "INFO", "CALL")
         private val NOT_NAMES = listOf("end ", "stop", "opt out", "your", "a/c", "upi", "report", "block", "sms", "call", "rs", "inr", "beneficiary", "linked", "ref", "txn", "avl", "the ", "alert", "statement", "trf", "neft", "imps", "rtgs", "credit card", "debit card", "sms ", "dispute", "xx", "date", "successful", "processing", "insufficient", "low balance", "technical", "autopay", "wallet", "savings", "mandate", "ac ", "acct", "mob bk", "net banking", "internet banking", "clearing", "cash", "customer")
-        private val INCOME = setOf("Salary", "Interest", "Commission", "Gifts & Rewards", "Refund", "Cashback", "Business", "SIP/Investment")
+        private val INCOME = SpendRules.INCOME + setOf("Gifts & Rewards", "Business", "SIP/Investment")
         val SECTOR_CATEGORY = mapOf(
             "telecom" to "Bills", "broadband" to "Bills", "dth" to "Bills", "power" to "Bills", "gas" to "Bills", "water" to "Bills", "insurance" to "Bills",
             "shop" to "Shopping", "tech" to "Shopping", "grocery" to "Groceries", "food" to "Food", "travel" to "Travel", "rail" to "Travel", "air" to "Travel", "bus" to "Travel",
@@ -573,16 +570,17 @@ internal class BillReader {
     fun category(m: Message): String {
         val sector = m.sender.brand?.sector
         val shops = m.hits.all(Tag.SHOP).map { m.data.shops[it.value].category }
+        val sells = SpendRules.ofSender(m)
         val loan = m.has(Tag.BILL_WORD) && loanWord.containsMatchIn(m.f) && !m.has(Tag.BILL_CARD)
         return when {
             loan || sector == "loan" -> "EMI/Loan"
             sector == "telecom" && planWord.containsMatchIn(m.f) && !m.low.contains("postpaid") && !m.low.contains("bill") -> "Recharge"
-            sector != null && TransactionReader.SECTOR_CATEGORY.containsKey(sector) -> TransactionReader.SECTOR_CATEGORY.getValue(sector)
+            sells != null -> sells
             m.has(Tag.BILL_CARD) && sector in listOf("bank", "card") -> "Bills"
             "Education" in shops || m.has(Tag.SERVICE_SCHOOL) && feeWord.containsMatchIn(m.f) -> "Education"
             "Rent" in shops || m.low.contains("maintenance") -> "Rent"
             "SIP/Investment" in shops -> "SIP/Investment"
-            else -> "Bills"
+            else -> SpendRules.ofText(m, false) { false } ?: "Bills"
         }
     }
 

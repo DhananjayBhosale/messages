@@ -1,5 +1,7 @@
 package com.dhananjaytech.messages.backup
 
+import android.Manifest
+import android.app.AppOpsManager
 import android.app.Application
 import android.app.role.RoleManager
 import android.content.ContentProvider
@@ -12,6 +14,7 @@ import android.database.MatrixCursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import com.dhananjaytech.messages.backup.format.BackupReader
 import com.dhananjaytech.messages.backup.restore.Restorer
 import com.dhananjaytech.messages.backup.store.AndroidMessageStore
@@ -35,6 +38,7 @@ import java.io.File
 import java.io.InputStream
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 /** The real queries against a small copy of Android's telephony provider (its tables, addresses and part files). */
@@ -51,6 +55,7 @@ class AndroidMessageStoreTest {
             Robolectric.buildContentProvider(FakeTelephony::class.java).create(ProviderInfo().also { it.authority = authority }).get().db = provider.db
         }
         ShadowTelephony.ShadowSms.setDefaultSmsPackage(app.packageName)
+        shadowOf(app).grantPermissions(Manifest.permission.READ_SMS)
         provider.noAddresses = false
         provider.refuse = null
         store = AndroidMessageStore(app)
@@ -153,6 +158,34 @@ class AndroidMessageStoreTest {
         assertEquals(true, store.canWrite())
         ShadowTelephony.ShadowSms.setDefaultSmsPackage("com.example.other")
         assertEquals(false, store.canWrite())
+    }
+
+    private object NoParts : PartSource { override suspend fun next() = null }
+
+    private fun noReadIsAnswered(problem: BackupProblem) = runBlocking {
+        for (read in listOf<suspend () -> Unit>({ store.counts() }, { store.readSms { } }, { store.readMms { } }, { store.openPart(1) }, { store.insertSms(listOf(sms(1))) }, { store.insertMms(mms(1), NoParts) })) {
+            assertEquals(problem, assertFailsWith<BackupException> { read() }.problem)
+        }
+    }
+
+    @Test fun `only the default app reads, from the moment another app takes the place`() {
+        assertEquals(0, store.counts().sms)
+        ShadowTelephony.ShadowSms.setDefaultSmsPackage("com.example.other")
+        noReadIsAnswered(BackupProblem.NOT_DEFAULT_APP)
+        ShadowTelephony.ShadowSms.setDefaultSmsPackage(app.packageName)
+        assertEquals(0, store.counts().sms)
+    }
+
+    @Test fun `a permission that was taken away is an error and not an empty phone`() {
+        assertEquals(0, store.counts().sms)
+        shadowOf(app).denyPermissions(Manifest.permission.READ_SMS)
+        noReadIsAnswered(BackupProblem.SMS_ACCESS_OFF)
+        shadowOf(app).grantPermissions(Manifest.permission.READ_SMS)
+        shadowOf(app.getSystemService(AppOpsManager::class.java)).setMode(AppOpsManager.OPSTR_READ_SMS, Process.myUid(), app.packageName, AppOpsManager.MODE_IGNORED)
+        noReadIsAnswered(BackupProblem.SMS_ACCESS_OFF)
+        // As on Android 16: the role is held, and the old question has no answer.
+        askWith(role = true, oldAnswer = null)
+        noReadIsAnswered(BackupProblem.SMS_ACCESS_OFF)
     }
 
     /** Android 16 gives no package while one app-op of the default app is not "allow", also when the app holds the role. */

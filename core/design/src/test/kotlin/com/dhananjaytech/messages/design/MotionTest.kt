@@ -124,7 +124,7 @@ class MotionTest {
             AppTheme(spec.copy(motion = MotionLevel.Off)) { CompositionLocalProvider(LocalMotion provides AppMotion(MotionLevel.Full, 1f)) {
                 wave = rememberColorWave()
                 scope = rememberCoroutineScope()
-                Page { Column(Modifier.colorWave(wave).padding(13.dp)) { CodeTicket("₹2,499 at Myntra", "482 916", "HDFC Bank", {}); AppButton("Send", {}, Modifier.fillMaxWidth()) } }
+                Page { Column(Modifier.colorWave(wave).padding(13.dp)) { CodeTicket(MyntraPay, "482 916", "HDFC Bank", {}); AppButton("Send", {}, Modifier.fillMaxWidth()) } }
             } }
         }
         rule.waitForIdle()

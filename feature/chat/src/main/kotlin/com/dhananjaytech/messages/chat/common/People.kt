@@ -133,10 +133,10 @@ internal fun PeopleSheet(
             return@AppSheet
         }
         AppCard(Modifier.padding(top = 12.dp)) {
-            if (number != null) NumberRow(number, { closer.close { onNumber?.invoke(number) } })
-            now.people.forEachIndexed { i, person -> PersonRow(person, { closer.close { onPerson(person) } }, divider = i > 0 || number != null) }
+            if (number != null) NumberRow(number, { closer.act { onNumber?.invoke(number) } })
+            now.people.forEachIndexed { i, person -> PersonRow(person, { closer.act { onPerson(person) } }, divider = i > 0 || number != null) }
             groups.forEachIndexed { i, chat ->
-                GroupRow(chat, { closer.close { onGroup?.invoke(chat) } }, divider = i > 0 || now.people.isNotEmpty() || number != null)
+                GroupRow(chat, { closer.act { onGroup?.invoke(chat) } }, divider = i > 0 || now.people.isNotEmpty() || number != null)
             }
         }
     }

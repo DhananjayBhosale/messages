@@ -49,6 +49,7 @@
             </intent-filter>
         </service>
 
+        <service android:name=".notify.BannerJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".send.ResultReceiver" android:exported="false" />
         <receiver android:name=".notify.ButtonReceiver" android:exported="false" />
         <receiver android:name=".alarm.AlarmReceiver" android:exported="false" />

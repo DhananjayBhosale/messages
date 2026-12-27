@@ -1,7 +1,6 @@
 package com.dhananjaytech.messages.settings
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,8 +41,8 @@ import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.RoundButton
 import com.dhananjaytech.messages.design.component.TileTint
 import com.dhananjaytech.messages.design.icon.LineIcons
-import com.dhananjaytech.messages.design.motion.Curves
 import com.dhananjaytech.messages.design.motion.PulseRing
+import com.dhananjaytech.messages.design.motion.Springs
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.HealthResult
 
@@ -53,18 +53,19 @@ internal fun ProgressPill(phase: String, done: Int, total: Int, modifier: Modifi
     val motion = AppTheme.motion
     val share = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
     val fill = remember { Animatable(share) }
-    LaunchedEffect(share) { fill.animateTo(share, motion.tween(180, easing = Curves.Fill)) }
+    // A spring keeps its speed when the next report comes, so the fill does not stop at each one.
+    LaunchedEffect(share, motion.level) { fill.animateTo(share, motion.spring(Springs.Card)) }
     Row(
         modifier
             .fillMaxWidth()
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(22.dp))
             .drawBehind {
                 drawRect(colors.track)
                 val width = size.width * fill.value
                 drawRect(colors.accent.copy(alpha = 0.3f), Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f, 0f), Size(width, size.height))
             }
             .heightIn(min = 44.dp)
-            .padding(start = 20.dp, end = 4.dp),
+            .padding(start = 20.dp, end = if (onCancel == null) 20.dp else 4.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
         AppText(
@@ -90,13 +91,16 @@ internal fun JobButton(
     val motion = AppTheme.motion
     AnimatedContent(
         job, modifier.fillMaxWidth(),
-        transitionSpec = { fadeIn(motion.fade(120)) togetherWith fadeOut(motion.fade(120)) using SizeTransform(clip = false) },
+        transitionSpec = { fadeIn(motion.fade(120)) togetherWith fadeOut(motion.fade(120)) using null },
         label = "job",
     ) { face ->
+        // The face that fades away does nothing any more.
+        val start = { if (face == job) onStart() }
+        val cancel = { if (face == job) onCancel() }
         when (face) {
-            JobPhase.READY -> AppButton(text, onStart, Modifier.fillMaxWidth(), enabled = enabled)
-            JobPhase.STARTING -> ProgressPill(stringResource(R.string.settings_starting), 0, 0, onCancel = onCancel)
-            JobPhase.RUNNING -> ProgressPill(phase, done, total, onCancel = onCancel)
+            JobPhase.READY -> AppButton(text, start, Modifier.fillMaxWidth(), enabled = enabled)
+            JobPhase.STARTING -> ProgressPill(stringResource(R.string.settings_starting), 0, 0, onCancel = cancel)
+            JobPhase.RUNNING -> ProgressPill(phase, done, total, onCancel = cancel)
             JobPhase.DONE -> DonePill(doneText)
         }
     }

@@ -48,6 +48,7 @@ import com.dhananjaytech.messages.design.component.tap
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
+import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.Repeat
 import com.dhananjaytech.messages.plan.R
@@ -63,11 +64,11 @@ import java.time.ZonedDateTime
 
 /** Everything that can be changed on a reminder. The same in the sheet and on the page. */
 @Composable
-internal fun EditFields(graph: AppGraph, form: EditForm, now: Long, clock: () -> Long, dates: Dates, openMessage: (() -> Unit)?) {
+internal fun EditFields(graph: AppGraph, form: EditForm, now: Long, clock: () -> Long, dates: Dates, openMessage: ((MessageId) -> Unit)?) {
     val today = remember(now) { dates.date(now) }
     val start = form.start
     var asking by rememberSaveable { mutableStateOf<String?>(null) }
-    if (openMessage != null) FieldButton(LineIcons.Message, stringResource(R.string.plan_open_message), openMessage) { AppIcon(LineIcons.ChevronRight, size = 18.dp) }
+    if (!start.isNew) SourceSms(graph, start, dates, openMessage)
     Field(stringResource(R.string.plan_title)) {
         val hint = stringResource(R.string.plan_title)
         AppTextField(

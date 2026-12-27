@@ -276,12 +276,14 @@ internal class StateShots : Stage() {
     @Test fun backupRunning() = backup("state_backup_running") { signedIn(); flow.value = flow.value.copy(running = BackupProgress(false, BackupTarget.LOCAL_FILE, 3120, 9800)) }
     @Test fun backupRunningBig() = backup("state_backup_running_big", look = Look.BIG) { flow.value = flow.value.copy(running = BackupProgress(false, BackupTarget.LOCAL_FILE, 3120, 9800)) }
     @Test fun restoreRunning() = backup("state_restore_running", look = Look.DARK) { signedIn(); flow.value = flow.value.copy(running = BackupProgress(true, BackupTarget.LOCAL_FILE, 6000, 9800)) }
-    @Test fun backupDrive() = backup("state_backup_drive", look = Look.DARK) { signedIn() }
+    @Test fun backupDrive() = backup("state_backup_drive", used.copy(backup = used.backup.copy(encrypt = true)), Look.DARK) { signedIn() }
     @Test fun backupError() = backup("state_backup_error") { signedIn(); flow.value = flow.value.copy(error = BackupError.SIGN_IN_NEEDED) }
     private fun SpyBackup.bothFailed() { signedIn(); failed(BackupTarget.LOCAL_FILE, BackupError.FOLDER_LOST); failed(BackupTarget.GOOGLE_DRIVE, BackupError.NO_SPACE) }
     @Test fun backupErrors() = backup("state_backup_errors") { bothFailed() }
     @Test fun backupErrorsDark() = backup("state_backup_errors_dark", look = Look.DARK) { bothFailed() }
     @Test @Config(qualifiers = "w320dp-h1400dp-xhdpi") fun backupErrorsBig() = backup("state_backup_errors_big_320", look = Look.BIG) { bothFailed() }
+    @Test fun backupNotDefault() = backup("state_backup_not_default") { failed(BackupTarget.LOCAL_FILE, BackupError.NOT_DEFAULT_APP) }
+    @Test fun backupNoAccess() = backup("state_backup_no_access") { failed(BackupTarget.LOCAL_FILE, BackupError.SMS_ACCESS_OFF) }
     @Test fun backupWaiting() = backup("state_backup_waiting") { signedIn(); waits(WaitingBackup(BackupTarget.GOOGLE_DRIVE, 0, 62)) }
     @Test fun backupWaitingDark() = backup("state_backup_waiting_dark", look = Look.DARK) { signedIn(); waits(WaitingBackup(BackupTarget.LOCAL_FILE, 0, 50), WaitingBackup(BackupTarget.GOOGLE_DRIVE, 0, 62)) }
     @Test fun backupWaitingBig() = backup("state_backup_waiting_big", used.copy(backup = used.backup.copy(schedule = BackupSchedule.OFF)), Look.BIG) { signedIn(); waits(WaitingBackup(BackupTarget.LOCAL_FILE, 0, 50), WaitingBackup(BackupTarget.GOOGLE_DRIVE, 0, 62)) }
@@ -321,6 +323,16 @@ internal class StateShots : Stage() {
         sheet("part_restore") { RestoreBody("content://x", g.backup, rememberTimes(g.clock, null), g.clock.now(), true, {}) {} }
     }
 
+    @Test fun previewNotDefault() {
+        val g = graph()
+        sheet("part_restore_not_default") { RestoreBody("content://x", g.backup, rememberTimes(g.clock, null), g.clock.now(), false, {}) {} }
+    }
+
+    @Test fun previewNoAccess() {
+        val g = SpiedGraph(graph()).also { it.backup.unreadable = BackupError.SMS_ACCESS_OFF }
+        sheet("part_restore_no_access") { RestoreBody("content://x", g.backup, rememberTimes(g.clock, null), g.clock.now(), true, {}) {} }
+    }
+
     @Test fun previewLocked() {
         val g = SpiedGraph(graph()).also { it.backup.locked = "right" }
         sheet("part_restore_locked") { RestoreBody("content://x", g.backup, rememberTimes(g.clock, null), g.clock.now(), true, {}) {} }
@@ -339,6 +351,15 @@ internal class StateShots : Stage() {
         sheet(name, look) { DriveCopies(g.backup, rememberSafeWrites(rememberToastState()), rememberTimes(g.clock, null), g.clock.now(), {}, {}) }
     }
 
+    @Test fun drivePassword() { val g = graph(); sheet("part_drive_password") { DrivePassword(g.backup) {} } }
+    @Test fun drivePasswordBig() { val g = graph(); sheet("part_drive_password_big", Look.BIG) { DrivePassword(g.backup) {} } }
+    @Test fun driveQuestion() = sheet("part_drive_question") { DriveQuestion(signedIn = false) {} }
+    @Test fun driveDeleteAll() {
+        val g = SpiedGraph(graph()).also { it.backup.twoPhones() }
+        show(Look.LIGHT) { Box(Modifier.fillMaxSize().background(AppTheme.colors.background).padding(16.dp)) { DriveCopies(g.backup, rememberSafeWrites(rememberToastState()), rememberTimes(g.clock, null), g.clock.now(), {}, {}) } }
+        tap("Delete all backups on Google Drive")
+        shoot("dialog_drive_delete_all")
+    }
     @Test fun driveCopies() = copies("part_drive_copies") { twoPhones() }
     @Test fun driveCopiesDark() = copies("part_drive_copies_dark", Look.DARK) { twoPhones() }
     @Test fun driveCopiesBig() = copies("part_drive_copies_big", Look.BIG) { twoPhones() }

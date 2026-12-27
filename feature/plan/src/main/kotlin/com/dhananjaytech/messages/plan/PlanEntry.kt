@@ -43,10 +43,11 @@ fun RemindersScreen(
     onScrolled: (down: Boolean) -> Unit = {},
 ) = RemindersPage(graph, nav, modifier, contentPadding, onScrolled)
 
-/** Add or edit. Both ids null = an empty new reminder; [fromMessage] = a new reminder filled from that message. */
+/** Add or edit. Both ids null = an empty new reminder; [fromMessage] = a new reminder filled from that message. [openMessage] opens the SMS that stands on it. */
 @Composable
-fun ReminderEditScreen(graph: AppGraph, back: () -> Unit, modifier: Modifier = Modifier, reminderId: ReminderId? = null, fromMessage: MessageId? = null) =
-    EditPage(graph, back, modifier, reminderId, fromMessage)
+fun ReminderEditScreen(
+    graph: AppGraph, back: () -> Unit, modifier: Modifier = Modifier, reminderId: ReminderId? = null, fromMessage: MessageId? = null, openMessage: ((MessageId) -> Unit)? = null,
+) = EditPage(graph, back, modifier, reminderId, fromMessage, openMessage)
 
 @Composable
 fun MoneyScreen(

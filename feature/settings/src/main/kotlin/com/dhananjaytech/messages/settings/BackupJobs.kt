@@ -30,8 +30,9 @@ internal class JobNews {
     var saved by mutableStateOf(false)
     var restored by mutableStateOf<ImportResult?>(null)
     var fromBackup by mutableStateOf(false)
-    var withSettings = true
     var seen by mutableStateOf<BackupError?>(null)
+    /** The last file came through "Import", so its error is about that file. */
+    var importing by mutableStateOf(false)
 }
 
 /** Only for the main thread. */
@@ -53,6 +54,7 @@ internal class BackupJobs(
     val fromBackup get() = news.fromBackup
     /** The error that the user has already read in a sheet or put away. The same one from a new job counts as new. */
     val seen get() = news.seen
+    val importing get() = news.importing
 
     private fun lastAt(target: BackupTarget) = backup.state.value.run { if (target == BackupTarget.LOCAL_FILE) lastLocalAt else lastDriveAt }
 
@@ -68,8 +70,8 @@ internal class BackupJobs(
                 backup.backUp(target)
                 // Cancelled in the meantime: there is nothing to celebrate.
                 if (news.backup !== run) return@write
-                // An older copy may be finished while the new one stopped on its way.
-                if (lastAt(target) == before || backup.state.value.waiting.any { it.target == target }) good = false
+                // An older copy may be finished while the new one stopped on its way, or could not even begin.
+                if (lastAt(target) == before || backup.state.value.run { waiting.any { it.target == target } || errors[target] != null }) good = false
             }
             news.backup = null
             if (!good) return@write
@@ -79,11 +81,10 @@ internal class BackupJobs(
     }
 
     /** Without [withSettings] a stopped restore keeps the choice that the user made for it. */
-    fun restore(withSettings: Boolean = news.withSettings) {
+    fun restore(withSettings: Boolean? = null) {
         val run = Any()
-        news.withSettings = withSettings
         news.restore = run
-        news.seen = null
+        forgetSeen()
         writes.write(onFull = { if (news.restore === run) news.restore = null }) {
             backup.startRestore(withSettings)
             // Cancelled in the meantime, and perhaps started again.
@@ -105,7 +106,10 @@ internal class BackupJobs(
     fun tickSeen() { news.saved = false }
     fun errorSeen() { news.seen = backup.state.value.error }
     /** Another job begins, and its error is a new one. */
-    fun forgetSeen() { news.seen = null }
+    fun forgetSeen(importing: Boolean = false) { news.seen = null; news.importing = importing }
+
+    /** A backup is about to be read for a restore. */
+    fun preparing() { news.importing = false }
 
     fun cancel() {
         news.backup = null

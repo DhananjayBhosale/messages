@@ -62,12 +62,16 @@ internal data class RowUi(
     /** A number that can be called; null for companies. */
     val phone: String? = null,
     val company: Boolean = false,
+    /** A company with a chat in every tab it writes for. A person, a group and a short number have one chat. */
+    val split: Boolean = false,
     /** Bin only: days until it is gone. */
     val daysLeft: Int? = null,
     /** A payment or a bill without readable facts: gone as a whole while Money is locked. */
     val money: Boolean = false,
     /** The same row without amounts, for the lock on Money. Null when that lock is not used. */
     val quiet: RowUi? = null,
+    /** The user's own words, a draft or a sent message, that may hold a code: not for a screen that is shared. */
+    val secret: Boolean = false,
     /** A lock hides the words. */
     val locked: Boolean = false,
     /** When the last message came. */

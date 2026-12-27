@@ -89,8 +89,30 @@ class GroupTest {
         send(chat); oneMms()
     }
 
+    @Test fun `the screen said separate messages - the setting that arrives after the tap makes no group`() {
+        val chat = ports.group(ASHA, RAVI)
+        setting(true)
+        runBlocking { composer.send(SendRequest(chat.id, "Me", SimId(1), asGroup = false)) }
+        smsToEach()
+    }
+
+    @Test fun `the user chose one group message on the page - the setting stays off`() {
+        val chat = ports.group(ASHA, RAVI)
+        runBlocking { composer.send(SendRequest(chat.id, "Me", SimId(1), asGroup = true)) }
+        oneMms()
+        assertFalse(ports.settingsState.value.sending.groupAsMms)
+    }
+
     @Test fun `with a file it is always one MMS`() {
         assertTrue(cost(null, files = 1)); assertTrue(composer.cost("", 1, 1).asMms)
+    }
+
+    @Test fun `the screen said separate messages - a group that talks by MMS gets nothing before the user knows`() {
+        val chat = pictureTo(own, RAVI)
+        assertTrue(runCatching { runBlocking { composer.send(SendRequest(chat.id, "Me", SimId(1), asGroup = false)) } }.isFailure)
+        assertTrue(radio.sent.isEmpty() && radio.mms.isEmpty())
+        assertTrue(cost(chat), "the next look says so")
+        send(chat); oneMms()
     }
 
     // ---- An answer in a group MMS

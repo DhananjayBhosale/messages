@@ -168,6 +168,27 @@ class ReadGapsTest : DataTest() {
         return group
     }
 
+    @Test fun aDeliveredPictureMessageSaysSoAlsoAfterTheAppWasOpenedAgain() = test {
+        val chat = phone.thread(asha)
+        phone.db.execSQL("INSERT INTO mms(_id, thread_id, date, msg_box, m_type, read, sub_id) VALUES(50, $chat, ${NOW / 1000}, 2, 128, 1, 1)")
+        phone.db.execSQL("INSERT INTO addr VALUES(50, '$asha', 151)")
+        phone.db.execSQL("INSERT INTO part(mid, ct, text) VALUES(50, 'text/plain', 'our garden')")
+        suspend fun state() = texts(inbox().single()).single().state
+        data.syncer.sync()
+        assertEquals(DeliveryState.SENT, state())
+        // What :core:telephony writes when the report comes.
+        phone.db.execSQL("UPDATE mms SET st = 129 WHERE _id = 50")
+        data.syncer.sync()
+        assertEquals(DeliveryState.DELIVERED, state())
+        data.syncer.syncIds(Source.MMS, listOf(50))
+        data.syncer.sync()
+        assertEquals(DeliveryState.DELIVERED, state())
+        // A message that could not be sent stays that, whatever the column says.
+        phone.db.execSQL("UPDATE mms SET msg_box = 5 WHERE _id = 50")
+        data.syncer.sync()
+        assertEquals(DeliveryState.FAILED, state())
+    }
+
     @Test fun f08_whenTheVisibleCopyGoesAnotherIsShown() = test {
         twoCopies()
         data.syncer.sync()

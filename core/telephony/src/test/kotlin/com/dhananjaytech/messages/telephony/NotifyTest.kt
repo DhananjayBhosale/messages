@@ -24,6 +24,7 @@ import com.dhananjaytech.messages.model.settings.NotificationSettings
 import com.dhananjaytech.messages.model.settings.NotifyMode
 import com.dhananjaytech.messages.telephony.Phone.Companion.ASHA
 import com.dhananjaytech.messages.telephony.Phone.Companion.RAVI
+import com.dhananjaytech.messages.telephony.notify.ButtonPress
 import com.dhananjaytech.messages.telephony.notify.CopyActivity
 import com.dhananjaytech.messages.telephony.notify.Notifier
 import kotlinx.coroutines.runBlocking
@@ -110,6 +111,18 @@ class NotifyTest {
         eventually("two") { phone.radio.sent.size == 2 }
     }
 
+    /** "Aa" and "BB" have the same hashCode, and the second one was shown as sent but never went out. */
+    @Test fun `two different answers both go out, the same tap twice sends once`() {
+        ports.names[ASHA] = "Asha"
+        receive("Which seat?")
+        val asked = only
+        tap("Reply", asked, "Aa"); tap("Reply", asked, "Aa"); tap("Reply", asked, "BB")
+        eventually("both") { phone.radio.sent.size == 2 }
+        Thread.sleep(200)
+        assertEquals(setOf("Aa", "BB"), phone.radio.sent.map { it.parts.joinToString("") }.toSet())
+        assertEquals(2, phone.radio.sent.size, "the same tap twice sends once")
+    }
+
     @Test fun `companies have no reply field`() {
         receive("Hello", from = "JD-HDFCBK-S")
         assertEquals(listOf("Mark read"), only.buttons())
@@ -155,14 +168,33 @@ class NotifyTest {
     @Test fun `copy - the code without the space, marked as sensitive`() {
         receive(code, from = "JD-SWIGGY-T")
         tap("Copy")
+        eventually("copied") { phone.app.getSystemService(ClipboardManager::class.java).hasPrimaryClip() }
         val clip = phone.app.getSystemService(ClipboardManager::class.java).primaryClip!!
         assertEquals("482916", clip.getItemAt(0).text.toString())
         assertTrue(clip.description.extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE))
-        eventually("says so") { only.buttons().first() == "Copied" }
+        eventually("gone, and its group line too") { manager.activeNotifications.isEmpty() }
         eventually("read") { phone.store.rows("sms").single()["read"] == "1" }
-        runBlocking { phone.telephony.start() }
-        assertEquals(1, phone.shown.size, "stays for a moment")
-        assertTrue(only.timeoutAfter > 0)
+    }
+
+    @Test fun `the text is switched off again - the words of a reply go too`() {
+        notifications { it.copy(preview = false) }
+        receive("Dinner at 8?")
+        notifications { it.copy(preview = true) }
+        tap("Reply", only, text = "Yes")
+        eventually("answered") { "Yes" in only.words() }
+        notifications { it.copy(preview = false) }
+        phone.telephony.start()
+        eventually("covered") { phone.shown.none { "Yes" in it.notification.words() } }
+    }
+
+    @Test fun `the text is switched off - no button brings the words back`() {
+        receive("Dinner at 8?")
+        val before = only
+        // Nobody has told the notifications yet: the telephony was not started here.
+        notifications { it.copy(preview = false) }
+        assertTrue("Dinner" in only.words())
+        tap("Reply", before, text = "Yes")
+        eventually("covered") { !Regex("Dinner|Yes").containsMatchIn(only.words()) }
     }
 
     @Test fun `copy through the invisible window`() {
@@ -173,7 +205,7 @@ class NotifyTest {
         assertEquals("482916", phone.app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
         assertTrue(window.get().isFinishing)
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        eventually("says so") { only.buttons().first() == "Copied" }
+        eventually("gone") { phone.shown.isEmpty() }
     }
 
     @Test fun `codes hidden on the lock screen`() {
@@ -201,6 +233,19 @@ class NotifyTest {
         lock(false)
         phone.app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
         eventually("shown after the unlock") { only.text() == code }
+    }
+
+    @Test fun `a message with two possible codes is hidden on the lock screen, also under a later one`() {
+        notifications { it.copy(lockScreen = LockScreenText.HIDE_CODES) }
+        lock(true)
+        receive("Use one of the codes 482916 or 733104", from = "JD-SWIGGY-T")
+        assertFalse("482" in only.words(), only.words())
+        receive("Thank you", from = "JD-SWIGGY-T")
+        assertFalse("482" in only.words(), only.words())
+        lock(false)
+        phone.app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        eventually("both") { only.lines() == listOf("Use one of the codes 482916 or 733104", "Thank you") }
+        assertEquals(Notification.VISIBILITY_SECRET, only.visibility)
     }
 
     @Test fun `hidden messages of one chat are all there after the unlock`() {
@@ -241,6 +286,33 @@ class NotifyTest {
 
     // ---- Bills, parcels, scams
 
+    @Test fun `a follow-up inherits Ignore when indexed and gets only a message notification`() {
+        notifications { it.copy(buttons = listOf(NotificationButton.REMIND, NotificationButton.MARK_READ)) }
+        ports.ignored = { it in ports.indexed.keys }
+        receive("bill of 699", from = "JD-AIRTEL-T")
+        assertEquals(listOf("bill of 699"), only.lines())
+        assertEquals(listOf("Mark read"), only.buttons())
+    }
+
+    @Test fun `a failed or slow Ignore lookup still shows the message`() {
+        ports.ignored = { error("unavailable") }
+        receive("bill of 699", from = "JD-AIRTEL-T")
+        assertEquals(listOf("bill of 699"), only.lines())
+        ports.ignored = { kotlinx.coroutines.awaitCancellation() }
+        receive("bill of 700", from = "JD-AIRTEL-T")
+        assertEquals(listOf("bill of 699", "bill of 700"), only.lines())
+    }
+
+    @Test fun `Ignore after Remind me prevents an old time button creating a reminder`() = runBlocking {
+        phone.deliver(phone.sms("bill of 699", "JD-AIRTEL-T"))
+        phone.telephony.buttons.press(assertNotNull(ButtonPress.read(only.intentOf("Remind me"))))
+        val tomorrow = assertNotNull(ButtonPress.read(only.intentOf(only.buttons().last())))
+        ports.ignored = { true }
+        phone.telephony.buttons.press(tomorrow)
+        assertTrue(ports.remindersState.value.isEmpty())
+        assertEquals("0", phone.store.rows("sms").single()["read"])
+    }
+
     @Test fun `a bill - paid`() {
         receive("bill of 699", from = "JD-AIRTEL-T")
         assertEquals("Airtel · ₹699", only.title())
@@ -262,11 +334,49 @@ class NotifyTest {
         eventually("says so") { only.text() == "Reminder set, 26 Dec" }
     }
 
+    private fun localTime(day: Int, hour: Int, minute: Int = 0) = java.time.LocalDateTime.of(2026, 12, day, hour, minute).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    @Test fun `remind me tonight - and when the evening came in the meantime, tomorrow morning, which it also says`() {
+        for ((tapped, expected, says) in listOf(
+            Triple(localTime(25, 19, 58), localTime(25, 20), "25 Dec"),
+            // It would be over before it is stored.
+            Triple(localTime(25, 19, 59) + 30_000, localTime(26, 9), "26 Dec"),
+            Triple(localTime(25, 21), localTime(26, 9), "26 Dec"),
+            // The question stood there over midnight.
+            Triple(localTime(26, 0, 10), localTime(26, 20), "26 Dec"),
+        )) {
+            manager.cancelAll()
+            ports.remindersState.value = emptyList()
+            phone.time = localTime(25, 18)
+            runBlocking { phone.deliver(phone.sms("bill of 699", "JD-AIRTEL-T", sentAt = tapped)) }
+            tap("Remind me")
+            eventually("asks when") { "Tonight" in only.buttons() }
+            phone.time = tapped
+            tap("Tonight")
+            eventually("says so") { only.text() == "Reminder set, $says" }
+            assertEquals(expected, ports.remindersState.value.single().snoozedUntil)
+        }
+    }
+
+    @Test fun `a reminder that was not kept is not confirmed`() {
+        ports.keepsNoReminder = true
+        receive("bill of 699", from = "JD-AIRTEL-T")
+        tap("Remind me")
+        eventually("asks when") { "Tonight" in only.buttons() }
+        tap("Tonight")
+        Thread.sleep(500)
+        assertTrue("Tonight" in only.buttons())
+        assertFalse("Reminder set" in only.words(), only.words())
+        assertEquals("0", phone.store.rows("sms").single()["read"])
+    }
+
     @Test fun `a parcel code can be copied`() {
         receive("delivery at noon", from = "JD-EKARTL-S")
         assertEquals("4821", only.title())
         tap("Copy")
+        eventually("parcel code copied") { phone.app.getSystemService(ClipboardManager::class.java).hasPrimaryClip() }
         assertEquals("4821", phone.app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
+        eventually("gone") { phone.shown.isEmpty() }
     }
 
     @Test fun `a scam - red words, no text of the message, no reply, silent`() {
