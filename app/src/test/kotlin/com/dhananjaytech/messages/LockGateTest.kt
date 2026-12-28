@@ -17,6 +17,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dhananjaytech.messages.fake.FakeAppGraph
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.DeepLink
+import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.BottomTab
 import com.dhananjaytech.messages.model.settings.LockScope
@@ -265,6 +266,25 @@ class LockGateTest {
         shown(LockScope.CHOSEN_CHATS, DeepLink.Chat(ConversationId("t2")), 30, arrayOf("Best news"))
         rule.waitUntil(10_000) { ShellMemory.recentsHidden }
     }
+
+    /** The text of a chosen chat also stands on the page of one message. That page is covered like the chat itself. */
+    @Test fun aMessageOfAChosenChatIsCoveredWhilePaused() = theTimeCountsFromThePause(LockScope.CHOSEN_CHATS, DeepLink.MessageDetail(MessageId("m2d")), "Best news")
+
+    @Test fun aPaymentIsCoveredWhilePaused() = theTimeCountsFromThePause(LockScope.MONEY, DeepLink.MessageDetail(MessageId("m3")), "DMART")
+
+    /** While a lock is open, every page that can show a text of any chat hides its card: also before it knows whose message it is. */
+    private fun hidesTheCard(part: LockScope, link: DeepLink) {
+        shown(part, link, 30, emptyArray())
+        rule.waitUntil(10_000) { ShellMemory.recentsHidden }
+    }
+
+    @Test fun aSearchHidesTheCardInRecentApps() = hidesTheCard(LockScope.CHOSEN_CHATS, DeepLink.Search)
+
+    @Test fun aReminderHidesTheCardInRecentApps() = hidesTheCard(LockScope.CHOSEN_CHATS, DeepLink.ReminderEdit(null))
+
+    @Test fun aNewMessageHidesTheCardInRecentApps() = hidesTheCard(LockScope.CHOSEN_CHATS, DeepLink.Compose(emptyList(), "Best news", emptyList()))
+
+    @Test fun aChatWithPaymentsHidesTheCardWhileMoneyIsOpen() = hidesTheCard(LockScope.MONEY, DeepLink.Chat(ConversationId("t3")))
 
     @Test
     fun anOpenPlaceKeepsItsCardInRecentApps() {

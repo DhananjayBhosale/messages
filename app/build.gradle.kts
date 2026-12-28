@@ -29,8 +29,8 @@ android {
         applicationId = "com.dhananjaytech.messages"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.3.2"
+        versionCode = 6
+        versionName = "0.3.3"
     }
     androidResources {
         localeFilters += listOf("en", "hi", "mr", "gu", "ta", "te", "bn", "kn", "ml", "pa")

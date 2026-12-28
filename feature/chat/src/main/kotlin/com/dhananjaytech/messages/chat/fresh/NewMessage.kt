@@ -65,11 +65,11 @@ import com.dhananjaytech.messages.chat.common.PersonRow
 import com.dhananjaytech.messages.chat.common.TellProblem
 import com.dhananjaytech.messages.chat.text.LocalTimeText
 import com.dhananjaytech.messages.chat.text.rememberTimeText
-import com.dhananjaytech.messages.chat.text.soon
 import com.dhananjaytech.messages.chat.write.AttachSheet
 import com.dhananjaytech.messages.chat.write.Composer
 import com.dhananjaytech.messages.chat.write.ComposerBar
 import com.dhananjaytech.messages.chat.write.GroupSend
+import com.dhananjaytech.messages.chat.write.LaterSheet
 import com.dhananjaytech.messages.chat.write.SimSheet
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppCard
@@ -80,7 +80,6 @@ import com.dhananjaytech.messages.design.component.EmptyState
 import com.dhananjaytech.messages.design.component.Page
 import com.dhananjaytech.messages.design.component.PageHeader
 import com.dhananjaytech.messages.design.component.ToastHost
-import com.dhananjaytech.messages.design.component.WhenSheet
 import com.dhananjaytech.messages.design.component.ref
 import com.dhananjaytech.messages.design.component.rememberToastState
 import com.dhananjaytech.messages.design.component.smallTap
@@ -132,6 +131,7 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
         when {
             !model.hasRecipient -> { model.problem = R.string.chat_choose_person; runCatching { toField.requestFocus() } }
             sims.isEmpty() -> model.problem = R.string.chat_error_no_sim
+            model.composer.timePassed(graph.clock.now()) -> { seen = before ?: model.composer.seen(sim); over = Over.Later }
             with == null -> { sendAfterSim = true; seen = before ?: model.composer.seen(sim); over = Over.Sims }
             before != null && !model.composer.stillAs(before, with) -> Unit
             else -> { haptics.confirm(); model.send(with, nav.openChat) }
@@ -151,7 +151,7 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
             item("contacts") { ContactsNotice(graph, Modifier.padding(bottom = 10.dp)) }
             val now = found ?: return@LazyColumn
-            val people = now.people.filter { person -> model.chosen.none { it.address == person.address } }
+            val people = now.people.filterNot { person -> model.isChosen(person.address) }
             val groups = if (model.chosen.isEmpty()) now.groups else emptyList()
             if (people.isEmpty() && groups.isEmpty() && now.number == null) {
                 if (now.query.isNotBlank()) item("none") { EmptyState(stringResource(R.string.chat_no_contact), LineIcons.User.ref) }
@@ -188,15 +188,14 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
     when (over) {
         null -> Unit
         Over.Attach -> AttachSheet(graph, { model.composer.files += it }, { over = Over.Later }, { model.problem = it }, { if (over == Over.Attach) over = null })
-        Over.Later -> WhenSheet(
-            stringResource(R.string.chat_send_later), model.composer.sendAt ?: time.soon(graph.clock.now()), graph.clock::now,
-            { if (model.complete) stringResource(R.string.chat_send_when, it) else stringResource(R.string.chat_use_time) },
+        Over.Later -> LaterSheet(
+            model.composer, graph.clock, sends = model.complete,
             { at ->
                 // With people and words the button says "Send", so it sends. Else the time waits for them.
                 val complete = model.complete
                 model.composer.sendAt = at
                 if (complete) send(before = seen)
-            }, { if (over == Over.Later) over = null }, time.zone, time.is24Hour,
+            }, { if (over == Over.Later) over = null },
         )
         Over.Sims -> SimSheet(sims, { picked -> model.composer.pickedSim = picked.id; if (sendAfterSim) send(picked, seen) }, { over = null })
         Over.Leave -> AppDialog(

@@ -93,6 +93,7 @@
     <string name="chat_left_parts">மீதம் %1$d · %2$s</string>
     <string name="chat_change">மாற்று</string>
     <string name="chat_change_time">நேரத்தை மாற்று</string>
+    <string name="chat_time_passed">அந்த நேரம் கடந்துவிட்டது</string>
     <string name="chat_send_now_instead">இப்போதே அனுப்பு</string>
     <string name="chat_not_sent">மெசேஜ் அனுப்பப்படவில்லை</string>
     <string name="chat_not_sent_full">அனுப்பப்படவில்லை: ஃபோனில் இடமில்லை</string>

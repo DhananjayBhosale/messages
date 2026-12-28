@@ -42,6 +42,7 @@ import com.dhananjaytech.messages.model.SendCost
 import com.dhananjaytech.messages.model.SendRequest
 import com.dhananjaytech.messages.model.Sim
 import com.dhananjaytech.messages.model.SimId
+import com.dhananjaytech.messages.model.TimePassedException
 import com.dhananjaytech.messages.model.reminderTitle
 import com.dhananjaytech.messages.model.settings.ChatLook
 import com.dhananjaytech.messages.model.settings.ChatOverrides
@@ -226,6 +227,10 @@ internal class ChatModel(private val graph: AppGraph, val id: ConversationId) : 
      */
     fun send(sim: Sim, at: Long? = composer.sendAt, tap: Sent? = null, onFail: () -> Unit = {}) {
         if (!composer.hasContent) return
+        if (at != null && at <= graph.clock.now()) {
+            problem = R.string.chat_time_passed
+            return
+        }
         val text = composer.text.trimEnd()
         val files = composer.files.toList()
         val people = conversation.value?.value?.participants?.size ?: 1
@@ -272,7 +277,10 @@ internal class ChatModel(private val graph: AppGraph, val id: ConversationId) : 
     }
     fun download(message: MessageId) = act { graph.messages.download(message) }
     fun retry(message: MessageId) = act { graph.composer.retry(message) }
-    fun reschedule(message: MessageId, at: Long) = act { graph.composer.reschedule(message, at) }
+    fun reschedule(message: MessageId, at: Long) = act {
+        if (at <= graph.clock.now()) throw TimePassedException()
+        graph.composer.reschedule(message, at)
+    }
 
     // ---------- messages and chat ----------
 

@@ -50,19 +50,21 @@ import kotlinx.coroutines.flow.flow
 @Immutable
 internal data class PeopleFound(val query: String, val people: List<Participant>, val groups: List<Conversation>, val number: String?)
 
-/** Digits that can receive an SMS: 3 to 15 of them, with spaces, dashes and one plus sign allowed. */
+/** Digits that can receive an SMS: 3 to 15 of them, with spaces, dots, dashes and one plus sign allowed. */
 internal fun typedNumber(text: String): String? {
-    val clean = text.trim()
+    val clean = text.trim().replace(".", "")
     if (!Regex("""\+?[\d\s()-]+""").matches(clean)) return null
     return clean.takeIf { it.count(Char::isDigit) in 3..15 }
 }
 
-internal fun sameNumber(a: String, b: String): Boolean {
-    val x = a.filter(Char::isDigit)
-    val y = b.filter(Char::isDigit)
-    if (x.isEmpty() || y.isEmpty()) return a.equals(b, ignoreCase = true)
-    return if (x.length >= 10 && y.length >= 10) x.takeLast(10) == y.takeLast(10) else x == y
-}
+/** Somebody writes a number, whole or not. A search for it also finds people whose number only contains it, so it never stands for one of them. */
+internal fun looksLikeNumber(text: String): Boolean = text.any(Char::isDigit) && text.none(Char::isLetter)
+
+/** The same phone, with its country. The last ten digits are not enough: a number of another country can end the same. */
+internal fun AppGraph.sameNumber(a: String, b: String): Boolean = a == b || contacts.numberKey(dialled(a)) == contacts.numberKey(dialled(b))
+
+/** What the phone dials. A link can have a tab or another odd sign between the digits; the radio leaves those out. */
+private fun dialled(address: String): String = if (address.none(Char::isLetter)) address.filter { it.isDigit() || it in "+*#" } else address
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun AppGraph.people(query: Flow<String>): Flow<PeopleFound> = query.flatMapLatest { raw ->

@@ -44,9 +44,12 @@ import com.dhananjaytech.messages.model.settings.ChatLook
 import com.dhananjaytech.messages.model.settings.ChatOverrides
 import com.dhananjaytech.messages.model.settings.FontChoice
 import com.dhananjaytech.messages.model.settings.LockScope
+import com.dhananjaytech.messages.model.settings.LockScreenText
 import com.dhananjaytech.messages.model.settings.LockSettings
 import com.dhananjaytech.messages.model.settings.SettingsCodec
 import com.dhananjaytech.messages.model.settings.LookSettings
+import com.dhananjaytech.messages.model.settings.MoneySettings
+import com.dhananjaytech.messages.model.settings.NotificationSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1558,6 +1561,58 @@ class BackupEngineTest {
             assertEquals(LockSettings(LockScope.WHOLE_APP, afterSeconds = 0), now.lock)
             assertEquals(BackupSettings(schedule = BackupSchedule.OFF, keepFiles = 9), now.backup)
         }
+    }
+
+    /** Restores the settings of [there] on a phone with [here]. */
+    private suspend fun joined(there: AppSettings, here: AppSettings): AppSettings {
+        val old = Phone("old")
+        old.settings.update { there }
+        val file = File(temp.root, "joined.json").path
+        old.engine.exportSettings(file)
+        val new = Phone("new")
+        new.settings.update { here }
+        assertTrue(new.engine.importSettings(file))
+        return new.settings.settings.value
+    }
+
+    @Test fun `the locks of both phones are on after a restore, each with the stricter choice`() = runBlocking {
+        val asha = ConversationId("tel:+919000000001")
+        val ravi = ConversationId("tel:+919000000002")
+        val chats = LockSettings(LockScope.CHOSEN_CHATS, setOf(asha), afterSeconds = 0, hideInRecents = true)
+        val money = LockSettings(LockScope.MONEY, setOf(ravi), afterSeconds = 300)
+        for ((there, here) in listOf(chats to money, money to chats)) {
+            val lock = joined(AppSettings(lock = there), AppSettings(lock = here)).lock
+            assertEquals(listOf(LockScope.MONEY, LockScope.CHOSEN_CHATS), lock.parts)
+            assertEquals(setOf(asha, ravi), lock.chats)
+            assertEquals(0, lock.afterSeconds)
+            assertTrue(lock.hideInRecents)
+        }
+        // The time of a phone without a lock is nobody's choice.
+        assertEquals(300, joined(AppSettings(), AppSettings(lock = money)).lock.afterSeconds)
+        // The switch for recent apps works without a lock too.
+        assertTrue(joined(AppSettings(lock = money), AppSettings(lock = LockSettings(hideInRecents = true))).lock.hideInRecents)
+    }
+
+    @Test fun `a text that is hidden on one phone stays hidden after a restore`() = runBlocking {
+        val chat = ConversationId("tel:+919000000001")
+        val hidden = AppSettings(
+            notifications = NotificationSettings(lockScreen = LockScreenText.HIDE_ALL, preview = false), money = MoneySettings(hideAmounts = true),
+            chats = mapOf(chat to ChatOverrides(hideText = true)),
+        )
+        val open = AppSettings(chats = mapOf(chat to ChatOverrides(look = ChatLook(bubble = BubbleShape.CLOUD), hideText = false)))
+        for (now in listOf(joined(hidden, open), joined(open, hidden))) {
+            assertEquals(LockScreenText.HIDE_ALL, now.notifications.lockScreen)
+            assertFalse(now.notifications.preview)
+            assertTrue(now.money.hideAmounts)
+            assertEquals(true, now.chats.getValue(chat).hideText)
+        }
+    }
+
+    @Test fun `a restored look of a chat keeps the SIM that was chosen for it here`() = runBlocking {
+        val chat = ConversationId("tel:+919000000001")
+        val look = ChatLook(bubble = BubbleShape.CLOUD)
+        val now = joined(AppSettings(chats = mapOf(chat to ChatOverrides(look = look, simId = SimId(7)))), AppSettings(chats = mapOf(chat to ChatOverrides(simId = SimId(2)))))
+        assertEquals(ChatOverrides(look = look, simId = SimId(2)), now.chats.getValue(chat))
     }
 
     @Test fun `the lock of the file comes to a phone without one`() = runBlocking {

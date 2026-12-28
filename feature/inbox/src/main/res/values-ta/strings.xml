@@ -123,6 +123,7 @@
         <item quantity="one">%1$d தேர்ந்தெடுக்கப்பட்டது</item>
         <item quantity="other">%1$d தேர்ந்தெடுக்கப்பட்டன</item>
     </plurals>
+    <string name="inbox_all_results">எல்லா முடிவுகளும்</string>
     <string name="inbox_all_count">எல்லாம் %1$d</string>
     <string name="inbox_clear">ரத்துசெய்</string>
     <string name="inbox_clear_searches">அழி</string>

@@ -123,6 +123,7 @@
         <item quantity="one">%1$dটি বাছা হয়েছে</item>
         <item quantity="other">%1$dটি বাছা হয়েছে</item>
     </plurals>
+    <string name="inbox_all_results">সব ফলাফল</string>
     <string name="inbox_all_count">সব %1$d</string>
     <string name="inbox_clear">বাছাই বাদ দিন</string>
     <string name="inbox_clear_searches">মুছুন</string>

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,9 +42,7 @@ import com.dhananjaytech.messages.model.ConversationFilter
 import com.dhananjaytech.messages.model.Folder
 import com.dhananjaytech.messages.model.settings.CleanUpRule
 import com.dhananjaytech.messages.model.settings.OtpAutoDelete
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
 
 private val AGES = listOf(7, 30, 90, 180, 365)
 /** Money and bills are needed for the tax and for complaints, so they stay for at least a year. The tabs of spending categories hold payments too. */
@@ -62,8 +61,6 @@ internal fun CleanUpPage(graph: AppGraph, back: () -> Unit, modifier: Modifier, 
     var editing by remember { mutableStateOf<CleanUpRule?>(null) }
     var binOff by remember { mutableStateOf(false) }
     val rules = settings.cleanUp.rules
-    val running = rules.filter { it.on }
-    val waiting by remember(graph, running) { if (running.isEmpty()) flowOf(0) else combine(running.map(graph.cleanUp::preview)) { it.sum() } }.collectAsStateWithLifecycle(null)
     val binned by remember(graph) { graph.conversations.count(ConversationFilter(Folder.BIN)) }.collectAsStateWithLifecycle(0)
     fun rules(edit: (List<CleanUpRule>) -> List<CleanUpRule>) = page.change { it.copy(cleanUp = it.cleanUp.copy(rules = edit(it.cleanUp.rules))) }
 
@@ -91,11 +88,14 @@ internal fun CleanUpPage(graph: AppGraph, back: () -> Unit, modifier: Modifier, 
                 (free.firstOrNull { it.id == CategoryId.OFFERS } ?: free.firstOrNull())?.let { editing = CleanUpRule("rule-${graph.clock.now()}", it.id, agesFor(it.id).let { ages -> 30.takeIf { d -> d in ages } ?: ages.first() }) }
             }, color = TileTint.Grey)
         }
-        if (running.isNotEmpty()) {
-            val found = waiting ?: 0
+        if (rules.any { it.on } || settings.cleanUp.deleteExpiredOffers) {
+            var refresh by remember { mutableStateOf(0) }
+            val found = key(graph, settings.cleanUp, refresh) {
+                remember { graph.cleanUp.preview(settings.cleanUp) }.collectAsStateWithLifecycle(0).value
+            }
             AppButton(
                 if (found == 0) stringResource(R.string.settings_run_now) else stringResource(R.string.settings_run_now_count, count(found)),
-                { page.finish { graph.cleanUp.runNow() } }, Modifier.fillMaxWidth(), ButtonKind.Soft, LineIcons.Trash, enabled = found > 0,
+                { page.finish { if (graph.cleanUp.runNow(found) == 0) refresh++ } }, Modifier.fillMaxWidth(), ButtonKind.Soft, LineIcons.Trash, enabled = found > 0,
             )
         }
         val days = settings.bin.keepDays
@@ -135,7 +135,9 @@ internal fun RuleEditor(graph: AppGraph, start: CleanUpRule, categories: List<Ca
     var rule by remember(start.id) { mutableStateOf(start) }
     var asking by remember { mutableStateOf(false) }
     val ages = agesFor(rule.category)
-    val matches by remember(rule.category, rule.olderThanDays) { if (categories.isEmpty()) emptyFlow() else graph.cleanUp.preview(rule) }.collectAsStateWithLifecycle(null)
+    val matches = key(graph, rule.category, rule.olderThanDays, categories.isEmpty()) {
+        remember { if (categories.isEmpty()) emptyFlow() else graph.cleanUp.preview(rule) }.collectAsStateWithLifecycle(null).value
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             categories.forEach { ChoiceChip(it.label(), it.id == rule.category, { rule = rule.copy(category = it.id, olderThanDays = rule.olderThanDays.takeIf { days -> days in agesFor(it.id) } ?: agesFor(it.id).last()) }, icon = it.icon) }

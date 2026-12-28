@@ -123,6 +123,7 @@
         <item quantity="one">%1$d ಆಯ್ಕೆಯಾಗಿದೆ</item>
         <item quantity="other">%1$d ಆಯ್ಕೆಯಾಗಿವೆ</item>
     </plurals>
+    <string name="inbox_all_results">ಎಲ್ಲಾ ಫಲಿತಾಂಶಗಳು</string>
     <string name="inbox_all_count">ಎಲ್ಲಾ %1$d</string>
     <string name="inbox_clear">ಆಯ್ಕೆ ತೆಗೆಯಿರಿ</string>
     <string name="inbox_clear_searches">ಕ್ಲಿಯರ್ ಮಾಡಿ</string>

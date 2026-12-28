@@ -41,7 +41,7 @@ internal fun SelectHeader(selection: Selection<ConversationId>, picks: Picks?, o
 
 /** The same for a list that may not be loaded to its end: [all] is how many there are, [onAll] takes or drops them. */
 @Composable
-internal fun SelectHeader(selection: Selection<*>, all: Int, full: Boolean, onAll: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SelectHeader(selection: Selection<*>, all: Int?, full: Boolean, onAll: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val n = selection.size
     Row(modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         RoundButton(LineIcons.Close, stringResource(R.string.inbox_stop_selecting), onClose)
@@ -49,7 +49,12 @@ internal fun SelectHeader(selection: Selection<*>, all: Int, full: Boolean, onAl
             if (n == 0) stringResource(DesignR.string.common_select) else pluralStringResource(R.plurals.inbox_selected, n, n),
             Modifier.weight(1f).semantics { heading(); liveRegion = LiveRegionMode.Polite }, AppTheme.type.detailTitle.capped(1.3f), maxLines = 1,
         )
-        AppButton(if (full) stringResource(R.string.inbox_clear) else stringResource(R.string.inbox_all_count, all), onAll, kind = ButtonKind.Soft, height = 36.dp, enabled = all > 0)
+        val label = when {
+            full -> stringResource(R.string.inbox_clear)
+            all == null -> stringResource(R.string.inbox_all_results)
+            else -> stringResource(R.string.inbox_all_count, all)
+        }
+        AppButton(label, onAll, kind = ButtonKind.Soft, height = 36.dp, enabled = all != 0)
     }
 }
 

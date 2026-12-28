@@ -185,6 +185,7 @@ class RulesTest {
     @Test fun `the same number in two ways`() {
         assertTrue(sameNumber("+91 90000 00001", "090000-00001"))
         assertFalse(sameNumber("+919000000001", "+919000000002"))
+        assertFalse(sameNumber("+91 90000 00001", "+98 90000 00001"), "another country")
         assertFalse(sameNumber("", ""))
         assertTrue(sameNumber("121", "121"))
     }

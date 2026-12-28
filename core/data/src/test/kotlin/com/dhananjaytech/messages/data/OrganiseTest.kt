@@ -1,6 +1,7 @@
 package com.dhananjaytech.messages.data
 
 import com.dhananjaytech.messages.data.db.Source
+import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.WhyCode
 import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.model.BlockKind
@@ -257,6 +258,23 @@ class OrganiseTest : DataTest() {
         assertEquals(0, inbox().size)
         val group = data.conversations.findOrCreate(listOf("+919876500001", "+919876500002"))
         assertEquals(group, data.conversations.findOrCreate(listOf("9876500002", "9876500001")))
+    }
+
+    @Test fun cleanUpCountsExpiredOffersOnceAndHonoursTheDisplayedLimit() = test {
+        intel.facts = { if ("expired" in it) MessageKind.OFFER to Detail.Offer(null, null, NOW - MIN) else null }
+        phone.sms("VM-SHOPPY-P", "expired sale", NOW - DAY)
+        phone.sms("VM-SHOPPY-P", "old expired sale", NOW - 40 * DAY)
+        phone.sms("VM-SHOPPY-P", "old sale", NOW - 41 * DAY)
+        phone.sms("VM-SHOPPY-P", "current sale", NOW - DAY)
+        data.syncer.sync()
+        val expired = data.settings.settings.value.cleanUp.copy(deleteExpiredOffers = true)
+        assertEquals(2, data.cleanUp.preview(expired).first())
+        val choice = expired.copy(rules = listOf(CleanUpRule("a", CategoryId.OFFERS, 30)))
+        data.settings.update { it.copy(cleanUp = choice) }
+        assertEquals(3, data.cleanUp.preview(choice).first())
+        assertEquals(0, data.cleanUp.runNow(2))
+        assertEquals(3, data.cleanUp.runNow(3))
+        assertEquals(listOf("current sale"), bodies(inbox(CategoryId.OFFERS).single()))
     }
 
     @Test fun cleanUpNeverTouchesStarredAndCodesGoAfterAnHour() = test {

@@ -177,6 +177,13 @@ internal fun shownTabs(chosen: List<BottomTab>): List<BottomTab> {
 
 private fun NavBackStackEntry.tab(tabs: List<BottomTab>): Int = tabs.indexOfFirst { destination.hasRoute(it.route()::class) }
 
+/** Pages that show words of messages from any chat. Home is not one of them: it stays as it is while one chat or Money is locked. */
+private val TEXT_PAGES = listOf(
+    RemindersTab::class, NewMessageRoute::class, MessageDetailRoute::class, SearchRoute::class, ArchiveRoute::class, StarredRoute::class,
+    BinRoute::class, ReminderEditRoute::class, CategoryRoute::class, BlockedRoute::class,
+    SendingRoute::class,
+)
+
 /** Opens SpendSense Pro's Play page. No data goes with it. */
 private fun Context.openSpendSense() {
     try {
@@ -230,7 +237,13 @@ fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLin
     val chatOnScreen = openChat?.takeIf { !settings.lock.locks(LockScope.CHOSEN_CHATS) || chatsOpen || it !in settings.lock.chats }
     // A locked chat or a page of Money is on the screen, open or not: the shell covers it while the app is paused.
     val moneyPage = entry?.destination?.let { it.hasRoute(MoneyTab::class) || it.hasRoute(AccountRoute::class) || it.hasRoute(NotRecognisedRoute::class) } == true
-    val lockedPlace = (settings.lock.locks(LockScope.MONEY) && moneyPage) || (settings.lock.locks(LockScope.CHOSEN_CHATS) && openChat in settings.lock.chats)
+    // Once Money or the chosen chats are open, their texts can stand on other pages too: in a detail, a search, a reminder.
+    // Which message it is may still be looked up, so the page itself counts, not its content.
+    val moneyShows = settings.lock.locks(LockScope.MONEY) && moneyOpen
+    val chatsShow = settings.lock.locks(LockScope.CHOSEN_CHATS) && settings.lock.chats.isNotEmpty() && chatsOpen
+    val textPage = moneyPage || entry?.destination?.let { page -> TEXT_PAGES.any { page.hasRoute(it) } } == true
+    val lockedPlace = (settings.lock.locks(LockScope.MONEY) && moneyPage) || (settings.lock.locks(LockScope.CHOSEN_CHATS) && openChat in settings.lock.chats) ||
+        ((moneyShows || chatsShow) && textPage) || (moneyShows && openChat != null)
     SideEffect { onLockedPlace(lockedPlace) }
     val host = context.applicationContext as? HostApplication
     LifecycleResumeEffect(chatOnScreen, host) {

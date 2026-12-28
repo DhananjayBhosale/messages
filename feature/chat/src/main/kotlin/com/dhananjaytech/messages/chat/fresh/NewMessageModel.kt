@@ -13,8 +13,10 @@ import androidx.lifecycle.viewModelScope
 import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.common.Loaded
 import com.dhananjaytech.messages.chat.common.PeopleFound
+import com.dhananjaytech.messages.chat.common.addToDraft
 import com.dhananjaytech.messages.chat.common.people
 import com.dhananjaytech.messages.chat.common.quietly
+import com.dhananjaytech.messages.chat.common.looksLikeNumber
 import com.dhananjaytech.messages.chat.common.sameNumber
 import com.dhananjaytech.messages.chat.common.typedNumber
 import com.dhananjaytech.messages.chat.common.words
@@ -26,7 +28,6 @@ import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.ConversationFilter
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.ConversationKind
-import com.dhananjaytech.messages.model.Draft
 import com.dhananjaytech.messages.model.Folder
 import com.dhananjaytech.messages.model.Participant
 import com.dhananjaytech.messages.model.SendCost
@@ -69,8 +70,9 @@ internal class NewMessageModel(private val graph: AppGraph, to: List<String>, bo
         viewModelScope.launch { snapshotFlow { numbers }.collectLatest(::findGroup) }
         if (to.isNotEmpty()) viewModelScope.launch {
             // A link such as sms:+91… brings only the number; show the name when it is a contact.
+            // The number stays the one of the link: it gets the message.
             to.forEach { number ->
-                val person = runCatching { graph.contacts.search(number, 5) }.getOrDefault(emptyList()).firstOrNull { sameNumber(it.address, number) } ?: return@forEach
+                val person = runCatching { graph.contacts.named(number) }.getOrNull() ?: return@forEach
                 val at = chosen.indexOfFirst { it.address == number }
                 if (at >= 0) chosen[at] = person
             }
@@ -82,20 +84,22 @@ internal class NewMessageModel(private val graph: AppGraph, to: List<String>, bo
     }
 
     private fun put(person: Participant) {
-        if (chosen.none { sameNumber(it.address, person.address) }) chosen += person
+        if (!isChosen(person.address)) chosen += person
         query.clearText()
     }
+
+    fun isChosen(number: String): Boolean = chosen.any { graph.sameNumber(it.address, number) }
 
     fun remove(person: Participant) {
         if (!busy) chosen -= person
     }
 
-    /** Enter in the "To" field: a full number is that number, never somebody whose number only contains it. Otherwise the only person that fits. */
+    /** Enter in the "To" field: a full number is that number, never somebody whose number only contains it or ends the same. A contact lends it a name. Otherwise the only person that fits. */
     fun enter() {
         val text = query.text.toString()
         val people = found.value?.takeIf { it.query == text }?.people.orEmpty()
         val number = typedNumber(text)
-        val one = if (number != null) people.firstOrNull { sameNumber(it.address, number) } ?: Participant(number) else people.singleOrNull()
+        val one = if (number != null) people.firstOrNull { graph.sameNumber(it.address, number) }?.copy(address = number) ?: Participant(number) else people.singleOrNull()?.takeUnless { looksLikeNumber(text) }
         if (one != null) add(one) else if (text.isNotBlank()) problem = R.string.chat_no_contact
     }
 
@@ -112,7 +116,7 @@ internal class NewMessageModel(private val graph: AppGraph, to: List<String>, bo
 
     /** Everybody who gets it, with a number that is only typed so far. */
     private val numbers: List<String> get() {
-        val typed = typedNumber(query.text.toString())?.takeIf { number -> chosen.none { sameNumber(it.address, number) } }
+        val typed = typedNumber(query.text.toString())?.takeUnless(::isChosen)
         return chosen.map { it.address } + listOfNotNull(typed)
     }
     val people: Int get() = numbers.size
@@ -123,7 +127,7 @@ internal class NewMessageModel(private val graph: AppGraph, to: List<String>, bo
         quietly {
             val same = listOf(Folder.INBOX, Folder.ARCHIVE).firstNotNullOfOrNull { folder ->
                 graph.conversations.top(ConversationFilter(folder), 500).first().firstOrNull { chat ->
-                    chat.kind == ConversationKind.GROUP && chat.participants.size == people.size && people.all { number -> chat.participants.any { sameNumber(it.address, number) } }
+                    chat.kind == ConversationKind.GROUP && chat.participants.size == people.size && people.all { number -> chat.participants.any { graph.sameNumber(it.address, number) } }
                 }
             } ?: return@quietly
             // With its draft the repository learns how the group talks; [cost] needs that.
@@ -146,6 +150,10 @@ internal class NewMessageModel(private val graph: AppGraph, to: List<String>, bo
     fun send(with: Sim, open: (ConversationId) -> Unit) {
         if (!busy && unknown) {
             problem = R.string.chat_no_contact
+            return
+        }
+        if (composer.timePassed(graph.clock.now())) {
+            problem = R.string.chat_time_passed
             return
         }
         val people = recipients()
@@ -175,21 +183,15 @@ internal class NewMessageModel(private val graph: AppGraph, to: List<String>, bo
 
     /** Opens a group that already exists and takes the text along. */
     fun openGroup(chat: Conversation, open: (ConversationId) -> Unit) = alone(R.string.chat_did_not_work) {
-        keep(chat.id)
+        composer.draft()?.let { graph.addToDraft(chat.id, it) }
         open(chat.id)
     }
 
     /** Leaving with people and text keeps the text as a draft in their chat. */
     fun leave(after: () -> Unit) = alone(R.string.chat_did_not_work) {
-        if (composer.hasContent && hasRecipient) keep(graph.conversations.findOrCreate(recipients()))
+        val draft = composer.draft()
+        if (draft != null && hasRecipient) graph.addToDraft(graph.conversations.findOrCreate(recipients()), draft)
         after()
-    }
-
-    private suspend fun keep(id: ConversationId) {
-        if (!composer.hasContent) return
-        val old = graph.composer.draft(id).first()
-        val body = listOfNotNull(old?.body?.takeIf { it.isNotBlank() && it != composer.text }, composer.text).joinToString("\n")
-        graph.composer.saveDraft(id, Draft(body, old?.attachments.orEmpty() + composer.files, composer.pickedSim))
     }
 
     private fun alone(words: Int, block: suspend () -> Unit) {

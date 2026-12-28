@@ -123,6 +123,7 @@
         <item quantity="one">%1$d ఎంచుకున్నారు</item>
         <item quantity="other">%1$d ఎంచుకున్నారు</item>
     </plurals>
+    <string name="inbox_all_results">అన్ని ఫలితాలు</string>
     <string name="inbox_all_count">అన్నీ %1$d</string>
     <string name="inbox_clear">ఎంపిక రద్దు</string>
     <string name="inbox_clear_searches">క్లియర్ చేయండి</string>

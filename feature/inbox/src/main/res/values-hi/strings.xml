@@ -123,6 +123,7 @@
         <item quantity="one">%1$d चुनी गई</item>
         <item quantity="other">%1$d चुनी गईं</item>
     </plurals>
+    <string name="inbox_all_results">सभी नतीजे</string>
     <string name="inbox_all_count">सभी %1$d</string>
     <string name="inbox_clear">चुनाव हटाएं</string>
     <string name="inbox_clear_searches">हटाएं</string>

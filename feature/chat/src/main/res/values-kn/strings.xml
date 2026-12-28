@@ -93,6 +93,7 @@
     <string name="chat_left_parts">%1$d ಬಾಕಿ · %2$s</string>
     <string name="chat_change">ಬದಲಿಸಿ</string>
     <string name="chat_change_time">ಸಮಯ ಬದಲಿಸಿ</string>
+    <string name="chat_time_passed">ಆ ಸಮಯ ಕಳೆದುಹೋಗಿದೆ</string>
     <string name="chat_send_now_instead">ಬದಲಿಗೆ ಈಗಲೇ ಕಳುಹಿಸಿ</string>
     <string name="chat_not_sent">ಮೆಸೇಜ್ ಕಳುಹಿಸಲಾಗಿಲ್ಲ</string>
     <string name="chat_not_sent_full">ಕಳುಹಿಸಲಾಗಿಲ್ಲ: ಫೋನ್‌ನಲ್ಲಿ ಜಾಗ ತುಂಬಿದೆ</string>

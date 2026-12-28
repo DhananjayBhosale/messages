@@ -131,10 +131,6 @@ class Outbox(
         table.reschedule(id, sendAt).also { settle(); tell(StoredRef(Store.OUTBOX, id), null) }
     }
 
-    suspend fun sendNow(id: Long): Boolean = detached {
-        table.activate(id).also { won -> if (won) lock.withLock { advance(id) } }
-    }
-
     /** Sends to the recipients that did not get it, on the same SIM. False = this message is not in the outbox. True also when nothing had to be done. */
     suspend fun retry(ref: StoredRef): Boolean = detached {
         lock.withLock {

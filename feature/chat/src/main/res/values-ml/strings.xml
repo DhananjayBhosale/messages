@@ -93,6 +93,7 @@
     <string name="chat_left_parts">%1$d ബാക്കി · %2$s</string>
     <string name="chat_change">മാറ്റുക</string>
     <string name="chat_change_time">സമയം മാറ്റുക</string>
+    <string name="chat_time_passed">ആ സമയം കഴിഞ്ഞുപോയി</string>
     <string name="chat_send_now_instead">ഇപ്പോൾത്തന്നെ അയയ്ക്കുക</string>
     <string name="chat_not_sent">മെസേജ് അയച്ചിട്ടില്ല</string>
     <string name="chat_not_sent_full">അയച്ചിട്ടില്ല: ഫോൺ നിറഞ്ഞു</string>

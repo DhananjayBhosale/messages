@@ -21,6 +21,7 @@ import com.dhananjaytech.messages.inbox.row.Picture
 import com.dhananjaytech.messages.inbox.row.RowUi
 import com.dhananjaytech.messages.inbox.row.isMoney
 import com.dhananjaytech.messages.inbox.row.locks
+import com.dhananjaytech.messages.inbox.row.locksNow
 import com.dhananjaytech.messages.inbox.select.Selection
 import com.dhananjaytech.messages.inbox.text.Words
 import com.dhananjaytech.messages.inbox.text.zoneId
@@ -42,6 +43,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -174,15 +176,41 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
     fun keep() { text.trim().takeIf { it.length > 1 && inChat == null }?.let { word -> writes.write(tell = false) { graph.search.remember(word) } } }
     // ---------- picked results ----------
 
-    val selection = Selection<MessageId>()
+    var selection by mutableStateOf(Selection<MessageId>())
+        private set
     private val chats = HashMap<MessageId, ConversationId>()
+    private var pickedUnder = graph.locksNow()
+
+    // A tap or an outstanding "All" can arrive before the lock collector runs.
+    private fun checkLocks() {
+        val now = graph.locksNow()
+        if (now == pickedUnder) return
+        pickedUnder = now
+        selection = Selection()
+        chats.clear()
+        everything = null
+    }
+
+    init {
+        viewModelScope.launch { locks.collect { checkLocks() } }
+    }
 
     /** The chats of the picked messages. They stay known when the results change under the finger. */
     val pickedChats: Set<ConversationId> get() = selection.ids.mapNotNullTo(LinkedHashSet()) { chats[it] }
 
+    /** "All" while it is still being looked up. */
+    private var allJob: Job? = null
+
     fun pick(hit: HitUi) {
+        checkLocks()
+        // What the finger does now is newer than an "All" that has not come yet.
+        allJob?.cancel()
+        if (pickedUnder.app || pickedUnder.hides(hit.chat, hit.money)) return
         chats[hit.id] = hit.chat
-        if (selection.on) selection.toggle(hit.id) else selection.start(hit.id)
+        if (selection.on) selection.toggle(hit.id) else {
+            everything = null
+            selection.start(hit.id)
+        }
     }
 
     /** How many "All" found, for the time when nobody counts. */
@@ -191,10 +219,15 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
 
     /** All results of the question that is on the screen now, also those that are not loaded yet. */
     fun pickAll() {
+        checkLocks()
+        val picking = selection
         val asked = query.value
-        viewModelScope.launch {
+        if (!picking.on || asked.withoutPayments != pickedUnder.money) return
+        allJob?.cancel()
+        allJob = viewModelScope.launch {
             val all = graph.search.all(asked)
-            if (!selection.on || asked != query.value) return@launch
+            checkLocks()
+            if (picking !== selection || !selection.on || asked != query.value) return@launch
             chats += all
             everything = all.size
             selection.set(all.keys)
@@ -202,11 +235,28 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
     }
 
     /** Only the picked messages. */
-    fun act(action: MessageAction) = selection.ids.let { ids -> selection.stop(); if (ids.isNotEmpty()) writes.write { graph.messages.apply(ids, action) } }
+    fun act(action: MessageAction) {
+        checkLocks()
+        val ids = selection.ids
+        selection.stop()
+        if (ids.isNotEmpty()) writes.write { graph.messages.apply(ids, action) }
+    }
 
     /** The whole chats, because only a chat can be moved, archived or blocked. */
-    fun act(ids: Set<ConversationId>, action: ConversationAction) { selection.stop(); if (ids.isNotEmpty()) writes.write { graph.conversations.apply(ids, action) } }
-    fun move(ids: Set<ConversationId>, to: CategoryId, always: Boolean) { selection.stop(); writes.write { graph.conversations.move(ids, to, always); check() } }
+    private fun takeChats(ids: Set<ConversationId>): Boolean {
+        checkLocks()
+        if (ids.isEmpty() || ids != pickedChats) return false
+        selection.stop()
+        return true
+    }
+
+    fun act(ids: Set<ConversationId>, action: ConversationAction) {
+        if (takeChats(ids)) writes.write { graph.conversations.apply(ids, action) }
+    }
+
+    fun move(ids: Set<ConversationId>, to: CategoryId, always: Boolean) {
+        if (takeChats(ids)) writes.write { graph.conversations.move(ids, to, always); check() }
+    }
 
     suspend fun chatsOf(ids: Set<ConversationId>): List<Conversation> = ids.mapNotNull { graph.conversations.conversation(it).first() }
     fun row(chat: Conversation): RowUi? = makers.maker.value?.row(chat)

@@ -72,6 +72,7 @@ private const val AUTOMATIC = "binned = 0 AND starred = 0 AND kept = 0 AND moved
 /** Not in a locked chat; `:locked` comes from `Cover.text`. */
 private const val OPEN = "(:locked = '' OR instr(:locked, char(10) || conversation || char(10)) = 0)"
 private val NEWEST_ROW = SimpleSQLiteQuery("SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'message'), 0)")
+private const val CLEAN = "category = :category AND (at < :before OR offerExpiresAt < :expiredBefore) AND $AUTOMATIC"
 private const val CODE = "hasCode = 1 AND kind = 'OTP' AND category = 'otp' AND $AUTOMATIC"
 
 @Dao
@@ -260,7 +261,6 @@ interface MessageDao {
     @Query("SELECT $FLAGS FROM message WHERE binned = 1") suspend fun allBinned(): List<FlagRow>
     @Query("SELECT $FLAGS FROM message WHERE $CODE AND at < :before") suspend fun oldCodes(before: Long): List<FlagRow>
     @Query("SELECT MIN(at) FROM message WHERE $CODE") suspend fun oldestCode(): Long?
-    @Query("SELECT $FLAGS FROM message WHERE category = :category AND at < :before AND $AUTOMATIC") suspend fun olderThan(category: String, before: Long): List<FlagRow>
-    @Query("SELECT COUNT(*) FROM message WHERE category = :category AND at < :before AND $AUTOMATIC") fun countOlderThan(category: String, before: Long): Flow<Int>
-    @Query("SELECT $FLAGS FROM message WHERE category = 'offers' AND offerExpiresAt < :now AND $AUTOMATIC") suspend fun expiredOffers(now: Long): List<FlagRow>
+    @Query("SELECT $FLAGS FROM message WHERE $CLEAN") suspend fun due(category: String, before: Long?, expiredBefore: Long?): List<FlagRow>
+    @Query("SELECT COUNT(*) FROM message WHERE $CLEAN") fun countDue(category: String, before: Long?, expiredBefore: Long?): Flow<Int>
 }

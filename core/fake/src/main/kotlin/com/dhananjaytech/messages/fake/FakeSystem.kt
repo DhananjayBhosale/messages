@@ -88,6 +88,22 @@ internal class FakeContacts(private val graph: FakeAppGraph) : ContactRepository
     }
 
     override fun frequent(limit: Int): Flow<List<Participant>> = graph.db.map { all().take(limit) }.distinctUntilChanged()
+
+    /** As in India. */
+    override fun numberKey(address: String): String {
+        val digits = address.filter(Char::isDigit)
+        val home = digits.removePrefix("0")
+        return when {
+            digits.isEmpty() -> address.trim().lowercase()
+            '+' in address -> "+$digits"
+            home.length == 10 -> "+91$home"
+            digits.length == 12 && digits.startsWith("91") -> "+$digits"
+            else -> digits
+        }
+    }
+
+    override suspend fun named(address: String): Participant =
+        all().firstOrNull { numberKey(it.address) == numberKey(address) }?.copy(address = address) ?: Participant(address)
 }
 
 internal class FakeBackup(private val graph: FakeAppGraph) : BackupRepository {

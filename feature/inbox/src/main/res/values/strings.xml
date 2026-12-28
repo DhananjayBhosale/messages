@@ -173,6 +173,7 @@
         <item quantity="other">%1$d selected</item>
     </plurals>
     <!-- A choice and how many chats it picks: "All 24". -->
+    <string name="inbox_all_results">All results</string>
     <string name="inbox_all_count">All %1$d</string>
     <!-- Takes the marks off all selected chats. Deletes nothing. -->
     <string name="inbox_clear">Clear</string>

@@ -7,10 +7,12 @@ import com.dhananjaytech.messages.chat.talk.ChatModel
 import com.dhananjaytech.messages.fake.FakeAppGraph
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.ComposerRepository
+import com.dhananjaytech.messages.model.ContactRepository
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.Draft
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.MessageId
+import com.dhananjaytech.messages.model.Participant
 import com.dhananjaytech.messages.model.SendCost
 import com.dhananjaytech.messages.model.SendRequest
 import com.dhananjaytech.messages.model.settings.SendSettings
@@ -20,6 +22,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -257,6 +260,83 @@ class SendSafelyTest : Stage() {
         assertEquals(listOf(end), model.chosen.map { it.address })
         enter(contact.address)
         assertEquals("the whole number is the contact", contact, model.chosen.last())
+    }
+
+    /** Only a contact of another country is found: its last ten digits are those of [local]. */
+    private class Abroad(private val fake: FakeAppGraph) : AppGraph by fake {
+        val foreign = Participant("+98 90000 00091", "Aarav Invented", isSavedContact = true)
+        val requests = ArrayList<SendRequest>()
+        override val contacts = object : ContactRepository by fake.contacts {
+            override suspend fun search(text: String, limit: Int) = listOf(foreign)
+        }
+        override val composer = object : ComposerRepository by fake.composer {
+            override suspend fun send(request: SendRequest): MessageId { requests += request; return MessageId("s1") }
+        }
+        /** The numbers that get the message. */
+        fun reached(): List<String> = runBlocking { fake.conversations.conversation(requests.single().conversationId).first()!!.participants.map { it.address } }
+    }
+
+    private val local = "90000 00091"
+
+    private fun NewMessageModel.typeAndEnter(text: String) {
+        query.edit { replace(0, length, text) }
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch { found.collect {} }
+        val until = System.currentTimeMillis() + 5_000
+        while (found.value?.query != text && System.currentTimeMillis() < until) settle()
+        enter()
+        job.cancel()
+    }
+
+    @Test fun aLinkedNumberGetsTheMessageNotAContactAbroad() {
+        val graph = Abroad(graph())
+        val model = NewMessageModel(graph, listOf(local), "Tea?", emptyList())
+        settle(1_000)
+        assertEquals(listOf(Participant(local)), model.chosen.toList())
+        model.send(graph.sims.sims.value.first()) {}
+        settle(1_000)
+        assertEquals(listOf(local), graph.reached())
+    }
+
+    @Test fun aTypedNumberGetsTheMessageNotAContactAbroad() {
+        val graph = Abroad(graph())
+        val model = NewMessageModel(graph, emptyList(), "Tea?", emptyList())
+        model.typeAndEnter(local)
+        assertEquals("the number itself is offered beside the contact", local, model.found.value?.number)
+        assertEquals(listOf(Participant(local)), model.chosen.toList())
+        // Both are other people, so both can be chosen.
+        model.add(graph.foreign)
+        assertEquals(listOf(local, graph.foreign.address), model.chosen.map { it.address })
+        model.remove(graph.foreign)
+        model.send(graph.sims.sims.value.first()) {}
+        settle(1_000)
+        assertEquals(listOf(local), graph.reached())
+    }
+
+    /** The search finds the contact abroad for these too, and it is the only one that it finds. */
+    @Test fun aNumberInAnyWritingNeverStandsForTheContactAbroad() {
+        val graph = Abroad(graph())
+        val dots = NewMessageModel(graph, emptyList(), "Tea?", emptyList())
+        dots.typeAndEnter("90000.00091")
+        assertEquals(listOf(Participant("9000000091")), dots.chosen.toList())
+        for (half in listOf("91", "90000+00091", "9000000091000000091")) {
+            val model = NewMessageModel(graph, emptyList(), "Tea?", emptyList())
+            model.typeAndEnter(half)
+            assertEquals(half, emptyList<Participant>(), model.chosen.toList())
+        }
+    }
+
+    @Test fun aContactLendsItsNameAndTheNumberStaysAsItWasGiven() {
+        val graph = graph()
+        val asha = runBlocking { graph.contacts.search("90000 00001") }.first()
+        for (written in listOf("9000000001", "090000 00001", "+919000000001")) {
+            val linked = NewMessageModel(graph, listOf(written), "Tea?", emptyList())
+            settle(1_000)
+            assertEquals(listOf(asha.copy(address = written)), linked.chosen.toList())
+            linked.add(Participant("90000\t00001"))
+            // The same person a second time, in another way of writing.
+            linked.add(asha)
+            assertEquals(1, linked.chosen.size)
+        }
     }
 
     @Test fun aNameThatIsNobodyStopsTheSending() {

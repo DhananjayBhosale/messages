@@ -92,6 +92,7 @@
     <string name="chat_left_parts">%1$d left · %2$s</string>
     <string name="chat_change">Change</string>
     <string name="chat_change_time">Change time</string>
+    <string name="chat_time_passed">That time has passed</string>
     <string name="chat_send_now_instead">Send now instead</string>
     <string name="chat_not_sent">The message was not sent</string>
     <string name="chat_not_sent_full">Not sent: the phone is full</string>

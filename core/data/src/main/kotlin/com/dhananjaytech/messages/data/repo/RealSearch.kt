@@ -135,6 +135,13 @@ class RealContacts(private val indexer: Indexer, private val contacts: ContactBo
         indexer.db.user().searchContacts(words, digits, limit).map { Participant(it.number, it.name, it.photoUri, isSavedContact = true) }
     }
 
+    override fun numberKey(address: String): String = indexer.senders.chat(address)
+
+    override suspend fun named(address: String): Participant = withContext(Dispatchers.Default) {
+        contacts.all()
+        contacts.participant(address)
+    }
+
     /** People the user wrote to most in the last half year. */
     override fun frequent(limit: Int): Flow<List<Participant>> = indexer.db.conversations().frequent(clock.now() - 183 * 86_400_000L, limit).map { rows ->
         contacts.all()

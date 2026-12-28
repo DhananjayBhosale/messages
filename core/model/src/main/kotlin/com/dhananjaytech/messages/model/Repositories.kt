@@ -5,6 +5,7 @@ import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.CleanUpRule
+import com.dhananjaytech.messages.model.settings.CleanUpSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -88,10 +89,13 @@ interface MessageRepository {
     suspend fun download(id: MessageId) {}
 }
 
-/** Writing and sending. [cost] and [send] put the user's signature under the text themselves: give it without, see [signed]. */
 /** The files or the text do not fit into one picture message. */
 class TooLargeToSendException(cause: Throwable? = null) : Exception("too large to send", cause)
 
+/** The time that the user chose for this message is over. They meant it for later, so it does not go out now. */
+class TimePassedException : Exception("the chosen time has passed")
+
+/** Writing and sending. [cost] and [send] put the user's signature under the text themselves: give it without, see [signed]. */
 interface ComposerRepository {
     fun draft(conversationId: ConversationId): Flow<Draft?>
     /** Null or blank removes the draft. Not undoable. */
@@ -104,11 +108,12 @@ interface ComposerRepository {
     /**
      * Returns at once with the new message's id. With a send delay the message is HELD first and [UndoRepository]
      * offers the undo; with [SendRequest.sendAt] it is SCHEDULED. Watch [Message.state] for the result. An error, such as
-     * [TooLargeToSendException] or a file that cannot be read, means that nothing was sent and the draft is still there.
+     * [TooLargeToSendException], [TimePassedException] or a file that cannot be read, means that nothing was sent and the draft is still there.
      */
     suspend fun send(request: SendRequest): MessageId
     /** Stops a HELD or SCHEDULED message and puts its text back as the draft. */
     suspend fun cancel(id: MessageId)
+    /** A [sendAt] that is over changes nothing: the message keeps its time. */
     suspend fun reschedule(id: MessageId, sendAt: Long)
     /** Sends a FAILED message again, to the same people on the same SIM. */
     suspend fun retry(id: MessageId)
@@ -228,8 +233,10 @@ interface SpamRepository {
 interface CleanUpRepository {
     /** How many messages this rule would delete now. */
     fun preview(rule: CleanUpRule): Flow<Int>
-    /** Runs every rule that is on, now. Returns the number of deleted messages. They go to the bin. */
-    suspend fun runNow(): Int
+    /** Distinct messages covered by active rules and expired offers together. */
+    fun preview(choice: CleanUpSettings): Flow<Int>
+    /** Recheck eligibility at the write. Never remove more than the user saw. */
+    suspend fun runNow(maximum: Int = Int.MAX_VALUE): Int
 }
 
 /** What became of a change of the settings that the phone had no room for. */
@@ -269,6 +276,13 @@ interface ContactRepository {
     /** By name or number, for the "To" field. */
     suspend fun search(text: String, limit: Int = 20): List<Participant>
     fun frequent(limit: Int): Flow<List<Participant>>
+    /**
+     * One text for all ways to write one number in this phone's country ("98765…", "098765…", "+91 98765…"), as chats are
+     * told apart. Two numbers with the same last digits in two countries have two texts. Only this may say "the same number".
+     */
+    fun numberKey(address: String): String
+    /** [address] exactly as it is given, with the name and photo of the contact who has this number, if there is one. */
+    suspend fun named(address: String): Participant
 }
 
 private val NoBackupCheck: StateFlow<BackupCheck?> = MutableStateFlow(null)

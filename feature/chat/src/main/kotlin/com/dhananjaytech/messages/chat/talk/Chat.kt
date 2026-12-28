@@ -97,6 +97,7 @@ import com.dhananjaytech.messages.chat.write.AttachSheet
 import com.dhananjaytech.messages.chat.write.Composer
 import com.dhananjaytech.messages.chat.write.ComposerBar
 import com.dhananjaytech.messages.chat.write.GroupSend
+import com.dhananjaytech.messages.chat.write.LaterSheet
 import com.dhananjaytech.messages.chat.write.SimSheet
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppButton
@@ -326,6 +327,12 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
             model.problem = R.string.chat_error_no_sim
             return
         }
+        if (at != null && at <= graph.clock.now()) {
+            model.composer.sendAt = at
+            seen = before ?: model.composer.seen(sim)
+            over = Over.Later
+            return
+        }
         if (with == null) {
             model.composer.sendAt = at
             seen = before ?: model.composer.seen(sim)
@@ -502,15 +509,14 @@ private fun ChatPage(graph: AppGraph, model: ChatModel, nav: ChatNav, focus: Mes
         is Over.Link -> LinkSheet(now.link, now.stranger, { model.problem = it }, { if (!phoneSaysCopied) toast.show(copied) }, dismiss)
         is Over.Picture -> PictureViewer(now.part, { model.problem = it }, dismiss)
         Over.Attach -> AttachSheet(graph, { model.composer.files += it }, { over = Over.Later }, { model.problem = it }, { if (over == Over.Attach) over = null })
-        Over.Later -> WhenSheet(
-            stringResource(R.string.chat_send_later), model.composer.sendAt ?: time.soon(graph.clock.now()), graph.clock::now,
-            { if (model.composer.hasContent) stringResource(R.string.chat_send_when, it) else stringResource(R.string.chat_use_time) },
+        Over.Later -> LaterSheet(
+            model.composer, graph.clock, sends = model.composer.hasContent,
             { at ->
                 model.composer.sendAt = at
                 // With words in the box this is the send; without, the time waits for them.
                 if (model.composer.hasContent) send(at = at, before = seen) else runCatching { box.requestFocus() }
             },
-            { if (over == Over.Later) over = null }, time.zone, time.is24Hour,
+            { if (over == Over.Later) over = null },
         )
         is Over.Sims -> SimSheet(sims, { picked -> model.composer.pickedSim = picked.id; if (now.sends) send(picked, before = seen) }, { if (over === now) over = null })
         is Over.Report -> {

@@ -123,6 +123,7 @@
         <item quantity="one">%1$d ਚੁਣਿਆ</item>
         <item quantity="other">%1$d ਚੁਣੇ</item>
     </plurals>
+    <string name="inbox_all_results">ਸਾਰੇ ਨਤੀਜੇ</string>
     <string name="inbox_all_count">ਸਾਰੇ %1$d</string>
     <string name="inbox_clear">ਚੋਣ ਹਟਾਓ</string>
     <string name="inbox_clear_searches">ਹਟਾਓ</string>

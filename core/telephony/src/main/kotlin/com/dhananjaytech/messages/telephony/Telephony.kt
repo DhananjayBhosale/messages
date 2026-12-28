@@ -407,5 +407,7 @@ internal fun bootCount(context: Context): Int = Settings.Global.getInt(context.c
 internal fun sameNumber(a: String, b: String): Boolean {
     val first = a.filter { it.isDigit() }
     val second = b.filter { it.isDigit() }
+    // Both name their country, so it counts: two people in two countries can have the same last ten digits.
+    if (a.trim().startsWith('+') && b.trim().startsWith('+') && first.length > 10 && second.length > 10) return first == second
     return if (first.length >= 10 && second.length >= 10) first.takeLast(10) == second.takeLast(10) else first == second && first.isNotEmpty()
 }

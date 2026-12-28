@@ -123,6 +123,7 @@
         <item quantity="one">%1$d എണ്ണം തിരഞ്ഞെടുത്തു</item>
         <item quantity="other">%1$d എണ്ണം തിരഞ്ഞെടുത്തു</item>
     </plurals>
+    <string name="inbox_all_results">എല്ലാ ഫലങ്ങളും</string>
     <string name="inbox_all_count">എല്ലാം %1$d</string>
     <string name="inbox_clear">റദ്ദാക്കുക</string>
     <string name="inbox_clear_searches">മായ്ക്കുക</string>

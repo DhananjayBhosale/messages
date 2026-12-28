@@ -43,6 +43,7 @@ import com.dhananjaytech.messages.model.UndoKind
 import com.dhananjaytech.messages.model.defaultCategory
 import com.dhananjaytech.messages.model.isMoney
 import com.dhananjaytech.messages.model.settings.CleanUpRule
+import com.dhananjaytech.messages.model.settings.CleanUpSettings
 import com.dhananjaytech.messages.model.settings.HomeSectionKind
 import com.dhananjaytech.messages.model.settings.LockScope
 import java.time.Instant
@@ -338,9 +339,23 @@ internal class FakeCleanUp(private val graph: FakeAppGraph) : CleanUpRepository 
 
     override fun preview(rule: CleanUpRule): Flow<Int> = graph.db.map { it.targets(rule).size }.distinctUntilChanged()
 
-    override suspend fun runNow(): Int {
-        val rules = graph.settings.settings.value.cleanUp.rules.filter { it.on }
-        val ids = rules.flatMap { graph.db.value.targets(it) }.toSet()
+    private fun FakeDb.targets(choice: CleanUpSettings): Set<MessageId> {
+        val ids = choice.rules.filter { it.on }.flatMapTo(mutableSetOf()) { targets(it) }
+        if (choice.deleteExpiredOffers) {
+            val offers = conversations.filter { it.category == CategoryId.OFFERS }.map { it.id }.toSet()
+            for (message in messages) {
+                val end = (message.insight?.detail as? Detail.Offer)?.expiresAt ?: continue
+                if (end < graph.clock.now() && message.conversationId in offers && message.binnedAt == null && !message.starred) ids += message.id
+            }
+        }
+        return ids
+    }
+
+    override fun preview(choice: CleanUpSettings): Flow<Int> = graph.db.map { it.targets(choice).size }.distinctUntilChanged()
+
+    override suspend fun runNow(maximum: Int): Int {
+        val ids = graph.db.value.targets(graph.settings.settings.value.cleanUp)
+        if (ids.size > maximum) return 0
         val now = graph.clock.now()
         graph.change(UndoKind.CLEAN_UP, ids.size) { d -> d.copy(messages = d.messages.map { if (it.id in ids) it.copy(binnedAt = now) else it }) }
         return ids.size

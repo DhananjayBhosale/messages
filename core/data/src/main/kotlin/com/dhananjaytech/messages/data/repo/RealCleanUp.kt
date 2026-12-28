@@ -4,13 +4,17 @@ import com.dhananjaytech.messages.data.db.FlagRow
 import com.dhananjaytech.messages.data.db.MetaRow
 import com.dhananjaytech.messages.data.index.Indexer
 import com.dhananjaytech.messages.model.AppClock
+import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.CleanUpRepository
 import com.dhananjaytech.messages.model.UndoKind
 import com.dhananjaytech.messages.model.settings.BinSettings
 import com.dhananjaytech.messages.model.settings.CleanUpRule
+import com.dhananjaytech.messages.model.settings.CleanUpSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 
 /** Automatic deleting. What it may take is written at `AUTOMATIC` in MessageDao; everything goes through the bin. */
@@ -22,22 +26,40 @@ class RealCleanUp(
     private val user = indexer.db.user()
     private val guard = indexer.clockGuard
 
-    private fun before(rule: CleanUpRule) = clock.now() - rule.olderThanDays * DAY
+    override fun preview(rule: CleanUpRule): Flow<Int> =
+        dao.countDue(rule.category.value, clock.now() - rule.olderThanDays * DAY, null).distinctUntilChanged()
 
-    override fun preview(rule: CleanUpRule): Flow<Int> = dao.countOlderThan(rule.category.value, before(rule)).distinctUntilChanged()
+    // One query per category. Offers can qualify by age, expiry or both, but count only once.
+    private data class Target(val category: String, val before: Long?, val expiredBefore: Long?)
+
+    private fun targets(choice: CleanUpSettings): List<Target> {
+        val now = clock.now()
+        val rules = choice.rules.filter { it.on }.groupBy { it.category }
+        val categories = if (choice.deleteExpiredOffers) rules.keys + CategoryId.OFFERS else rules.keys
+        return categories.map { category ->
+            val days = rules[category]?.minOf { it.olderThanDays }
+            val expired = now.takeIf { choice.deleteExpiredOffers && category == CategoryId.OFFERS }
+            Target(category.value, days?.let { now - it * DAY }, expired)
+        }
+    }
+
+    override fun preview(choice: CleanUpSettings): Flow<Int> {
+        val counts = targets(choice).map { dao.countDue(it.category, it.before, it.expiredBefore) }
+        return if (counts.isEmpty()) flowOf(0) else combine(counts) { it.sum() }.distinctUntilChanged()
+    }
 
     /** The user pressed "clean up now", so this one can be undone. */
-    override suspend fun runNow(): Int = withContext(Dispatchers.Default) { conversations.deleteByRule { due() }.let { conversations.offerBack(it, it.size, UndoKind.CLEAN_UP); it.size } }
+    override suspend fun runNow(maximum: Int): Int = withContext(Dispatchers.Default) {
+        val rows = conversations.deleteByRule { due().takeIf { it.size <= maximum }.orEmpty() }
+        conversations.offerBack(rows, rows.size, UndoKind.CLEAN_UP)
+        rows.size
+    }
 
     suspend fun runInBackground(): Int = if (clockWasSet()) 0 else conversations.deleteByRule { due() }.size
 
     /** Call inside a change. */
-    private suspend fun due(): List<FlagRow> {
-        val choice = settings.settings.value.cleanUp
-        val rows = LinkedHashMap<Long, FlagRow>()
-        for (rule in choice.rules.filter { it.on }) dao.olderThan(rule.category.value, before(rule)).associateByTo(rows) { it.row }
-        if (choice.deleteExpiredOffers) dao.expiredOffers(clock.now()).associateByTo(rows) { it.row }
-        return rows.values.toList()
+    private suspend fun due(): List<FlagRow> = targets(settings.settings.value.cleanUp).flatMap {
+        dao.due(it.category, it.before, it.expiredBefore)
     }
 
     suspend fun deleteOldCodes(): Int {

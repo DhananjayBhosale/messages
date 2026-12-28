@@ -123,6 +123,7 @@
         <item quantity="one">%1$d પસંદ કરી</item>
         <item quantity="other">%1$d પસંદ કરી</item>
     </plurals>
+    <string name="inbox_all_results">બધાં પરિણામો</string>
     <string name="inbox_all_count">બધી %1$d</string>
     <string name="inbox_clear">પસંદગી કાઢો</string>
     <string name="inbox_clear_searches">સાફ કરો</string>

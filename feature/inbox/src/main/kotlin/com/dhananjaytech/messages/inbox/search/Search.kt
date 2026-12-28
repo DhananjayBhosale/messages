@@ -148,7 +148,7 @@ internal fun Search(graph: AppGraph, nav: ListNav, modifier: Modifier, inChat: C
     val selection = model.selection
     val scope = rememberCoroutineScope()
     val haptics = AppTheme.haptics
-    var over by remember { mutableStateOf<PickedSheet?>(null) }
+    var over by remember(selection) { mutableStateOf<PickedSheet?>(null) }
     BackHandler(selection.on) { selection.stop() }
     val motion = AppTheme.motion
     val list = rememberLazyListState()
@@ -183,9 +183,8 @@ internal fun Search(graph: AppGraph, nav: ListNav, modifier: Modifier, inChat: C
     Box(modifier.fillMaxSize().sky()) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
             if (selection.on) {
-                val all = count ?: hits.itemCount
-                val full = selection.size > 0 && selection.size >= (count ?: model.everything ?: Int.MAX_VALUE)
-                SelectHeader(selection, all, full, { if (full) selection.set(emptySet()) else model.pickAll() }, selection::stop)
+                val full = selection.size > 0 && selection.size == (count ?: model.everything)
+                SelectHeader(selection, count, full, { if (full) selection.set(emptySet()) else model.pickAll() }, selection::stop)
             } else Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 RoundButton(LineIcons.Back, stringResource(DesignR.string.common_back), nav.back)
                 SearchField(

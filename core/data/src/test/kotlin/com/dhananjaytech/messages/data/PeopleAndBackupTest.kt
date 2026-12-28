@@ -54,6 +54,21 @@ class PeopleAndBackupTest : DataTest() {
         assertEquals("+919876500001", inbox().single().title)
     }
 
+    /** Who gets a message is decided with this: the last ten digits are not enough. */
+    @Test fun aNumberOfAnotherCountryIsAnotherPerson() = test {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.READ_CONTACTS)
+        FakeContacts.install().people += mapOf("+98 90000 00091" to "Aarav", "+91 90000 00092" to "Bina")
+        data.syncer.refreshContacts()
+        val contacts = data.contacts
+        assertEquals("90000 00091", contacts.named("90000 00091").run { name ?: address })
+        assertEquals("Aarav", contacts.named("+989000000091").name)
+        for (written in listOf("90000 00092", "090000 00092", "+919000000092", "0091 90000 00092")) {
+            assertEquals("Bina", contacts.named(written).name)
+            assertEquals(written, contacts.named(written).address)
+            assertEquals(contacts.numberKey("+91 90000 00092"), contacts.numberKey(written))
+        }
+    }
+
     @Test fun aSavedPersonStaysInPersonal() = test {
         shadowOf(context as Application).grantPermissions(Manifest.permission.READ_CONTACTS)
         FakeContacts.install().people["+919876500001"] = "Asha"

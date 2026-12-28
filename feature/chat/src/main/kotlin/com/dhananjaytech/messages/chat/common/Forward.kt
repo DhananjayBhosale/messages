@@ -14,9 +14,10 @@ internal fun List<Message>.forwarded(signature: String): Draft = Draft(
     flatMap { it.parts }.filter { !it.mime.startsWith("text/plain") && !it.mime.contains("smil") }.map { Attachment(it.uri, it.mime, it.name, it.sizeBytes) },
 )
 
-/** Puts [added] under what is already written in a chat. Nothing is sent. */
+/** Puts [added] under what is already written in a chat, once. The SIM of the draft there stays, unless [added] has one that the user chose. Nothing is sent. */
 internal suspend fun AppGraph.addToDraft(chat: ConversationId, added: Draft) {
     val old = composer.draft(chat).first()
-    val body = listOfNotNull(old?.body, added.body).filter { it.isNotBlank() }.joinToString("\n")
-    composer.saveDraft(chat, Draft(body, old?.attachments.orEmpty() + added.attachments, old?.simId))
+    val isThere = old != null && (old.body == added.body || old.body.endsWith("\n" + added.body))
+    val body = if (isThere) old.body else listOfNotNull(old?.body, added.body).filter { it.isNotBlank() }.joinToString("\n")
+    composer.saveDraft(chat, Draft(body, (old?.attachments.orEmpty() + added.attachments).distinct(), added.simId ?: old?.simId))
 }

@@ -26,6 +26,9 @@ internal class Composer(text: String = "") {
     /** Null = send now. */
     var sendAt by mutableStateOf<Long?>(null)
 
+    /** The chosen time went by while the user was writing. The message was meant for later, so it needs a new time and does not go out. */
+    fun timePassed(now: Long): Boolean = sendAt.let { it != null && it <= now }
+
     /** Grows with each send, for the arrow that flies off. */
     var sends by mutableIntStateOf(0)
 

@@ -10,6 +10,7 @@ import com.dhananjaytech.messages.model.Draft
 import com.dhananjaytech.messages.model.SendError
 import com.dhananjaytech.messages.model.SendRequest
 import com.dhananjaytech.messages.model.SimId
+import com.dhananjaytech.messages.model.TimePassedException
 import com.dhananjaytech.messages.telephony.Phone.Companion.ASHA
 import com.dhananjaytech.messages.telephony.Phone.Companion.RAVI
 import com.dhananjaytech.messages.telephony.alarm.SystemAlarms
@@ -28,6 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.shadows.ShadowAlarmManager
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -408,13 +410,28 @@ class SendTest {
         assertEquals(1, radio.sent.size)
     }
 
-    @Test fun `change the time, send now, delete`() = runBlocking {
+    /** Somebody who chose a time did not mean "now". */
+    @Test fun `a time that has passed - nothing goes out, now or when the clock moves on`() = runBlocking {
+        val chat = phone.ports.person(ASHA)
+        for (at in listOf(phone.time, phone.time - 1, phone.time - 90 * minute))
+            assertFailsWith<TimePassedException> { composer.send(SendRequest(chat.id, "Happy birthday", SimId(1), sendAt = at)) }
+        phone.time += minute
+        outbox.tick()
+        assertEquals(0, radio.sent.size)
+        assertTrue(outbox.waitingOrRefused().isEmpty())
+    }
+
+    @Test fun `change the time, delete`() = runBlocking {
         val chat = phone.ports.person(ASHA)
         val id = composer.send(SendRequest(chat.id, "Happy birthday", SimId(2), sendAt = phone.time + 60 * minute))
         assertEquals(listOf("Happy birthday"), composer.scheduled().first().map { it.body })
         composer.reschedule(id, phone.time + 120 * minute)
         assertEquals(phone.time + 120 * minute, phone.alarm(SystemAlarms.OUTBOX)!!.triggerAtMs)
         composer.reschedule(id, phone.time)
+        assertEquals(0, radio.sent.size, "a time that has passed does not send it now")
+        assertEquals(phone.time + 120 * minute, composer.scheduled().first().single().sendAt, "it keeps its time")
+        phone.time += 120 * minute
+        outbox.tick()
         assertEquals(2, radio.sent.single().sub)
         assertTrue(composer.scheduled().first().isEmpty())
 

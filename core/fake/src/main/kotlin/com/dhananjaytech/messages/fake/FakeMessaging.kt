@@ -26,6 +26,7 @@ import com.dhananjaytech.messages.model.SendCost
 import com.dhananjaytech.messages.model.SendRequest
 import com.dhananjaytech.messages.model.SimFilter
 import com.dhananjaytech.messages.model.SortRule
+import com.dhananjaytech.messages.model.TimePassedException
 import com.dhananjaytech.messages.model.UndoKind
 import com.dhananjaytech.messages.model.defaultCategory
 import com.dhananjaytech.messages.model.signed
@@ -230,6 +231,7 @@ internal class FakeComposer(private val graph: FakeAppGraph) : ComposerRepositor
     override suspend fun send(request: SendRequest): MessageId {
         val chat = requireNotNull(db.value.conversations.firstOrNull { it.id == request.conversationId }) { "No such conversation" }
         val now = graph.clock.now()
+        if (request.sendAt?.let { it <= now } == true) throw TimePassedException()
         val delayMs = graph.settings.settings.value.sending.delaySeconds * 1000L
         val state = when {
             request.sendAt != null -> DeliveryState.SCHEDULED
@@ -277,7 +279,7 @@ internal class FakeComposer(private val graph: FakeAppGraph) : ComposerRepositor
         d.copy(messages = d.messages - m, drafts = d.drafts + (m.conversationId to Draft(m.body.unsigned(signature), simId = m.simId)))
     }
 
-    override suspend fun reschedule(id: MessageId, sendAt: Long) = db.update { d ->
+    override suspend fun reschedule(id: MessageId, sendAt: Long) = if (sendAt <= graph.clock.now()) Unit else db.update { d ->
         d.copy(messages = d.messages.map { if (it.id == id && it.state == DeliveryState.SCHEDULED) it.copy(sendAt = sendAt) else it })
     }
 

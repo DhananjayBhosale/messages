@@ -14,6 +14,7 @@ import com.dhananjaytech.messages.model.MessagePart
 import com.dhananjaytech.messages.model.SendCost
 import com.dhananjaytech.messages.model.SendRequest
 import com.dhananjaytech.messages.model.SimId
+import com.dhananjaytech.messages.model.TimePassedException
 import com.dhananjaytech.messages.model.TooLargeToSendException
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScope
@@ -86,6 +87,7 @@ class Composer(
     private suspend fun submit(request: SendRequest): MessageId {
         // A double tap on "send".
         last?.takeIf { it.request == request && now() - it.at in 0 until DOUBLE_TAP }?.let { return it.id }
+        if (request.sendAt?.let { it <= now() } == true) throw TimePassedException()
         val all = ports.settings.first().sending
         val chat = requireNotNull(ports.conversations.conversation(request.conversationId).first()) { "no such chat" }
         val people = chat.participants.map { it.address }
@@ -130,8 +132,9 @@ class Composer(
     private suspend fun place(id: MessageId): StoredRef? = ports.ref(id) ?: outbox.waitingOrRefused().firstOrNull { ports.messageId(it.ref) == id }?.ref
 
     override suspend fun reschedule(id: MessageId, sendAt: Long) {
+        if (sendAt <= now()) return
         val ref = place(id)?.takeIf { it.store == Store.OUTBOX } ?: return
-        if (sendAt <= now()) outbox.sendNow(ref.id) else outbox.reschedule(ref.id, sendAt)
+        outbox.reschedule(ref.id, sendAt)
     }
 
     override suspend fun retry(id: MessageId) {

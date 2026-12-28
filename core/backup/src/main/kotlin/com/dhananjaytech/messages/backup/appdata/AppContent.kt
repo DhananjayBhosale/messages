@@ -22,6 +22,7 @@ import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.ChatOverrides
 import com.dhananjaytech.messages.model.settings.ChatWallpaper
 import com.dhananjaytech.messages.model.settings.LockScope
+import com.dhananjaytech.messages.model.settings.LockSettings
 import com.dhananjaytech.messages.model.settings.SettingsCodec
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.KSerializer
@@ -188,7 +189,11 @@ internal fun AppSettings.forOtherPhone(
         sound = it.sound?.takeIf(canOpen),
         look = it.look?.let { look -> look.copy(wallpaper = look.wallpaper?.let(::wallpaper)) },
     )
-    val restoredChats = chats.map { (id, choice) -> here(id) to overrides(choice) }.filter { it.second != ChatOverrides() }
+    val restoredChats = chats.map { (id, choice) -> here(id) to overrides(choice) }.filter { it.second != ChatOverrides() }.map { (id, choice) ->
+        val mine = current.chats[id] ?: return@map id to choice
+        // The SIM is one of this phone. A text that is hidden on one of the two phones stays hidden.
+        id to choice.copy(simId = mine.simId, hideText = if (mine.hideText == true) true else choice.hideText)
+    }
     return copy(
         look = look.copy(chatWallpaper = wallpaper(look.chatWallpaper)),
         sims = sims.copy(
@@ -197,12 +202,30 @@ internal fun AppSettings.forOtherPhone(
             newMessagesWith = if (sims.newMessagesWith.rule == SimRule.FIXED) current.sims.newMessagesWith else sims.newMessagesWith.copy(simId = null),
             looks = simLooks,
         ),
-        // A file never opens a lock that is on.
-        lock = (if (current.lock.scope == LockScope.OFF) lock else current.lock).copy(chats = lock.chats.map(::here).toSet() + current.lock.chats),
+        lock = lock.copy(chats = lock.chats.mapTo(mutableSetOf(), ::here)).joinedWith(current.lock),
+        notifications = notifications.copy(
+            lockScreen = maxOf(notifications.lockScreen, current.notifications.lockScreen), preview = notifications.preview && current.notifications.preview,
+        ),
+        money = money.copy(hideAmounts = money.hideAmounts || current.money.hideAmounts),
         chats = current.chats + restoredChats,
         // The places, the schedule and the password belong to this phone. A schedule from the file could write open copies here, in the night and without a question.
         backup = current.backup.copy(includePictures = backup.includePictures, keepFiles = backup.keepFiles, wifiOnly = backup.wifiOnly),
         phoneId = current.phoneId,
         startDone = current.startDone,
+    )
+}
+
+/**
+ * A file never opens what is closed on this phone, and what was closed on the other one stays closed here: every lock that
+ * is on in one of the two is on, with the stricter of the two choices. A phone where nothing was chosen takes the file's.
+ */
+private fun LockSettings.joinedWith(here: LockSettings): LockSettings {
+    if (here == LockSettings()) return this
+    val delays = listOfNotNull(afterSeconds.takeIf { scope != LockScope.OFF }, here.afterSeconds.takeIf { here.scope != LockScope.OFF })
+    return parts.fold(here) { all, part -> all.with(part, true) }.copy(
+        chats = chats + here.chats,
+        afterSeconds = delays.minOrNull() ?: here.afterSeconds,
+        hideInRecents = hideInRecents || here.hideInRecents,
+        hideCodesWhenSharing = hideCodesWhenSharing || here.hideCodesWhenSharing,
     )
 }

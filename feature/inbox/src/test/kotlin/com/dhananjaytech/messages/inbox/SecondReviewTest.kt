@@ -175,6 +175,44 @@ class SecondReviewTest : Stage() {
         assertEquals(1, reads)
     }
 
+    @Test fun allResultsNeverPromisesOnlyTheLoadedPage() {
+        val graph = paged(Proto.locking(LockScope.MONEY), payments = 0, others = 300)
+        graph.lock.lockNow()
+        show { SearchScreen(graph, list) }
+        rule.onNode(hasSetTextAction()).performTextInput("a")
+        await("Plain number 0.", true)
+        rule.onAllNodes(hasContentDescription("Plain number 1.", substring = true)).onFirst().performTouchInput { longClick() }
+        await("1 selected")
+        shoot("search_all_results")
+        rule.onNodeWithText("All results").performClick()
+        await("300 selected")
+        rule.onNodeWithText("Clear").assertExists()
+    }
+
+    @Test fun allForANewQueryDoesNotKeepTheOldTotal() {
+        val small = paged(Proto.locking(LockScope.MONEY), 0, 1)
+        val large = paged(Proto, 0, 300)
+        val graph = object : AppGraph by small {
+            override val search = object : SearchRepository by small.search {
+                override fun search(query: SearchQuery) = (if (query.text == "a") small else large).search.search(query)
+            }
+        }
+        graph.lock.lockNow()
+        show { SearchScreen(graph, list) }
+        rule.onNode(hasSetTextAction()).performTextInput("a")
+        await("Plain number 0.", true)
+        rule.onAllNodes(hasContentDescription("Plain number 0.", substring = true)).onFirst().performTouchInput { longClick() }
+        await("1 selected")
+        rule.onNodeWithText("All", substring = true).performClick()
+        await("Clear")
+        say("Stop selecting").performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("b")
+        await("Plain number 1.", true)
+        rule.onAllNodes(hasContentDescription("Plain number 1.", substring = true)).onFirst().performTouchInput { longClick() }
+        await("1 selected")
+        rule.onNodeWithText("Clear").assertDoesNotExist()
+    }
+
     /** "All" stopped at 2,000 results and then offered Clear, as if everything was picked. */
     @Test fun allPicksEveryResult() {
         show { SearchScreen(paged(AppSettings(startDone = true), payments = 0, others = 2_600), list) }

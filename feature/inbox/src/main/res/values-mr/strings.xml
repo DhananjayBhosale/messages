@@ -123,6 +123,7 @@
         <item quantity="one">%1$d निवडले</item>
         <item quantity="other">%1$d निवडले</item>
     </plurals>
+    <string name="inbox_all_results">सर्व निकाल</string>
     <string name="inbox_all_count">सर्व %1$d</string>
     <string name="inbox_clear">निवड काढा</string>
     <string name="inbox_clear_searches">शोध पुसा</string>

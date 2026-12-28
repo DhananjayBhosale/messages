@@ -93,6 +93,7 @@
     <string name="chat_left_parts">%1$d बाकी · %2$s</string>
     <string name="chat_change">बदला</string>
     <string name="chat_change_time">वेळ बदला</string>
+    <string name="chat_time_passed">ती वेळ निघून गेली आहे</string>
     <string name="chat_send_now_instead">त्याऐवजी आता पाठवा</string>
     <string name="chat_not_sent">मेसेज पाठवला गेला नाही</string>
     <string name="chat_not_sent_full">पाठवले नाही: फोनमध्ये जागा नाही</string>
