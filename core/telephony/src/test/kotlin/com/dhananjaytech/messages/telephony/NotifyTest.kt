@@ -257,6 +257,31 @@ class NotifyTest {
         eventually("shown after the unlock") { only.text() == code }
     }
 
+    @Test fun `codes hidden in Android's settings - also one that could not be sorted, on its other channel`() {
+        receive(code, from = "JD-SWIGGY-T")
+        val manager = phone.app.getSystemService(android.app.NotificationManager::class.java)
+        manager.getNotificationChannel(only.channelId).lockscreenVisibility = Notification.VISIBILITY_SECRET
+        manager.cancelAll(); lock(true)
+        ports.sorting = { error("the index is broken") }
+        receive(code, from = "VM-NEWONE")
+        assertEquals("new", only.channelId)
+        assertFalse("482" in only.words(), only.words())
+        lock(false)
+        phone.app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        eventually("shown after the unlock") { only.text() == code }
+        assertEquals(Notification.VISIBILITY_SECRET, only.visibility)
+    }
+
+    @Test fun `a code that could not be sorted, with a long dash, a wide space or a sign without a width in it`() {
+        notifications { it.copy(lockScreen = LockScreenText.HIDE_CODES) }
+        lock(true)
+        ports.sorting = { error("the index is broken") }
+        for (between in listOf("\u2013", "\u00A0", "\u200B", "\u2011")) {
+            receive("Your OTP is 482${between}916", from = "JD-SWIGGY-T")
+            phone.shown.forEach { assertFalse("482" in it.notification.words(), it.notification.words()) }
+        }
+    }
+
     @Test fun `a message with two possible codes is hidden on the lock screen, also under a later one`() {
         notifications { it.copy(lockScreen = LockScreenText.HIDE_CODES) }
         lock(true)

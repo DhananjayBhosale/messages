@@ -1,5 +1,6 @@
 package com.dhananjaytech.messages.telephony.notify
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationChannelGroup
 import android.app.NotificationManager
@@ -46,7 +47,7 @@ class Channels(private val context: Context) {
         val other = id(key, !vibrate)
         if (other != id) {
             val prior = manager.getNotificationChannel(other)
-            if (prior?.importance == NotificationManager.IMPORTANCE_NONE || prior?.restricted() == true && current?.restricted() != true) return other
+            if (prior != null && (prior.importance == NotificationManager.IMPORTANCE_NONE || prior.onLock() < current.onLock() || prior.onLock() == current.onLock() && prior.restricted() && current?.restricted() != true)) return other
         }
         if (current != null) return id
         val quiet = when (key) {
@@ -111,13 +112,15 @@ class Channels(private val context: Context) {
         }
     }
 
-    private fun NotificationChannel.restricted() = importance == NotificationManager.IMPORTANCE_NONE ||
+    private fun NotificationChannel.restricted() = isQuieted() || hidesOnLock()
+
+    private fun NotificationChannel.isQuieted() = importance == NotificationManager.IMPORTANCE_NONE ||
         (":sound" in id || id.startsWith("new")) && (importance < NotificationManager.IMPORTANCE_HIGH || sound == null) ||
         Build.VERSION.SDK_INT >= 30 && hasUserSetSound() || Build.VERSION.SDK_INT >= 29 && hasUserSetImportance()
 
     /** Only for an unclassified message. Its final channel may be one the user silenced. */
     fun hasQuietOverride() = manager.notificationChannels.any {
-        (it.id.startsWith(CATEGORY) || it.id.startsWith(CHAT)) && it.restricted()
+        (it.id.startsWith(CATEGORY) || it.id.startsWith(CHAT)) && it.isQuieted()
     } || Build.VERSION.SDK_INT >= 28 && manager.notificationChannelGroups.any { (it.id == MESSAGES || it.id == CHATS) && it.isBlocked }
 
     /** True when the user switched this channel, or the whole group it is in, off in Android's settings. */
@@ -126,6 +129,37 @@ class Channels(private val context: Context) {
         if (channel.importance == NotificationManager.IMPORTANCE_NONE) return true
         return Build.VERSION.SDK_INT >= 28 && channel.group?.let(manager::getNotificationChannelGroup)?.isBlocked == true
     }
+
+    /** What Android shows of this channel on the lock screen: everything, unless the user chose less there. */
+    private fun NotificationChannel?.onLock() = this?.lockscreenVisibility?.takeIf { it in Notification.VISIBILITY_SECRET..Notification.VISIBILITY_PRIVATE } ?: Notification.VISIBILITY_PUBLIC
+    private fun NotificationChannel.hidesOnLock() = onLock() != Notification.VISIBILITY_PUBLIC
+
+    fun exists(id: String) = manager.getNotificationChannel(id) != null
+
+    /** The user keeps codes off the lock screen, or off altogether, in Android's settings. "Silent" and "Sound" are two channels: what is hidden on one stays hidden after a change. */
+    fun hidesCodes() = offTheLock(NotifyMode.SOUND) != null || offTheLock(NotifyMode.SILENT) != null
+    private fun offTheLock(mode: NotifyMode) = listOf(true, false).map { id(ChannelKey.OfCategory(CategoryId.OTP, mode), it) }.firstOrNull { isOff(it) || manager.getNotificationChannel(it)?.hidesOnLock() == true }
+
+    /** True when Android shows all of this channel on the lock screen. */
+    fun showsOnLock(id: String) = !isOff(id) && manager.getNotificationChannel(id)?.hidesOnLock() == false
+
+    /** True when the lock screen shows less of [id] than of [other]. */
+    fun showsLess(id: String, other: String) = manager.getNotificationChannel(id).onLock() < manager.getNotificationChannel(other).onLock()
+
+    /** The channel that keeps the banner of a code from [own] on the screen. Null = the user wants no banner, keeps it off the lock screen, or gave that channel a sound: it would ring each time. */
+    fun banner(own: String, words: Context): String? {
+        val from = manager.getNotificationChannel(own) ?: return null
+        if (isOff(own) || from.hidesOnLock() || from.importance < NotificationManager.IMPORTANCE_HIGH) return null
+        val to = manager.getNotificationChannel(ensure(ChannelKey.Sticky, null, vibrate = false, words)) ?: return null
+        return to.id.takeIf { to.importance >= NotificationManager.IMPORTANCE_HIGH && !to.isLoud() }
+    }
+    private fun NotificationChannel.isLoud() = sound != null || shouldVibrate()
+
+    /** A channel of codes that the user changed in Android's settings: quiet, off, off the lock screen, or a sound where the banner is only kept. */
+    fun hidingCodes(): String? = listOf(true, false).flatMap { vibrate -> CODE_CHANNELS.map { id(it, vibrate) } }.firstOrNull { id ->
+        val channel = manager.getNotificationChannel(id) ?: return@firstOrNull false
+        isOff(id) || channel.importance < NotificationManager.IMPORTANCE_HIGH || channel.hidesOnLock() || id == STICKY && channel.isLoud()
+    } ?: offTheLock(NotifyMode.SILENT)
 
     private fun rename(id: String, name: String) {
         val channel = manager.getNotificationChannel(id) ?: return
@@ -168,6 +202,7 @@ class Channels(private val context: Context) {
         const val MESSAGES = "messages"
         const val CHATS = "chats"
         const val STICKY = "sticky"
+        val CODE_CHANNELS = listOf(ChannelKey.OfCategory(CategoryId.OTP, NotifyMode.SOUND), ChannelKey.Sticky)
         val SOUND: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     }
 }

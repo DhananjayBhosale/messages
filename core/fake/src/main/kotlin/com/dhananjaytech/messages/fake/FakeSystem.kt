@@ -10,6 +10,7 @@ import com.dhananjaytech.messages.model.ContactRepository
 import com.dhananjaytech.messages.model.DriveCopy
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.ConversationKind
+import com.dhananjaytech.messages.model.CodeBlocked
 import com.dhananjaytech.messages.model.HealthCheck
 import com.dhananjaytech.messages.model.HealthFix
 import com.dhananjaytech.messages.model.HealthItem
@@ -225,6 +226,9 @@ class FakeSystem(initial: SystemState = SystemState(isDefaultSmsApp = true, gran
         }
         indexFlow.value = IndexState(IndexPhase.IDLE)
     }
+
+    var blocked = emptyList<CodeBlocked>()
+    override suspend fun codesBlocked() = blocked
 
     override suspend fun healthCheck(): List<HealthItem> = HealthCheck.entries.map { check ->
         when (check) {

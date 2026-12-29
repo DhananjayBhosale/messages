@@ -59,6 +59,13 @@
     <string name="settings_find_spendsense">spendsense money budget பணம் பட்ஜெட் செலவு</string>
     <string name="settings_mode_sound">ஒலியுடன்</string>
     <string name="settings_mode_silent">ஒலி இல்லை</string>
+    <string name="settings_codes_always">OTP-ஐ எப்போதும் காட்டு</string>
+    <string name="settings_codes_wider">எல்லா மெசேஜ்களின் உரையையும் காட்டவா?</string>
+    <string name="settings_codes_notifications">அறிவிப்புகள் முடக்கப்பட்டுள்ளன</string>
+    <string name="settings_codes_channel">OTP அறிவிப்புகள் கட்டுப்படுத்தப்பட்டுள்ளன</string>
+    <string name="settings_codes_lock">லாக் ஸ்கிரீன் OTP-ஐ மறைக்கிறது</string>
+    <string name="settings_codes_banners">பேனர்கள் முடக்கப்பட்டுள்ளன</string>
+    <string name="settings_codes_dnd">‘தொந்தரவு செய்யாதே’ இயக்கத்தில் உள்ளது</string>
     <string name="settings_lock_text">லாக் ஸ்கிரீனில்</string>
     <string name="settings_lock_text_all">எல்லாம் காட்டு</string>
     <string name="settings_lock_text_codes">குறியீடுகளை மறை</string>

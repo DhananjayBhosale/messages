@@ -268,6 +268,7 @@ private class RealSystem(private val data: DataLayer, private val telephony: Tel
     override suspend fun rebuildIndex() { data.rebuildIndex() }
 
     override suspend fun healthCheck(): List<HealthItem> = telephony.health.check() + indexHealth(data.index.value)
+    override suspend fun codesBlocked() = telephony.health.codesBlocked()
 
     // "Message check": how many messages the phone has and how many are here, and those that could not be read.
     override val messageCheck get() = data.messageCheck

@@ -2,14 +2,18 @@ package com.dhananjaytech.messages.telephony.health
 
 import android.Manifest
 import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import com.dhananjaytech.messages.model.AppPermission
+import com.dhananjaytech.messages.model.CodeBlock
+import com.dhananjaytech.messages.model.CodeBlocked
 import com.dhananjaytech.messages.model.HealthCheck
 import com.dhananjaytech.messages.model.HealthFix
 import com.dhananjaytech.messages.model.HealthItem
@@ -77,6 +81,27 @@ class Health internal constructor(
             sim(),
         )
     }
+
+    /** Why a code would not be seen on the lock screen or above another app. Only what Android lets an app read. */
+    suspend fun codesBlocked(): List<CodeBlocked> = withContext(Dispatchers.IO) {
+        if (!has(AppPermission.NOTIFICATIONS)) return@withContext listOf(CodeBlocked(CodeBlock.NOTIFICATIONS))
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val secure = context.getSystemService(KeyguardManager::class.java).isDeviceSecure
+        listOfNotNull(
+            channels.hidingCodes()?.let { CodeBlocked(CodeBlock.CHANNEL, it) },
+            CodeBlocked(CodeBlock.LOCK_SCREEN).takeIf {
+                isZero { Settings.Secure.getInt(context.contentResolver, "lock_screen_show_notifications", 1) } ||
+                    secure && isZero { Settings.Secure.getInt(context.contentResolver, "lock_screen_allow_private_notifications", 1) }
+            },
+            CodeBlocked(CodeBlock.BANNERS).takeIf { isZero { Settings.Global.getInt(context.contentResolver, "heads_up_notifications_enabled", 1) } },
+            CodeBlocked(CodeBlock.DO_NOT_DISTURB).takeIf {
+                manager.currentInterruptionFilter !in setOf(NotificationManager.INTERRUPTION_FILTER_ALL, NotificationManager.INTERRUPTION_FILTER_UNKNOWN)
+            },
+        )
+    }
+
+    /** These settings have no public name. A phone that keeps one from apps says nothing about it. */
+    private fun isZero(read: () -> Int) = runCatching(read).getOrDefault(1) == 0
 
     /** Tries the way of a message without sending one. It shows a real notification for a minute. */
     suspend fun selfTest(): SelfTest = withContext(Dispatchers.IO) {

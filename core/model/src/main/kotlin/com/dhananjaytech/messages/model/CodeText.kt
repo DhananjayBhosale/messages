@@ -3,9 +3,9 @@ package com.dhananjaytech.messages.model
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.MessageKind
 
-/** Figures that stand alone: "482916", and in groups "482 916", "48-29-16", "4829 1600", "4 8 2 9 1 6". */
+/** Figures that stand alone: "482916", and in groups "482 916", "48-29-16", "4829 1600", "4 8 2 9 1 6". The engine reads many spaces as one, so they count as one here too. */
 private val figures = Regex(
-    """(?<![\p{L}\p{N}.,/])(?:\p{Nd}{4,8}|\p{Nd}{3}[ -]\p{Nd}{3,4}|\p{Nd}{2}[ -]\p{Nd}{2}[ -]\p{Nd}{2}|\p{Nd}{4}[ -]\p{Nd}{4}|\p{Nd}(?: \p{Nd}){3,7})(?![\p{L}\p{N}/]|[.,]\p{Nd})""",
+    """(?<![\p{L}\p{N}.,/])(?:\p{Nd}{4,8}|\p{Nd}{3}(?: +|-)\p{Nd}{3,4}|\p{Nd}{2}(?: +|-)\p{Nd}{2}(?: +|-)\p{Nd}{2}|\p{Nd}{4}(?: +|-)\p{Nd}{4}|\p{Nd}(?: +\p{Nd}){3,7})(?![\p{L}\p{N}/]|[.,]\p{Nd})""",
 )
 
 /** What a message with a code calls it, in the ten languages of the app and in Odia. */
@@ -17,7 +17,7 @@ private val names = Regex(
 
 /** The number of a post office, beside its name. Every address has one, and it is no secret. "Your login PIN code" is another matter. */
 private val postal = Regex(
-    """(?:(?<!\b(?:login|sign-in|card|atm|upi|your|the|secret|security|verification|one-time|otp|account|transaction|delivery)[ -])\bpin ?code|\bpostal code|(?<!लॉगिन |लॉगइन )पिन ?कोड|পিন ?কোড|પિન ?કોડ|ਪਿੰਨ ?ਕੋਡ|பின் ?கோடு|పిన్ ?కోడ్|ಪಿನ್ ?ಕೋಡ್|പിൻ ?കോഡ്|ପିନ ?କୋଡ)[ :.–-]{0,3}\p{Nd}{3} ?\p{Nd}{3}(?!\p{Nd})""",
+    """(?:(?<!\b(?:login|sign-in|card|atm|upi|your|the|secret|security|verification|one-time|otp|account|transaction|delivery)[ -])\bpin ?code|\bpostal code|(?<!लॉगिन |लॉगइन )पिन ?कोड|পিন ?কোড|પિન ?કોડ|ਪਿੰਨ ?ਕੋਡ|பின் ?கோடு|పిన్ ?కోడ్|ಪಿನ್ ?ಕೋಡ್|പിൻ ?കോഡ്|ପିନ ?କୋଡ)[ :.–-]{0,3}\p{Nd}{3} *\p{Nd}{3}(?!\p{Nd})""",
     RegexOption.IGNORE_CASE,
 )
 
@@ -41,6 +41,9 @@ private val spelled = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+/** Right behind its name a code is one in any groups: "OTP: 48 29", "OTP is 482 - 916". */
+private val named = Regex("""(?:${names.pattern})(?:\s{1,3}is\b)?[\s:=-]{1,3}(\p{Nd}(?:[ -]{0,3}\p{Nd}){3,7})(?![\p{L}\p{N}/]|[.,]\p{Nd})""", RegexOption.IGNORE_CASE)
+
 /** Every place of a code. */
 private fun CharSequence.codePlaces(): Sequence<IntRange> {
     val sites = forWebsite.findAll(this).map { it.groupValues[1] }.toSet()
@@ -56,11 +59,23 @@ private fun CharSequence.codePlaces(): Sequence<IntRange> {
     }
     val numbers = if (figures.containsMatchIn(this) && (sure || outside().let { free -> names.findAll(this).any { free(it.range) } })) outside().let { free -> figures.findAll(this).map { it.range }.filter(free) } else emptySequence()
     val said = if (sites.isEmpty()) emptySequence() else word.findAll(this).filter { it.value in sites }.map { it.range }
-    return numbers + said + spelled.findAll(this).map { (it.groups[1] ?: it.groups[2])!!.range }
+    val grouped = outside().let { free -> named.findAll(this).map { it.groups[1]!!.range }.filter(free) }
+    return numbers + said + grouped + spelled.findAll(this).map { (it.groups[1] ?: it.groups[2])!!.range }
 }
 
 /** True when a text that nobody has sorted may hold a one-time code: one that the user writes, passes on or gets from a friend. A word and a number together are enough. */
-fun CharSequence.mayHoldCode(): Boolean = codePlaces().any()
+fun CharSequence.mayHoldCode(): Boolean {
+    if (codePlaces().any()) return true
+    // Some names of a code are written with a sign without a width, and such a sign can stand inside a code.
+    val text = toString()
+    val plain = text.withPlainLines()
+    return plain != text && plain.codePlaces().any() || text.plainForCodes().let { it != plain && it.codePlaces().any() }
+}
+
+/** The same text as the engine reads it for a code: "482–916", also with a wide space or a sign without a width in it, is "482-916". */
+fun String.plainForCodes(): String = withPlainLines().filter { it !in UNSEEN }
+
+private fun String.withPlainLines() = lineSequence().joinToString("\n") { it.inPlainFigures() }
 
 /** The same text with dots for what may be a code. */
 fun String.withCoveredCode(): String {
@@ -82,7 +97,7 @@ private fun String.inPlainFigures() = String(CharArray(length) { at ->
 fun String.withCovered(code: String, dots: String): String {
     val letters = code.inPlainFigures().filter { it.isLetterOrDigit() }
     if (letters.isEmpty()) return this
-    val written = Regex("(?<!\\p{N})" + letters.toList().joinToString("[$UNSEEN]*[ -]?[$UNSEEN]*") { Regex.escape(it.toString()) } + "(?!\\p{N})", RegexOption.IGNORE_CASE)
+    val written = Regex("(?<!\\p{N})" + letters.toList().joinToString("[ $UNSEEN]*(?:-[$UNSEEN]*)?") { Regex.escape(it.toString()) } + "(?!\\p{N})", RegexOption.IGNORE_CASE)
     val places = written.findAll(inPlainFigures()).map { it.range }.toList()
     return places.asReversed().fold(this) { text, place -> text.replaceRange(place, dots) }
 }

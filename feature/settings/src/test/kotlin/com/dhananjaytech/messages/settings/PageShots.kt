@@ -196,6 +196,14 @@ internal class StateShots : Stage() {
     @Test fun steps() { val g = graph(); show(Look.LIGHT) { HealthScreen(g, {}) }; tap("Settings on this phone"); shoot("sheet_steps") }
     @Test fun lockText() { val g = graph(used); show(Look.LIGHT) { LockSettingsScreen(g, {}) }; tap("On the lock screen"); shoot("sheet_lock_text") }
     @Test fun quiet() { val g = graph(); show(Look.LIGHT) { NotificationsScreen(g, {}) }; rule.onNodeWithText("10 PM to 7 AM").performScrollTo(); tap("10 PM to 7 AM"); shoot("state_quiet") }
+    private fun codes(name: String, look: Look, language: AppLanguage? = null) {
+        val g = graph()
+        g.system.blocked = com.dhananjaytech.messages.model.CodeBlock.entries.drop(1).map { com.dhananjaytech.messages.model.CodeBlocked(it) }
+        kotlinx.coroutines.runBlocking { g.settings.update { it.alwaysShowCodes(true) } }
+        show(look, language) { NotificationsScreen(g, {}) }; shoot(name)
+    }
+    @Test fun codesBlocked() = codes("state_codes_blocked", Look.LIGHT)
+    @Test fun codesBlockedBig() = codes("state_codes_blocked_big", Look.BIG, AppLanguage.TAMIL)
     @Test fun languageNow() { val g = graph(); show(Look.LIGHT) { LanguageScreen(g, {}) }; shoot("state_language_only_english") }
     private fun policy(look: Look, language: AppLanguage? = null) {
         val g = SpiedGraph(graph())

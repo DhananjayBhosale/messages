@@ -16,6 +16,7 @@ import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.MessageRepository
 import com.dhananjaytech.messages.model.ReminderRepository
 import com.dhananjaytech.messages.model.mayHoldCode
+import com.dhananjaytech.messages.model.plainForCodes
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.telephony.notify.AMOUNT
 import com.dhananjaytech.messages.telephony.receive.IncomingSms
@@ -35,7 +36,7 @@ data class Arrival(val conversation: Conversation, val message: Message, /** The
      * "Tell the guard 330918": no word says that it is a code. Only for a stranger or a company, when the rules know nothing
      * about the message and it has no other figures. A year, an amount, a time or the end of an account number is no code.
      */
-    private val isLoneNumber: Boolean get() = !isFromContact && message.insight?.detail == null && LONE.matches(message.body) && !AMOUNT.containsMatchIn(message.body)
+    private val isLoneNumber: Boolean get() = !isFromContact && message.insight?.detail == null && LONE.matches(message.body.plainForCodes()) && !AMOUNT.containsMatchIn(message.body)
 
     /** The rules are sure of a code: somebody waits for it, and the AI model has no say in its notification. */
     internal val isSureCode: Boolean get() = message.insight?.let { it.kind == MessageKind.OTP && it.detail is Detail.Otp && it.confidence >= SURE } == true

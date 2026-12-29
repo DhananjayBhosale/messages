@@ -175,3 +175,16 @@ OPEN|VM-JIOINF-S|Payment request of Rs. 799.00 has been received for your JioFib
 OPEN|VM-JIOINF-S|You have received a payment request of Rs. 799.00 for your JioFiber bill. Pay by 05-Jan-2027
 OPEN|VM-JIOINF-S|Payment request received: Rs. 1,799.50 for your JioFiber bill, due 05-Jan-2027
 PAID|VM-JIOINF-S|Payment of Rs. 799.00 has been received for your JioFiber bill. Thank you
+PAID|VM-LICIND-S|We have received Rs 9,640 premium due on 28/12/2026 for policy 700000321. Thank you
+PAID|VM-SBILIF-S|We have received premium due on 28-12-2026 of Rs 25,000 for policy 321000321. SBI Life
+PAID|VM-LICIND-S|Received premium due 28/12/2026 for policy 700000321, Rs 9,640. LIC of India
+PAID|VM-BAJFIN-S|We have received EMI payment due on 05-Dec-2026 of Rs 4,250 for loan XX0321
+PAID|VM-SCHOOL-S|We have received school fees due on 10-Dec-2026 of Rs 12,500 for Asha
+OPEN|VM-LICIND-S|We have not received premium due on 28-12-2026 of Rs 25,000 for policy 321000321
+OPEN|VM-SOCITY-S|Rs 3,500 received towards Nov dues. Dec dues of Rs 3,500 payable by 10-Jan-2027
+OPEN|VM-SOCITY-S|Rs 3,500 received towards Nov dues. Dec dues of Rs 3,500 to be paid by 10-Jan-2027
+OPEN|VM-TATAPW-S|Rs 1,100 received towards last bill. New bill Rs 1,240, due 10-01-2027
+OPEN|VM-SOCITY-S|Dear member, maintenance bill of Rs 3,500 received for flat A-101. Kindly do the needful. Thank you
+OPEN|VM-SOCITY-S|Dear member, electricity bill of Rs 3,500 received. Kindly share your part. Thanks
+PAID|VM-LICIND-S|Premium of Rs 9,640 received for policy 700000321. Now pay your premiums via LIC Digital app
+PAID|VM-BAJFIN-S|EMI Rs 4,250 received for loan XX0321. Overdue amount: Nil. Thank you

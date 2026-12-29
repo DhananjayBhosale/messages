@@ -12,7 +12,7 @@
 
 - SMS and MMS: to be your SMS app. It receives, shows, sorts, searches, sends and deletes messages.
 - Contacts: to show names and pictures beside messages, and to choose who to write to. The app keeps a copy of the names and numbers on the phone, so that lists open fast. You can send a contact as a card; that is your choice each time.
-- Phone state: to know which SIM a message belongs to, and the number of that SIM when Android gives it.
+- Phone state: to know which SIM a message belongs to, and the number of that SIM when Android gives it. The app remembers the country of the SIM on the phone, to read numbers written without a country code.
 - Notifications, alarms and start after a restart: to show new messages, reminders and scheduled messages on time.
 - Work in the foreground: to finish a long backup or restore when you leave the app. A notification shows it.
 - Fingerprint or screen lock: only if you lock the app, a chat or the Money page. Android does the check; the app never sees your fingerprint.

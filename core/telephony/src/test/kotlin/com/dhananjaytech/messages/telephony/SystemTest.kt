@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import com.dhananjaytech.messages.fake.FakeData
 import com.dhananjaytech.messages.model.AppPermission
+import com.dhananjaytech.messages.model.CodeBlock
+import com.dhananjaytech.messages.model.CodeBlocked
 import com.dhananjaytech.messages.model.HealthCheck
 import com.dhananjaytech.messages.model.HealthResult
 import com.dhananjaytech.messages.model.Reminder
@@ -439,6 +441,30 @@ class SystemTest {
         assertEquals(HealthResult.OK, check()[HealthCheck.NOTIFICATION_SOUND])
         manager.getNotificationChannel("category:otp:sound").importance = NotificationManager.IMPORTANCE_NONE
         assertEquals(HealthResult.PROBLEM, check()[HealthCheck.NOTIFICATION_SOUND])
+    }
+
+    @Test fun `what keeps codes from being seen`() {
+        phone.telephony.start()
+        val manager = app.getSystemService(NotificationManager::class.java)
+        fun blocked() = runBlocking { phone.telephony.health.codesBlocked() }
+        fun blocks(by: CodeBlock, channel: String? = null) = assertEquals(listOf(CodeBlocked(by, channel)), blocked())
+        eventually("channels") { manager.getNotificationChannel("category:otp:sound") != null }
+        assertEquals(emptyList(), blocked())
+        val otp = manager.getNotificationChannel("category:otp:sound")
+        otp.importance = NotificationManager.IMPORTANCE_DEFAULT; blocks(CodeBlock.CHANNEL, otp.id)
+        otp.importance = NotificationManager.IMPORTANCE_HIGH; otp.lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE; blocks(CodeBlock.CHANNEL, otp.id)
+        otp.lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC; assertEquals(emptyList(), blocked())
+
+        val secure = { name: String, value: Int -> android.provider.Settings.Secure.putInt(app.contentResolver, name, value) }
+        secure("lock_screen_show_notifications", 0); blocks(CodeBlock.LOCK_SCREEN); secure("lock_screen_show_notifications", 1)
+        secure("lock_screen_allow_private_notifications", 0); assertEquals(emptyList(), blocked(), "a phone without a PIN hides nothing")
+        shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(true); blocks(CodeBlock.LOCK_SCREEN)
+        secure("lock_screen_allow_private_notifications", 1)
+        android.provider.Settings.Global.putInt(app.contentResolver, "heads_up_notifications_enabled", 0); blocks(CodeBlock.BANNERS)
+        android.provider.Settings.Global.putInt(app.contentResolver, "heads_up_notifications_enabled", 1)
+        shadowOf(manager).setNotificationPolicyAccessGranted(true)
+        manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY); blocks(CodeBlock.DO_NOT_DISTURB)
+        shadowOf(manager).setNotificationsEnabled(false); blocks(CodeBlock.NOTIFICATIONS)
     }
 
     @Test fun `which phones stop apps on their own`() {

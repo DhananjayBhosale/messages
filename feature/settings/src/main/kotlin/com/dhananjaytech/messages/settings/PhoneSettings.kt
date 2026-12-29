@@ -11,6 +11,8 @@ import android.os.storage.StorageManager
 import android.provider.Settings
 import android.provider.Telephony
 import com.dhananjaytech.messages.design.R as DesignR
+import com.dhananjaytech.messages.model.CodeBlock
+import com.dhananjaytech.messages.model.CodeBlocked
 import com.dhananjaytech.messages.model.HealthFix
 
 /**
@@ -100,6 +102,16 @@ internal fun Context.pagesFor(fix: HealthFix, maker: PhoneMaker = PhoneMaker.cur
     }
     HealthFix.DEFAULT_APP, HealthFix.REBUILD_INDEX -> emptyList()
 }
+
+/** The system pages where a code is let through again, best first. Android has no names for the pages of the lock screen. */
+internal fun Context.pagesFor(blocked: CodeBlocked): List<Intent> = when (blocked.by) {
+    CodeBlock.NOTIFICATIONS -> emptyList()
+    // For all apps, so not on the page of this one.
+    CodeBlock.BANNERS -> listOf(Intent("android.settings.NOTIFICATION_SETTINGS"))
+    CodeBlock.CHANNEL -> listOf(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, blocked.channel))
+    CodeBlock.LOCK_SCREEN -> listOf("LOCK_SCREEN_NOTIFICATIONS_SETTINGS", "LOCK_SCREEN_SETTINGS", "NOTIFICATION_SETTINGS").map { Intent("android.settings.$it") }
+    CodeBlock.DO_NOT_DISTURB -> listOf(Intent("android.settings.ZEN_MODE_SETTINGS"), Intent(Settings.ACTION_SOUND_SETTINGS))
+} + pagesFor(HealthFix.NOTIFICATION_SETTINGS)
 
 /** Android's own question "Set Messages as your default SMS app?". Null when this device has no SMS role. */
 internal fun Context.defaultAppRequest(): Intent? {

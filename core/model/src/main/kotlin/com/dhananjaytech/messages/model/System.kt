@@ -48,6 +48,12 @@ data class FailedMessage(val id: String, val sender: String?, val at: Long?)
 /** Android's own count of the messages on this phone beside ours. [failed] are the ones that could not be read. */
 data class MessageCheck(val onPhone: Int, val here: Int, val failed: List<FailedMessage> = emptyList())
 
+/** What Android's own settings do so that a code is not seen on the lock screen or above another app. */
+enum class CodeBlock { NOTIFICATIONS, CHANNEL, LOCK_SCREEN, BANNERS, DO_NOT_DISTURB }
+
+/** [channel] = the notification channel whose page repairs it, for [CodeBlock.CHANNEL]. */
+data class CodeBlocked(val by: CodeBlock, val channel: String? = null)
+
 data class HealthItem(val check: HealthCheck, val result: HealthResult, val fix: HealthFix? = null)
 
 enum class BackupTarget { LOCAL_FILE, GOOGLE_DRIVE }

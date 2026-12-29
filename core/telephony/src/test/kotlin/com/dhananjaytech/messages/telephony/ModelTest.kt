@@ -249,6 +249,21 @@ class ModelTest {
         eventually("the text") { "330918" in only.lines().lastOrNull().orEmpty() }
     }
 
+    @Test fun `late - a sign without a width does not show a lone number`() {
+        hideCodes()
+        late("Tell the guard 330\u200B918", MessageKind.OFFER) { assertFalse("918" in only.readable(), only.readable()) }
+    }
+
+    @Test fun `late - the same when only Android's settings hide the codes`() {
+        val manager = phone.app.getSystemService(android.app.NotificationManager::class.java)
+        deliver("Your code is 482916", from = "JD-SWIGGY-T")
+        manager.getNotificationChannel("category:otp:sound").lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
+        manager.cancelAll()
+        shadowOf(phone.app.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(true)
+        late("Tell the guard 330918", MessageKind.OFFER) { assertFalse("330918" in only.readable(), only.readable()) }
+        eventually("the text") { "330918" in only.lines().lastOrNull().orEmpty() }
+    }
+
     @Test fun `not sorted yet - a lone number is hidden on the lock screen, also in the figures of another script`() {
         hideCodes()
         ports.sorting = { error("the index is broken") }

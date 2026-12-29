@@ -19,8 +19,10 @@ class CodeTextTest {
         "See below\n<#> 482916 Sample", "Your verification PIN code: 482916",
     ).forEach { assertTrue(it, it.mayHoldCode()); assertFalse(it, Regex("48-?29").containsMatchIn(it.withCoveredCode())) }
 
+    @Test fun otherDashesAndSpacesHideNoCode() = listOf("Your OTP is 482\u2013916", "Your OTP is 482\u00A0916", "Your OTP is 482  916", "OTP: 48 29", "OTP is 482 - 916", "Your code 4 829", "ओटीपी: 48 29", "Your OTP is 48   29\t 16", "Your OTP is 4 8  2 9 1 6", "Your OTP is 48\u200B2916", "మీ పాస్‌వర్డ్ 482\u2011916").forEach { assertTrue(it, it.mayHoldCode()) }
+
     @Test fun anOrdinaryTextStays() = listOf("The train leaves at 1830", "Send me the code please", "Call 9000000042 about the code", "The coder paid 1,250.00", "Happy new year 2027", "",
-        "One-time fee ₹2500", "Please verify invoice 482916", "தேர்வுக்குப் பின் ₹2500 செலுத்தவும்", "Flat 4, PIN code 411001", "पिन कोड 411 001", "பின் கோடு 600001")
+        "One-time fee ₹2500", "Please verify invoice 482916", "தேர்வுக்குப் பின் ₹2500 செலுத்தவும்", "Flat 4, PIN code 411001", "Flat 4, PIN code 411  001", "The code is 12", "OTP 12.50 34", "पिन कोड 411 001", "பின் கோடு 600001")
         .forEach { assertEquals(it, it.withCoveredCode()) }
 
     /** Text from a friend is not read for codes by the engine. */
@@ -71,7 +73,7 @@ class CodeTextTest {
     }
 
     @Test fun aKnownCodeIsCoveredAsTheTextWritesIt() {
-        for (text in listOf("330918", "330 918", "33-09-18", "3 3 0 9 1 8", "330–918", "३३० ९१८", "330\u00A0918", "330\u2212918", "330\u200B918", "330\u200B \u200B918")) assertEquals("Tell the guard ••, gate 4.", "Tell the guard $text, gate 4.".withCovered("330918", "••"))
+        for (text in listOf("330918", "330 918", "330  918", "33-09-18", "3 3 0 9 1 8", "330–918", "३३० ९१८", "330\u00A0918", "330\u2212918", "330\u200B918", "330\u200B \u200B918")) assertEquals("Tell the guard ••, gate 4.", "Tell the guard $text, gate 4.".withCovered("330918", "••"))
         assertEquals("Pass •• and AB12345", "Pass ab-1234 and AB12345".withCovered("AB1234", "••"))
         assertEquals("Order 1330918", "Order 1330918".withCovered("330918", "••"))
         assertEquals("•• और ••", "३३०९१८ और 330-918".withCovered("330918", "••"))

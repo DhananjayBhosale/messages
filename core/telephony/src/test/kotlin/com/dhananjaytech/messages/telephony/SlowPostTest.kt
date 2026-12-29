@@ -126,6 +126,36 @@ class SlowPostTest {
         assertTrue(given.all { it.notification.isSilent() })
     }
 
+    @Test fun codesThatAreOffAreNotOnTheLockScreenBeforeTheyAreSorted() {
+        manager.createNotificationChannel(android.app.NotificationChannel("category:otp:sound", "Codes", NotificationManager.IMPORTANCE_NONE))
+        phone.ports.sorting = { error("busy") }
+        shadowOf(phone.app.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(true)
+        for (body in listOf("Your code is 482916", "Your code is 482  916", "Tell the guard 482  916")) {
+            SlowAndroid.all.clear(); receive(body)
+            assertTrue(given.any { it.tag.startsWith("message:") || it.tag.startsWith("new:") }, given.map { it.tag }.toString())
+            assertTrue(given.none { "482" in it.notification.readable() }, body)
+        }
+    }
+
+    @Config(sdk = [36], shadows = [SlowAndroid::class])
+    @Test fun aCodeThatIsHiddenNowNeverComesUpOnTheOtherChannel() {
+        settings { it.copy(otp = it.otp.copy(sticky = true)) }
+        shadowOf(phone.app.getSystemService(android.os.PowerManager::class.java)).setIsInteractive(true)
+        receive("Your code is 482916")
+        fun hold() = runBlocking { phone.telephony.holdBanner() }
+        hold(); assertEquals("sticky", phone.shown.single().notification.channelId)
+        manager.getNotificationChannel("category:otp:sound").lockscreenVisibility = Notification.VISIBILITY_SECRET
+        shadowOf(phone.app.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(true)
+        val before = given.size
+        SlowAndroid.drops = { "482" in it.notification.readable() }
+        repeat(12) { phone.time += 3_000; hold() }
+        val later = given.drop(before).filter { it.tag.startsWith("message:") }
+        assertTrue(later.size > 6); assertEquals(setOf("category:otp:sound"), later.map { it.notification.channelId }.toSet())
+        SlowAndroid.drops = { false }
+        phone.time += 3_000; hold()
+        assertEquals("category:otp:sound", phone.shown.single().notification.channelId)
+    }
+
     @Test fun `20 messages at once and Android is slow - none lost, none twice, none waits for another`() {
         SlowAndroid.takes = 500
         val codes = (0 until 10).map { "Your code is ${482910 + it}" to "VM-EXAMP$it" }
@@ -193,6 +223,54 @@ class SlowPostTest {
         runBlocking { phone.start().inbound.resume() }
         assertEquals(1, given.size)
         assertTrue(phone.all.isEmpty())
+    }
+
+    @Config(sdk = [36])
+    @Test fun `a sticky code that Android has not shown yet is not posted again without its sound`() {
+        settings { it.copy(otp = it.otp.copy(sticky = true)) }
+        SlowAndroid.takes = 60_000
+        phone.time += 60_000
+        val sent = Thread { runCatching { runBlocking { phone.deliver(phone.sms(code, shop)) } } }.apply { isDaemon = true; start() }
+        eventually("given") { given.isNotEmpty() }
+        val before = given.size
+        shadowOf(phone.app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
+        runBlocking { phone.telephony.holdBanner() }
+        assertTrue(given.drop(before).none { it.notification.channelId == "sticky" || it.notification.groupAlertBehavior == Notification.GROUP_ALERT_SUMMARY })
+        sent.interrupt()
+    }
+
+    @Config(sdk = [36])
+    @Test fun `Android drops the code or the line of its group on the lock screen - it comes again`() {
+        settings { it.copy(otp = it.otp.copy(sticky = true)) }
+        val keyguard = shadowOf(phone.app.getSystemService(KeyguardManager::class.java))
+        fun hold() = runBlocking { phone.telephony.holdBanner() }
+        for (line in listOf(false, true)) {
+            keyguard.setKeyguardLocked(false)
+            receive(code); hold()
+            phone.time += Notifier.BANNER_STAYS; hold(); hold()
+            keyguard.setKeyguardLocked(true)
+            val locked = phone.time
+            dropFirst(1) { it.tag.startsWith(Notifier.GROUP) == line }
+            hold(); phone.time += 3_000; hold()
+            val tag = phone.shown.maxBy { it.notification.`when` }
+            assertTrue(tag.notification.`when` >= locked)
+            assertTrue(manager.activeNotifications.single { it.tag == Notifier.GROUP + tag.notification.group }.notification.`when` >= locked)
+            val sent = SlowAndroid.all.size
+            hold(); assertEquals(sent, SlowAndroid.all.size, "once it is there, nothing more")
+            manager.cancelAll()
+        }
+    }
+
+    @Test fun `Android never takes a code back to its own channel - it has an end`() {
+        settings { it.copy(otp = it.otp.copy(sticky = true)) }
+        shadowOf(phone.app.getSystemService(android.os.PowerManager::class.java)).setIsInteractive(true)
+        fun hold() = runBlocking { phone.telephony.holdBanner() }
+        receive(code); assertTrue(hold()); assertEquals("sticky", only.channelId)
+        SlowAndroid.drops = { true }
+        phone.time += Notifier.BANNER_STAYS + Notifier.CODE_FRESH
+        var looks = 0
+        while (hold()) assertTrue(++looks < 10)
+        assertTrue(looks > 1)
     }
 
     @Test fun `a sticky code that is only read comes again`() {

@@ -66,6 +66,15 @@
     <!-- Notifications -->
     <string name="settings_mode_sound">Sound</string>
     <string name="settings_mode_silent">Silent</string>
+    <!-- A switch: codes are readable on the lock screen and above other apps. Below it, what the phone still blocks -->
+    <string name="settings_codes_always">Always show OTPs</string>
+    <!-- Asked before the switch, when the text of messages is hidden now -->
+    <string name="settings_codes_wider">Show the text of all messages too?</string>
+    <string name="settings_codes_notifications">Notifications are off</string>
+    <string name="settings_codes_channel">OTP notifications are limited</string>
+    <string name="settings_codes_lock">Lock screen hides OTPs</string>
+    <string name="settings_codes_banners">Banners are off</string>
+    <string name="settings_codes_dnd">Do not disturb is on</string>
     <string name="settings_lock_text">On the lock screen</string>
     <string name="settings_lock_text_all">Show all</string>
     <string name="settings_lock_text_codes">Hide codes</string>

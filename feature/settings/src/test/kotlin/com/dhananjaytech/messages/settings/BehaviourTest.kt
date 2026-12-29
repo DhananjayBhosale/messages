@@ -18,6 +18,8 @@ import com.dhananjaytech.messages.model.settings.LockScreenText
 import com.dhananjaytech.messages.model.SystemRepository
 import com.dhananjaytech.messages.model.MessageCheck
 import com.dhananjaytech.messages.model.IndexPhase
+import com.dhananjaytech.messages.model.CodeBlock
+import com.dhananjaytech.messages.model.CodeBlocked
 import com.dhananjaytech.messages.model.HealthResult
 import com.dhananjaytech.messages.model.HealthItem
 import com.dhananjaytech.messages.model.HealthFix
@@ -252,6 +254,56 @@ internal class BehaviourTest : Stage() {
         assertTrue(g.settings.settings.value.otp.sticky)
         tap("Sticky OTPs")
         assertFalse(g.settings.settings.value.otp.sticky)
+    }
+
+    @Test fun oneSwitchLetsCodesBeSeen() {
+        val g = graph()
+        runBlocking { g.settings.update { it.copy(notifications = it.notifications.copy(preview = false, lockScreen = LockScreenText.HIDE_ALL, categories = mapOf(CategoryId.OTP to NotifyMode.NONE))) } }
+        show { NotificationsScreen(g, {}) }
+        val hidden = g.settings.settings.value
+        tap("Always show OTPs"); rule.onNodeWithText("Show the text of all messages too?").assertExists()
+        tapOnTop("Cancel"); assertEquals(hidden, g.settings.settings.value)
+        tap("Always show OTPs"); tapOnTop("Show")
+        val on = g.settings.settings.value
+        assertTrue(on.otp.sticky); assertTrue(on.notifications.preview)
+        assertEquals(LockScreenText.ALL, on.notifications.lockScreen); assertEquals(NotifyMode.SOUND, on.notifications.modeOf(CategoryId.OTP))
+        tap("Always show OTPs")
+        assertEquals(on.copy(otp = on.otp.copy(sticky = false)), g.settings.settings.value)
+        // It says "on" only while all of it is.
+        tap("Always show OTPs"); tap("Hide codes")
+        assertFalse(g.settings.settings.value.showsCodes())
+        // Only codes were hidden: nothing else becomes visible, so nothing is asked.
+        tap("Always show OTPs"); assertTrue(g.settings.settings.value.showsCodes())
+    }
+
+    /** A change waits for the file: it may meet settings that hide more than those on the page. */
+    @Test fun theSwitchShowsNoOtherTextWithoutTheQuestion() {
+        val hidden = AppSettings().let { it.copy(notifications = it.notifications.copy(lockScreen = LockScreenText.HIDE_ALL)) }
+        assertEquals(hidden, hidden.alwaysShowCodes(true))
+        assertTrue(hidden.alwaysShowCodes(true, wider = true).showsCodes())
+        assertTrue(AppSettings().alwaysShowCodes(true).showsCodes())
+    }
+
+    @Test fun whatThePhoneBlocksIsNamedAndItsPageOpens() {
+        val base = graph()
+        var now = listOf(CodeBlocked(CodeBlock.CHANNEL, "category:otp:sound"), CodeBlocked(CodeBlock.LOCK_SCREEN), CodeBlocked(CodeBlock.BANNERS), CodeBlocked(CodeBlock.DO_NOT_DISTURB))
+        val blocked = object : AppGraph by base {
+            override val system = object : SystemRepository by base.system { override suspend fun codesBlocked() = now }
+        }
+        val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
+        fun move(state: Lifecycle.State) { rule.runOnUiThread { owner.lifecycle.currentState = state }; rule.waitForIdle() }
+        move(Lifecycle.State.RESUMED)
+        show { CompositionLocalProvider(LocalLifecycleOwner provides owner) { NotificationsScreen(blocked, {}) } }
+        rule.onNodeWithText("Lock screen hides OTPs").assertDoesNotExist()
+        tap("Always show OTPs")
+        fun opens(row: String, page: String) = tap(row).let { shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity.also { assertEquals(page, it.action) } }
+        assertEquals("category:otp:sound", opens("OTP notifications are limited", Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).getStringExtra(Settings.EXTRA_CHANNEL_ID))
+        opens("Lock screen hides OTPs", "android.settings.LOCK_SCREEN_NOTIFICATIONS_SETTINGS")
+        opens("Banners are off", "android.settings.NOTIFICATION_SETTINGS")
+        opens("Do not disturb is on", "android.settings.ZEN_MODE_SETTINGS")
+        // Repaired there: gone after the return.
+        move(Lifecycle.State.STARTED); now = now.take(1); move(Lifecycle.State.RESUMED)
+        rule.onNodeWithText("Banners are off").assertDoesNotExist(); rule.onNodeWithText("OTP notifications are limited").assertExists()
     }
 
     @Test fun onlyThreeNotificationButtons() {

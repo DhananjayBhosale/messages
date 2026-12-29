@@ -386,6 +386,8 @@ interface SystemRepository {
     /** Throws our index away and reads Android's SMS store again. Pins, stars and settings are kept. */
     suspend fun rebuildIndex()
     suspend fun healthCheck(): List<HealthItem>
+    /** What stops codes on the lock screen and above other apps now, outside the app's own settings. */
+    suspend fun codesBlocked(): List<CodeBlocked> = emptyList()
     /** Counted at most once a day. Null = not counted yet. */
     val messageCheck: Flow<MessageCheck?> get() = flowOf(null)
     /** Tries the messages of [MessageCheck.failed] once more. */

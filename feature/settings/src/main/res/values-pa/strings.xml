@@ -59,6 +59,13 @@
     <string name="settings_find_spendsense">ਪੈਸੇ ਖਰਚਾ ਬਜਟ spendsense money budget</string>
     <string name="settings_mode_sound">ਆਵਾਜ਼</string>
     <string name="settings_mode_silent">ਸਾਈਲੈਂਟ</string>
+    <string name="settings_codes_always">OTP ਹਮੇਸ਼ਾ ਦਿਖਾਓ</string>
+    <string name="settings_codes_wider">ਸਾਰੇ ਮੈਸੇਜਾਂ ਦੀ ਲਿਖਤ ਵੀ ਦਿਖਾਉਣੀ ਹੈ?</string>
+    <string name="settings_codes_notifications">ਨੋਟੀਫਿਕੇਸ਼ਨ ਬੰਦ ਹਨ</string>
+    <string name="settings_codes_channel">OTP ਦੇ ਨੋਟੀਫਿਕੇਸ਼ਨ ਸੀਮਤ ਹਨ</string>
+    <string name="settings_codes_lock">ਲਾਕ ਸਕ੍ਰੀਨ OTP ਲੁਕਾਉਂਦੀ ਹੈ</string>
+    <string name="settings_codes_banners">ਬੈਨਰ ਬੰਦ ਹਨ</string>
+    <string name="settings_codes_dnd">‘ਪਰੇਸ਼ਾਨ ਨਾ ਕਰੋ’ ਚਾਲੂ ਹੈ</string>
     <string name="settings_lock_text">ਲਾਕ ਸਕ੍ਰੀਨ \'ਤੇ</string>
     <string name="settings_lock_text_all">ਸਭ ਦਿਖਾਓ</string>
     <string name="settings_lock_text_codes">ਕੋਡ ਲੁਕਾਓ</string>

@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,9 +19,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppCard
+import com.dhananjaytech.messages.design.component.AppDialog
 import com.dhananjaytech.messages.design.component.AppSheet
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.RadioRow
@@ -39,11 +42,15 @@ import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.Category
 import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.CodeBlock
+import com.dhananjaytech.messages.model.CodeBlocked
+import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScreenText
 import com.dhananjaytech.messages.model.settings.NotificationButton
 import com.dhananjaytech.messages.model.settings.NotificationSettings
 import com.dhananjaytech.messages.model.settings.NotifyMode
 import com.dhananjaytech.messages.model.settings.QuietNight
+import kotlinx.coroutines.launch
 import java.time.LocalTime
 
 internal const val MAX_BUTTONS = 3
@@ -58,10 +65,18 @@ internal fun NotificationsPage(graph: AppGraph, back: () -> Unit, modifier: Modi
     val context = LocalContext.current
     var asking by remember { mutableStateOf<CategoryId?>(null) }
     var buttons by remember { mutableStateOf(false) }
+    var wider by remember { mutableStateOf(false) }
     fun change(edit: (NotificationSettings) -> NotificationSettings) = page.change { it.copy(notifications = edit(it.notifications)) }
 
     SettingsPage(stringResource(R.string.settings_notifications), back, modifier, page.toast) {
         Sample(now)
+        AppCard {
+            val always = settings.showsCodes()
+            SwitchRow(LineIcons.Lock.ref, stringResource(R.string.settings_codes_always), always, { on -> if (on && settings.hidesMessages()) wider = true else page.change { it.alwaysShowCodes(on) } }, TileTint.Green, first = true)
+            if (always) codesBlocked(graph).forEach { blocked ->
+                LinkRow(LineIcons.Alert.ref, stringResource(blocked.by.title()), { context.openFirst(context.pagesFor(blocked)) }, color = TileTint.Orange)
+            }
+        }
         ChoiceCard(stringResource(R.string.settings_lock_text), LockScreenText.entries, now.lockScreen, { stringResource(it.title()) }, { pick -> change { it.copy(lockScreen = pick) } })
         AppCard {
             LinkRow(
@@ -87,7 +102,46 @@ internal fun NotificationsPage(graph: AppGraph, back: () -> Unit, modifier: Modi
     categories.firstOrNull { it.id == asking }?.let { category ->
         ModeSheet(category, now.modeOf(category.id), { mode -> change { it.copy(categories = it.categories + (category.id to mode)) } }) { asking = null }
     }
+    if (wider) AppDialog(
+        stringResource(R.string.settings_codes_wider), { wider = false }, stringResource(DesignR.string.common_show),
+        { wider = false; page.change { it.alwaysShowCodes(true, wider = true) } }, cancel = stringResource(DesignR.string.common_cancel),
+    )
     if (buttons) ButtonsSheet(now.buttons, { next -> change { it.copy(buttons = next) } }) { buttons = false }
+}
+
+/** Everything here that a code needs to be seen on the lock screen and above other apps. */
+internal fun AppSettings.showsCodes() = otp.sticky && notifications.preview && notifications.lockScreen == LockScreenText.ALL && notifications.modeOf(CategoryId.OTP) == NotifyMode.SOUND
+
+/** The words of the other messages are hidden too, and [alwaysShowCodes] would show them. */
+internal fun AppSettings.hidesMessages() = !notifications.preview || notifications.lockScreen == LockScreenText.HIDE_ALL
+
+/**
+ * Off = as it is at first: a code comes like any other message. What is hidden is chosen below. [wider] = the user agreed that
+ * the other messages show their text too. The page may have asked an older version of the settings.
+ */
+internal fun AppSettings.alwaysShowCodes(on: Boolean, wider: Boolean = false) = if (!on) copy(otp = otp.copy(sticky = false)) else if (hidesMessages() && !wider) this else copy(
+    otp = otp.copy(sticky = true),
+    notifications = notifications.copy(preview = true, lockScreen = LockScreenText.ALL, categories = notifications.categories + (CategoryId.OTP to NotifyMode.SOUND)),
+)
+
+/** Asked again each time the page comes to the front: the user repairs it in Android's settings. */
+@Composable
+private fun codesBlocked(graph: AppGraph): List<CodeBlocked> {
+    var found by remember(graph) { mutableStateOf(emptyList<CodeBlocked>()) }
+    val scope = rememberCoroutineScope()
+    LifecycleResumeEffect(graph) {
+        val job = scope.launch { found = graph.system.codesBlocked() }
+        onPauseOrDispose { job.cancel() }
+    }
+    return found
+}
+
+private fun CodeBlock.title() = when (this) {
+    CodeBlock.NOTIFICATIONS -> R.string.settings_codes_notifications
+    CodeBlock.CHANNEL -> R.string.settings_codes_channel
+    CodeBlock.LOCK_SCREEN -> R.string.settings_codes_lock
+    CodeBlock.BANNERS -> R.string.settings_codes_banners
+    CodeBlock.DO_NOT_DISTURB -> R.string.settings_codes_dnd
 }
 
 internal fun LockScreenText.title() = when (this) {

@@ -26,7 +26,8 @@ class BannerJob : JobService() {
         return true
     }
 
-    override fun onStopJob(job: JobParameters): Boolean { work?.cancel(); return false }
+    /** Once more later: a code must not stay on the channel of the banners. */
+    override fun onStopJob(job: JobParameters): Boolean { work?.cancel(); return true }
 
     companion object {
         /** Shorter than the 5 seconds of a banner. */

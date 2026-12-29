@@ -59,6 +59,13 @@
     <string name="settings_find_spendsense">স্পেন্ডসেন্স টাকা খরচ বাজেট হিসাব spendsense money budget</string>
     <string name="settings_mode_sound">সাউন্ড</string>
     <string name="settings_mode_silent">সাইলেন্ট</string>
+    <string name="settings_codes_always">সবসময় OTP দেখান</string>
+    <string name="settings_codes_wider">সব মেসেজের লেখাও দেখাবেন?</string>
+    <string name="settings_codes_notifications">নোটিফিকেশন বন্ধ আছে</string>
+    <string name="settings_codes_channel">OTP-র নোটিফিকেশন সীমিত</string>
+    <string name="settings_codes_lock">লক স্ক্রিন OTP লুকিয়ে রাখে</string>
+    <string name="settings_codes_banners">ব্যানার বন্ধ আছে</string>
+    <string name="settings_codes_dnd">‘বিরক্ত করবেন না’ চালু আছে</string>
     <string name="settings_lock_text">লক স্ক্রিনে</string>
     <string name="settings_lock_text_all">সব দেখান</string>
     <string name="settings_lock_text_codes">কোড লুকান</string>

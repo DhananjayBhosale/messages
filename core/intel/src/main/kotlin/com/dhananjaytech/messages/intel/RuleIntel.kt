@@ -368,7 +368,7 @@ class RuleIntel : SmsIntel {
     }
 
     companion object {
-        const val VERSION = 26
+        const val VERSION = 27
         private const val SURE = 0.6f
         /** Where a refund arrives. "Order returned" alone brings no money. */
         private val moneyPlace = Rx("""\b(?:to|in|into|on|aapke|apke|your)\b[^.!?\n]{0,40}\b(?:card|khat[ae]|account|a/c|wallet|balance|bank|source)\b""")
