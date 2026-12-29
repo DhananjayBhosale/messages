@@ -101,6 +101,15 @@ internal class LookSteps(private val editor: Editor, private val toast: ToastSta
     private class Step(val name: String, val before: LookSettings, val after: LookSettings)
 
     private val steps = ArrayDeque<Step>()
+    private var offered: Step? = null
+
+    fun dismissIfEdited() {
+        val step = offered ?: return
+        if (editor.value.look == step.after) return
+        offered = null
+        steps.clear()
+        toast.hide()
+    }
 
     fun go(name: String, edit: (LookSettings) -> LookSettings) {
         val before = editor.value.look
@@ -108,6 +117,7 @@ internal class LookSteps(private val editor: Editor, private val toast: ToastSta
         if (after == before) return
         // Changed by hand since the last step: an undo must not go behind that.
         if (steps.lastOrNull()?.after != before) steps.clear()
+        offered = null
         editor.look({
             if (steps.size == MaxSteps) steps.removeFirst()
             steps.addLast(Step(name, before, after))
@@ -117,8 +127,13 @@ internal class LookSteps(private val editor: Editor, private val toast: ToastSta
 
     private fun offer() {
         val step = steps.lastOrNull() ?: return
+        if (editor.value.look != step.after) return
+        offered = step
         toast.show(step.name, undo) {
-            if (steps.lastOrNull() === step) editor.look({ steps.removeLast(); offer() }) { step.before }
+            if (offered === step && editor.value.look == step.after) {
+                offered = null
+                editor.look({ steps.removeLast(); offer() }) { step.before }
+            }
         }
     }
 }
@@ -128,5 +143,7 @@ private const val MaxSteps = 20
 @Composable
 internal fun rememberLookSteps(editor: Editor, toast: ToastState): LookSteps {
     val undo = stringResource(DesignR.string.common_undo)
-    return remember(editor, toast, undo) { LookSteps(editor, toast, undo) }
+    val steps = remember(editor, toast, undo) { LookSteps(editor, toast, undo) }
+    LaunchedEffect(editor.value.look) { steps.dismissIfEdited() }
+    return steps
 }

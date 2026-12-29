@@ -15,7 +15,10 @@ import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import com.dhananjaytech.messages.backup.exchange.XmlExport
+import com.dhananjaytech.messages.backup.exchange.importFeed
 import com.dhananjaytech.messages.backup.format.BackupReader
+import com.dhananjaytech.messages.backup.format.MessageFeed
 import com.dhananjaytech.messages.backup.restore.Restorer
 import com.dhananjaytech.messages.backup.store.AndroidMessageStore
 import com.dhananjaytech.messages.backup.store.HALF_WRITTEN
@@ -40,6 +43,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** The real queries against a small copy of Android's telephony provider (its tables, addresses and part files). */
 @RunWith(RobolectricTestRunner::class)
@@ -88,6 +92,22 @@ class AndroidMessageStoreTest {
 
         val again = Restorer(store, {}).restore({ BackupReader(file.inputStream()).read(it) }) {}.first
         assertEquals(listOf(0, 12), listOf(again.added, again.alreadyThere))
+    }
+
+    @Test fun `a delivered picture message is still delivered after a restore, and only that one`() = runBlocking {
+        // 1: sent and fetched. 2: only sent. 3: received; its status is about our own download.
+        provider.db.execSQL("INSERT INTO people(thread, address) VALUES (1, '+919000000001')")
+        provider.db.execSQL("INSERT INTO pdu(date, msg_box, m_type, thread_id, st) VALUES (1710000001,2,128,1,129), (1710000002,2,128,1,NULL), (1710000003,1,132,1,129)")
+        val old = FakePhone().apply { this@AndroidMessageStoreTest.store.readMms { store.add(it.mms, picture(1)) } }
+        val file = old.write()
+        val xml = java.io.ByteArrayOutputStream().also { XmlExport(old.store, pictures = true).write(it) }.toByteArray()
+        suspend fun check(how: String, feed: MessageFeed) {
+            provider.db.execSQL("DELETE FROM pdu")
+            assertEquals(3, Restorer(store, {}).restore(feed) {}.first.added, how)
+            assertEquals(listOf(listOf("1710000001", "129"), listOf("1710000002", null), listOf("1710000003", null)), rows("SELECT date, st FROM pdu ORDER BY date"), how)
+        }
+        check("backup") { BackupReader(file.inputStream()).read(it) }
+        check("XML", importFeed(java.nio.file.Files.createTempDirectory("parts").toFile()) { xml.inputStream() })
     }
 
     @Test fun `drafts, notices and reports are left out`() = runBlocking {
@@ -240,6 +260,24 @@ class AndroidMessageStoreTest {
         assertEquals(2, store.counts().mms)
     }
 
+    @Test fun `a later backup fills an empty contact card once`() = runBlocking {
+        val old = FakePhone()
+        val message = mms(1, id = null)
+        val card = MmsPart("text/x-vcard", seq = 1, name = "contact.vcf")
+        val bytes = "BEGIN:VCARD\r\nFN:Test\r\nEND:VCARD".toByteArray()
+        old.store.add(message.copy(parts = listOf(message.parts.first(), card)), bytes)
+        val whole = old.write()
+        old.store.pictures.clear()
+        val restorer = Restorer(store, {})
+        fun feed(file: ByteArray) = MessageFeed { BackupReader(file.inputStream()).read(it) }
+        assertEquals(1, restorer.restore(feed(old.write())) {}.first.added)
+        assertEquals(1, restorer.preview(feed(whole)).fillable)
+        assertEquals(1, restorer.restore(feed(whole)) {}.first.filled)
+        assertEquals(0, restorer.restore(feed(whole)) {}.first.filled)
+        store.readMms { assertContentEquals(bytes, store.openPart(it.partIds[1])!!.readBytes()) }
+        assertEquals(listOf(listOf("2")), rows("SELECT count(*) FROM part"))
+    }
+
     @Test fun `a later restore fills in the pictures of an MMS on the phone`() = runBlocking {
         val old = FakePhone().apply { store.add(mms(1), picture(90_000)); store.add(mms(2, id = null), picture(80_000, 2)) }
         val without = old.write(pictures = false)
@@ -253,6 +291,54 @@ class AndroidMessageStoreTest {
         assertContentEquals(picture(80_000, 2), pictures[1])
         assertEquals(listOf(listOf("4")), rows("SELECT count(*) FROM part")) // two messages with a text and a picture each
         assertEquals(listOf(listOf(null)), rows("SELECT DISTINCT cd FROM part"))
+    }
+
+    @Test fun `an empty text has no file and is nothing that a backup lacks, a picture without its file is`() = runBlocking<Unit> {
+        provider.db.execSQL("INSERT INTO pdu(date, msg_box, m_type, thread_id) VALUES (1,1,132,1)")
+        provider.db.execSQL("INSERT INTO part(mid, seq, ct) VALUES (1,0,'application/smil'), (1,1,'text/plain'), (1,2,'image/jpeg')")
+        provider.db.execSQL("INSERT INTO part(mid, seq, ct, _data) VALUES (1,3,'text/x-vcard','/gone/card.vcf')")
+        val parts = mutableListOf<Long>()
+        store.readMms { parts += it.partIds }
+        assertEquals(listOf<Any?>(null, null), parts.take(2).map(store::openPart))
+        for (part in parts.drop(2)) assertFailsWith<java.io.IOException> { store.openPart(part)?.close() }
+    }
+
+    /** The storage failed in the middle of the picture while the backup was written. */
+    @Test fun `half a picture from a backup gives way to the whole one`() = runBlocking {
+        val old = FakePhone().apply { store.add(mms(1), picture(90_000)) }
+        old.store.broken = true
+        val damaged = old.write()
+        old.store.broken = false
+        suspend fun restore(file: ByteArray) = Restorer(store, {}).restore({ BackupReader(file.inputStream()).read(it) }) {}.first
+        assertEquals(1, restore(damaged).added)
+        val id = rows("SELECT _id FROM pdu").single().single()!!.toLong()
+        assertEquals(true, store.lacksPictures(id))
+        assertEquals(0, restore(damaged).filled) // the same half again brings nothing
+        assertEquals(1, restore(old.write()).filled)
+        store.readMms { assertContentEquals(picture(90_000), store.openPart(it.partIds[1])!!.readBytes()) }
+        assertEquals(false, store.lacksPictures(id))
+        assertEquals(0, restore(damaged).filled) // and never takes the place of the whole one
+        store.readMms { assertContentEquals(picture(90_000), store.openPart(it.partIds[1])!!.readBytes()) }
+        assertEquals(1, rows("SELECT _id FROM part WHERE ct='image/jpeg'").size)
+    }
+
+    /** Many cameras and apps give every picture the same name, so only the order tells the two apart. */
+    @Test fun `the second of two pictures with one name never takes the place of the first`() = runBlocking {
+        val photo = MmsPart("image/jpeg", seq = 1, name = "a.jpg")
+        val message = mms(1).copy(parts = listOf(photo, photo.copy(seq = 2)))
+        fun source(vararg parts: Pair<MmsPart, ByteArray?>) = object : PartSource {
+            private val left = parts.toMutableList()
+            override suspend fun next() = left.removeFirstOrNull()?.let { (part, bytes) -> part to bytes?.inputStream() }
+        }
+        val first = picture(90_000)
+        val second = picture(80_000, 2)
+        suspend fun shown() = buildList { store.readMms { mms -> mms.partIds.forEach { add(store.openPart(it)?.readBytes()?.size) } } }
+        val id = store.insertMms(message, source(photo to null, photo.copy(seq = 2) to null))!!
+        assertEquals(listOf<Int?>(null, null), shown())
+        assertTrue(store.addPictures(id, source(photo.copy(cut = true) to first.copyOf(32_768), photo.copy(seq = 2) to second)))
+        assertEquals(listOf(null, 80_000), shown())
+        assertTrue(store.addPictures(id, source(photo to first, photo.copy(seq = 2) to second)))
+        assertEquals(listOf<Int?>(90_000, 80_000), shown())
     }
 
     @Test fun `a picture that was half added counts as missing and is added again`() = runBlocking {
@@ -294,6 +380,7 @@ class FakeTelephony : ContentProvider() {
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): Cursor? = when (uri.authority) {
         "sms" -> db.query("sms", projection, selection, args, null, null, order)
         "mms" -> when {
+            uri.pathSegments.firstOrNull() == "part" -> db.query("part", projection, "_id=${uri.lastPathSegment}", null, null, null, null)
             uri.lastPathSegment == "part" -> db.query("part", projection, "mid=${uri.pathSegments[0]}", null, null, null, null)
             uri.lastPathSegment == "addr" && addressless -> null
             uri.lastPathSegment == "addr" -> db.query("addr", projection, "msg_id=${uri.pathSegments[0]}", null, null, null, null)

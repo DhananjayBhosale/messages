@@ -26,7 +26,10 @@ internal interface MessageVisitor {
 
 /** Also keeps the parts of the app, so that one reading of a large file is enough. */
 internal class CollectingVisitor(private val names: Set<String>, private val parts: MutableMap<String, String>, private val next: MessageVisitor) : MessageVisitor by next {
-    override suspend fun onApp(name: String, json: String) { if (name in names) parts[name] = json }
+    override suspend fun onApp(name: String, json: String) {
+        if (name in names) parts[name] = json
+        next.onApp(name, json)
+    }
 }
 
 /** Something that can be read from the start as often as needed. */

@@ -37,19 +37,22 @@ data class RefRow(val row: Long, val fingerprint: Long, val conversation: String
 data class PlaceRow(val conversation: String, val fingerprint: Long, val source: Int, val providerId: Long, val outbox: Long?)
 /** The messages of one chat, one SIM and one side of the bin. [heardAt] = the newest incoming one, [sent] = how many the user wrote. */
 data class GroupCount(val id: String, val binned: Boolean, val sim: Int, val total: Int, val unread: Int, val lastAt: Long, val firstAt: Long, val heardAt: Long?, val sent: Int, val lastRow: Long)
+/** When the message that leaves the bin first came there. */
+data class BinnedSince(val conversation: String, val sim: Int, val since: Long?)
 /** A message that the AI model has not read. */
 data class UnreadByModel(val row: Long, val at: Long)
 /** Only these two columns change, so no index does. */
 data class ReadingOf(val row: Long, val model: Int, @ColumnInfo(name = "model_reading") val modelReading: String?)
 data class SenderRow(val conversation: String, val address: String)
 data class SentRow(val source: Int, val providerId: Long)
-data class BinRow(val row: Long, val binnedAt: Long?)
 data class Flips(val conversation: String, val sim: Int, val total: Int)
 data class FlagRow(
     val row: Long, val source: Int, val providerId: Long, val at: Long, val chat: String, val conversation: String, val read: Boolean,
     val starred: Boolean, val moved: String?, val binned: Boolean, val binnedAt: Long?, val purgeAt: Long?,
 )
 
+private const val FOR_MODEL = "model != :model AND outgoing = 0 AND source != 2 AND TRIM(body) != '' " +
+    "AND (kind IS NOT 'PERSONAL' OR NOT EXISTS (SELECT 1 FROM contact WHERE `key` = message.chat))"
 private const val SORT = "`row`, address, body, outgoing, chat, conversation, category, sim, kind, fallback, confidence, spend, ruleWhy, moved"
 private const val FLAGS = "`row`, source, providerId, at, chat, conversation, read, starred, moved, binned, binnedAt, purgeAt"
 
@@ -206,16 +209,19 @@ interface MessageDao {
 
     /** Rows that must be read again, newest first. */
     @Query("SELECT `row` FROM message WHERE engine = -1 AND source != 2 ORDER BY at DESC, `row` DESC") suspend fun marked(): List<Long>
-    /** The next rows of a new engine, newest first, after the place ([at], [row]). What it wrote itself is left out. */
-    @Query("SELECT * FROM message WHERE at <= :at AND (at < :at OR `row` < :row) AND engine != :engine AND source != 2 ORDER BY at DESC, `row` DESC LIMIT :limit")
-    suspend fun older(at: Long, row: Long, engine: Int, limit: Int): List<MessageRow>
+    /** The next rows of a new engine, newest first, after the place ([at], [row]). */
+    @Query("SELECT * FROM message WHERE at <= :at AND (at < :at OR `row` < :row) AND source != 2 ORDER BY at DESC, `row` DESC LIMIT :limit")
+    suspend fun older(at: Long, row: Long, limit: Int): List<MessageRow>
     @Query("SELECT COUNT(*) FROM message WHERE at <= :at") suspend fun countUntil(at: Long): Int
+
+    /** For at most one page, sort only the new rows. */
+    @Query("SELECT `row`, at FROM message NOT INDEXED WHERE `row` > :from AND `row` <= :top AND $FOR_MODEL ORDER BY at DESC, `row` DESC")
+    suspend fun newForModel(from: Long, top: Long, model: Int): List<UnreadByModel>
 
     /** A fixed upper bound keeps arrivals for the next pass. The cursor also orders equal timestamps.
      * Unary + keeps SQLite on the date index instead of sorting the entire row range on every page. */
     @Query("SELECT `row`, at FROM message WHERE at <= :at AND (at < :at OR `row` < :row) " +
-        "AND +`row` > :from AND +`row` <= :top AND model != :model AND outgoing = 0 AND source != 2 AND TRIM(body) != '' " +
-        "AND (kind IS NOT 'PERSONAL' OR NOT EXISTS (SELECT 1 FROM contact WHERE `key` = message.chat)) " +
+        "AND +`row` > :from AND +`row` <= :top AND $FOR_MODEL " +
         "AND (:sure IS NULL OR (confidence >= :threshold) = :sure) ORDER BY at DESC, `row` DESC LIMIT :limit")
     suspend fun unreadByModel(from: Long, top: Long, model: Int, at: Long, row: Long, sure: Boolean?, threshold: Float, limit: Int): List<UnreadByModel>
     @Update(entity = MessageRow::class) suspend fun setReadings(rows: List<ReadingOf>)
@@ -227,11 +233,12 @@ interface MessageDao {
             "FROM message WHERE conversation IN (:ids) GROUP BY conversation, binned, sim) g",
     )
     suspend fun groups(ids: List<String>): List<GroupCount>
+    /** Not a column of [groups]: that one reads only the index, and this one the messages, but only those in the bin. */
+    @Query("SELECT conversation, sim, MIN(binnedAt) AS since FROM message WHERE conversation IN (:ids) AND binned = 1 GROUP BY conversation, sim") suspend fun binnedSince(ids: List<String>): List<BinnedSince>
     /** Who wrote in these chats; of each chat the one who wrote last comes first. */
     @Query("SELECT conversation, address FROM message WHERE conversation IN (:ids) AND outgoing = 0 GROUP BY conversation, address ORDER BY conversation, MAX(at) DESC, address")
     suspend fun senders(ids: List<String>): List<SenderRow>
     @Query("SELECT address FROM message WHERE conversation = :id ORDER BY at DESC, `row` DESC LIMIT 1") suspend fun newestAddress(id: String): String?
-    @Query("SELECT `row`, binnedAt FROM message WHERE `row` IN (:rows)") suspend fun binnedAt(rows: List<Long>): List<BinRow>
     /** How many of these messages are not yet [read] (or not yet unread), by chat and SIM. In the bin nothing counts as unread. */
     @Query("SELECT conversation, sim, COUNT(*) AS total FROM message WHERE `row` IN (:rows) AND read != :read AND binned = 0 GROUP BY conversation, sim") suspend fun flips(rows: List<Long>, read: Boolean): List<Flips>
     @Query("SELECT DISTINCT conversation FROM message WHERE chat IN (:chats)") suspend fun conversationsOf(chats: List<String>): List<String>

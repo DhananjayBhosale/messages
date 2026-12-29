@@ -25,6 +25,8 @@ enum class BackupProblem(val shown: BackupError, val worthRetry: Boolean = false
     SMS_ACCESS_OFF(BackupError.SMS_ACCESS_OFF),
     /** Android ended the app or the job before the backup was ready. */
     STOPPED(BackupError.STOPPED, worthRetry = true),
+    /** The backup is ready, and a picture that is on the phone is not in it, or not all of it. */
+    INCOMPLETE(BackupError.INCOMPLETE),
     OTHER(BackupError.OTHER),
 }
 

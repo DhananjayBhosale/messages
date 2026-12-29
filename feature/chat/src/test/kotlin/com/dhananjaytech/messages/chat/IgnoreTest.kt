@@ -47,7 +47,7 @@ class IgnoreTest : Stage() {
         assertEquals(1, count("Ignore"))
     }
 
-    /** The card stays as the look of the message, but nothing on it makes the reminder again. */
+    /** In the chat it is only a message too: no card, and nothing that makes the reminder again. */
     @Test fun anIgnoredBillHasNoButtonInTheChat() {
         val graph = graph()
         val bill = MessageId("m4")

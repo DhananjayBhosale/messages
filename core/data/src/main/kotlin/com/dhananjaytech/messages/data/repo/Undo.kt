@@ -24,8 +24,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -90,15 +92,27 @@ enum class Mark { READ, BIN, MOVED, NONE }
 /** What the user chose for some chats, and the rules and block list. */
 class Choices(val states: Map<String, ChatState>, val rules: Map<String, RuleRow>, val blocks: Map<String, BlockRow>)
 
-/** How things were before an action. [sim] = the action was only for the messages of this one. */
-class Snapshot(val chats: Set<String>, val flags: List<FlagRow>, val mark: Mark, val choices: Choices, val sim: Int = SimKey.ANY)
+/** How things were before an action. [sim] = the action was only for the messages of this one. [newest] = the last row then. */
+class Snapshot(val chats: Set<String>, val flags: List<FlagRow>, val mark: Mark, val choices: Choices, val sim: Int = SimKey.ANY, val newest: Long = Long.MAX_VALUE)
 
 /** Changes of marks on messages, in Android's store and in the index, with their way back. */
 class Marks(private val indexer: Indexer, private val store: TelephonyStore, private val syncer: Syncer, private val undo: UndoCenter, private val clock: AppClock) {
     private val messages = indexer.db.messages()
     private val user = indexer.db.user()
+    private val outOfBin = MutableSharedFlow<List<Ref>>()
+    /** Out of the bin again, by the user or because they cannot be erased. */
+    val restored = outOfBin.asSharedFlow()
 
-    suspend fun before(chats: Set<String>, flags: List<FlagRow>, mark: Mark, sim: Int = SimKey.ANY) = Snapshot(chats, flags, mark, choices(chats), sim)
+    private val intoBin = MutableSharedFlow<List<Ref>>()
+    val binned = intoBin.asSharedFlow()
+
+    /** Call after the change is stored. */
+    suspend fun tellBinned(rows: List<FlagRow>) { if (rows.isNotEmpty()) intoBin.emit(rows.map { Ref(it.source, it.providerId) }) }
+
+    /** Call after the change is stored. */
+    suspend fun tellRestored(refs: List<Ref>) { if (refs.isNotEmpty()) outOfBin.emit(refs) }
+
+    suspend fun before(chats: Set<String>, flags: List<FlagRow>, mark: Mark, sim: Int = SimKey.ANY) = Snapshot(chats, flags, mark, choices(chats), sim, if (chats.isEmpty()) Long.MAX_VALUE else messages.newestRow())
 
     private suspend fun choices(chats: Set<String>) = if (chats.isEmpty()) Choices(emptyMap(), emptyMap(), emptyMap()) else Choices(
         chats.chunked(500).flatMap { user.statesOfChats(it) }.associateBy { it.conversation }, user.rules().associateBy { it.id }, user.blocks().associateBy { it.id },
@@ -136,6 +150,7 @@ class Marks(private val indexer: Indexer, private val store: TelephonyStore, pri
                         ),
                     )
                 }
+                if (old?.archivedAt != null && new?.archivedAt == null) stayAwake(id, was.newest)
             }
             when (was.mark) {
                 Mark.READ -> readAgain(read)
@@ -154,6 +169,18 @@ class Marks(private val indexer: Indexer, private val store: TelephonyStore, pri
             }
             refresh(was.chats, flags, moved = was.mark == Mark.MOVED)
         }
+        if (was.mark == Mark.BIN) {
+            tellRestored(flags.filter { !it.binned }.map { Ref(it.source, it.providerId) })
+            tellBinned(flags.filter { it.binned })
+        }
+    }
+
+    /** A message that came after the action would have brought this chat back from the archive, see `Indexer.wake`. */
+    private suspend fun stayAwake(id: String, newest: Long) {
+        val state = user.state(id) ?: return
+        val archivedAt = state.archivedAt ?: return
+        val last = messages.newestIncoming(id)?.row?.takeIf { it > newest } ?: return
+        if (!state.muted && messages.flags(listOf(last)).any { it.at > archivedAt }) user.put(state.copy(archivedAt = null))
     }
 
     private suspend fun readAgain(flags: List<FlagRow>) { for ((read, rows) in flags.groupBy { it.read }) rows.map { it.row }.chunked(500).forEach { messages.setRead(it, read) } }
@@ -211,6 +238,7 @@ class Marks(private val indexer: Indexer, private val store: TelephonyStore, pri
      */
     suspend fun erase(rows: List<FlagRow>, due: (suspend () -> Unit)? = null): Int? {
         var others = emptyList<MessageRow>()
+        var kept = emptyList<Ref>()
         val erased = indexer.change {
             due?.invoke()
             val held = undo.held()
@@ -234,6 +262,7 @@ class Marks(private val indexer: Indexer, private val store: TelephonyStore, pri
             indexer.remove(gone.map { it.row })
             val closed = there[Found.UNREADABLE].orEmpty().map { it.row }
             closed.chunked(500).forEach { messages.unbin(it) }
+            kept = there[Found.UNREADABLE].orEmpty().map { Ref(it.source, it.providerId) }
             indexer.recount(closed.chunked(500).flatMapTo(HashSet()) { messages.conversationsOfRows(it) })
             others = there[Found.OTHER].orEmpty()
             indexer.remove(others.map { it.row }, forGood = true)
@@ -241,6 +270,7 @@ class Marks(private val indexer: Indexer, private val store: TelephonyStore, pri
         }
         // A process that ends before this finds them at the next comparison.
         others.groupBy({ it.source }, { it.providerId }).forEach { (source, ids) -> syncer.syncIds(source, ids) }
+        tellRestored(kept)
         return erased
     }
 

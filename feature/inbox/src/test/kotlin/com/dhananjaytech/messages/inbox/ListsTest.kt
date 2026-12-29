@@ -1,7 +1,10 @@
 package com.dhananjaytech.messages.inbox
 
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -68,8 +71,9 @@ class ListsTest : Stage() {
         show { SearchScreen(graph(), list) }
         rule.waitForIdle()
         text("Amount").performClick()
-        await("Over ₹10,000")
-        text("Over ₹10,000").performClick()
+        shoot("search_amount_limits")
+        text("Up to ₹100").assertExists()
+        text("At least ₹10,000").performClick()
         await("ICICI Bank", true)
         text("Date").performClick()
         await("Last 7 days")
@@ -77,6 +81,23 @@ class ListsTest : Stage() {
         await("Nothing found")
         text("Remove filters").performClick()
         await("Suggestions")
+    }
+
+    @Test fun oneCompanyFindsCodesAndArchivedPaymentsTogether() {
+        val graph = graph()
+        graph.does(ConversationAction.ARCHIVE, "t3")
+        show { SearchScreen(graph, list) }
+        text("Person").performClick()
+        await("Amazon")
+        val inPicker = hasAnyAncestor(isDialog())
+        rule.onNode(hasSetTextAction() and inPicker).performTextInput("HDFC")
+        awaitGone("Amazon")
+        rule.waitForIdle()
+        shoot("search_company")
+        // The search suggestions behind the sheet also include HDFC Bank.
+        rule.onNode(hasText("HDFC Bank") and inPicker).performClick()
+        await("DMART", true)
+        await("MYNTRA", true)
     }
 
     @Test fun aPersonAloneIsAQuestion() {

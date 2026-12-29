@@ -130,7 +130,7 @@ class Trace(private val begin: Long = SystemClock.elapsedRealtime()) {
 
 /** The small AI model beside the rules, and what to do with its answer; see `TelephonyPorts`. */
 class Model(
-    /** Blocks, may be slow, and may throw. */
+    /** Blocks, may be slow, and may throw. Null = it could not read the message. "No code" is an answer. */
     val read: (IncomingSms) -> ModelReading?,
     val preview: suspend (Entry, ModelReading) -> ((StoredRef) -> Arrival)?,
     val index: suspend (StoredRef, ModelReading) -> Arrival?,
@@ -142,10 +142,7 @@ private class Question(val answer: Deferred<ModelReading?>) {
     /** In milliseconds. */
     val age: Long get() = (System.nanoTime() - begin) / 1_000_000
 
-    /** False = it has nothing to say. */
-    suspend fun mayStillSay(): Boolean = !answer.isCompleted || answer.await() != null
-
-    /** Null = the model has nothing to say, or not yet. */
+    /** Null = the model has not answered yet, or it failed. */
     suspend fun ready(): ModelReading? = if (answer.isCompleted) answer.await() else null
     suspend fun inTime(): ModelReading? = ready() ?: withTimeoutOrNull(Inbound.MODEL_WAIT - age) { answer.await() }
 }
@@ -210,7 +207,7 @@ class Inbound(
         var early = false
         val arrival = stored?.let { id ->
             val ref = StoredRef(Store.SMS, id)
-            withTimeoutOrNull(plainAfter()) { attempt { preview(ready) }?.invoke(ref)?.takeUnless { it.needsBillCheck() }?.also { early = true } ?: attempt { index(ref) } }
+            withTimeoutOrNull(plainAfter()) { attempt { preview(ready) }?.invoke(ref)?.takeUnless { it.needsBillCheck() }?.also { early = true } ?: attempt { index(ref) } }?.readBy(null)
         }
         val shown = arrival?.let { attempt { notifier.sorted(ready, it, improves = false) } } ?: attempt { notifier.plain(ready) }
         trace.shown(shown)
@@ -231,7 +228,7 @@ class Inbound(
             trace.step("stored")
             found = attempt { index(StoredRef(Store.SMS, row)) }
             // From here on it goes when the message is read.
-            found?.let { attempt { notifier.sorted(entry.storedAs(row), it, improves = shown == true) } }
+            found?.let { attempt { notifier.sorted(entry.storedAs(row), it.readBy(null), improves = shown == true) } }
             break
         }
         if (!saved) notifier.lost()
@@ -324,7 +321,7 @@ class Inbound(
             if (soon.needsBillCheck()) soon = null
         }
         if (soon != null) {
-            if (reading == null && question?.mayStillSay() == true) soon = soon.unanswered()
+            soon = soon.readBy(reading)
             impatient.cancelAndJoin()
             val isOn = attempt { notifier.sorted(entry, soon, improves = shown) }
             trace.shown(isOn)
@@ -340,7 +337,7 @@ class Inbound(
         val before = soon.takeIf { sorted && question != null && reading == null }
         // The notification is out, so the index may wait for the rest of the model's time: it then writes once.
         if (reading == null) reading = if (soon != null) question?.inTime() else question?.ready()
-        val arrival = (if (sort) withTimeoutOrNull(SORT_LIMIT) { index(StoredRef(Store.SMS, storeId), reading) } else null)?.let { if (reading == null && question?.mayStillSay() == true) it.unanswered() else it }
+        val arrival = (if (sort) withTimeoutOrNull(SORT_LIMIT) { index(StoredRef(Store.SMS, storeId), reading) } else null)?.readBy(reading)
 
         // The answer came while the notification of the rules went out.
         if (before != null && reading != null && arrival != null) correct(question!!, entry, before, arrival)
@@ -364,6 +361,9 @@ class Inbound(
 
     private fun ask(model: Model, entry: Entry, trace: Trace) = Question(scope.async(readers) { runCatching { model.read(entry.sms) }.getOrNull().also { trace.step("model") } })
 
+    /** A possible code stays hidden also in builds without a model. */
+    private fun Arrival.readBy(reading: ModelReading?) = if (reading == null) unanswered() else this
+
     /** Only the index can tell if this bill belongs to an ignored reminder. */
     private fun Arrival.needsBillCheck() = (message.insight?.detail as? Detail.Bill)?.paid == false
 
@@ -372,12 +372,7 @@ class Inbound(
         (if (reading != null && model != null) attempt { model.index(ref, reading) } else null) ?: attempt { index(ref) }
 
     private suspend fun late(question: Question, entry: Entry, before: Arrival?, trace: Trace) {
-        val reading = question.answer.await()
-        if (reading == null) {
-            // It has nothing to say, so it is no code either.
-            if (before?.mayBeCode == true) correct(question, entry, before, before.copy(mayBeCode = false))
-            return
-        }
+        val reading = question.answer.await() ?: return
         val after = withTimeoutOrNull(SORT_LIMIT) { attempt { model!!.index(StoredRef(Store.SMS, entry.storeId!!), reading) } }
         if (before != null && after != null) correct(question, entry, before, after)
         trace.late()

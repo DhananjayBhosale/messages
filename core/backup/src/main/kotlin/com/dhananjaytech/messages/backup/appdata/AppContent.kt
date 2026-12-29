@@ -60,26 +60,31 @@ internal class AppContent(
             MessageRef.Kind.SMS -> store.sms(ref.id)?.let(MessageKey::of)
             MessageRef.Kind.MMS -> store.mms(ref.id)?.let(MessageKey::of)
         }
+        fun country(ref: MessageRef?): Int? = ref?.takeIf { it.kind == MessageRef.Kind.SMS }?.let { store.sms(it.id) }?.let { MessageKey.country(it.address) }
         return readSettings() + linkedMapOf(
             CHATS to encode(ChatState.serializer(), data.chats(now.chats.keys + now.lock.chats)),
             CORRECTIONS to encode(SavedCorrectionData.serializer(), data.corrections().map { it.toData() }),
             ACCOUNTS to encode(AccountChoice.serializer(), data.accounts()),
             REMINDERS to encode(ReminderData.serializer(), data.reminders().map {
-                it.reminder.toData(key(it.source), key(it.paidBy)).copy(sourceCopy = it.source?.let(store::copyNumber) ?: 0, paidByCopy = it.paidBy?.let(store::copyNumber) ?: 0)
+                it.reminder.toData(key(it.source), key(it.paidBy)).copy(
+                    sourceCopy = it.source?.let(store::copyNumber) ?: 0, paidByCopy = it.paidBy?.let(store::copyNumber) ?: 0,
+                    sourceCountry = country(it.source), paidByCountry = country(it.paidBy),
+                )
             }),
         )
     }
 
-    /** Fails before anything is changed when a part is damaged. */
-    fun check(parts: Map<String, String>) {
+    /** Checks every part before anything changes. True if something can merge even without the settings. */
+    suspend fun check(parts: Map<String, String>): Boolean {
         decode(SimData.serializer(), parts[SIMS])
-        decode(Category.serializer(), parts[CATEGORIES])
-        decode(SortRule.serializer(), parts[RULES])
-        decode(BlockRule.serializer(), parts[BLOCKS])
-        decode(ChatState.serializer(), parts[CHATS])
-        decode(SavedCorrectionData.serializer(), parts[CORRECTIONS])
-        decode(AccountChoice.serializer(), parts[ACCOUNTS])
-        decode(ReminderData.serializer(), parts[REMINDERS])
+        val tabs = decode(Category.serializer(), parts[CATEGORIES])
+        val rules = decode(SortRule.serializer(), parts[RULES]).isNotEmpty()
+        val blocks = decode(BlockRule.serializer(), parts[BLOCKS]).isNotEmpty()
+        val chats = decode(ChatState.serializer(), parts[CHATS]).isNotEmpty()
+        val corrections = decode(SavedCorrectionData.serializer(), parts[CORRECTIONS]).isNotEmpty()
+        val accounts = decode(AccountChoice.serializer(), parts[ACCOUNTS]).isNotEmpty()
+        val reminders = reminders(parts[REMINDERS]).isNotEmpty()
+        return rules || blocks || chats || corrections || accounts || reminders || tabs.isNotEmpty() && tabs != categories.categories.first()
     }
 
     /** Runs after the messages are in place, so that chats and reminders find them. */
@@ -88,7 +93,7 @@ internal class AppContent(
         data.mergeCorrections(decode(SavedCorrectionData.serializer(), parts[CORRECTIONS]).map { it.toModel() })
         data.mergeAccounts(decode(AccountChoice.serializer(), parts[ACCOUNTS]))
         data.mergeReminders(
-            decode(ReminderData.serializer(), parts[REMINDERS]).map { LinkedReminder(it.toModel(), it.source?.let { key -> known.findLinked(key, it.sourceCopy) }, it.paidBy?.let { key -> known.findLinked(key, it.paidByCopy) }) },
+            reminders(parts[REMINDERS]).map { LinkedReminder(it.toModel(), it.source?.let { key -> known.findLinked(key, it.sourceCopy, it.sourceCountry) }, it.paidBy?.let { key -> known.findLinked(key, it.paidByCopy, it.paidByCountry) }) },
         )
         mergeRules(parts)
         if (withSettings) mergeSettings(parts, chatIds)
@@ -124,24 +129,29 @@ internal class AppContent(
 
     fun hasReadableSettings(parts: Map<String, String>) = parts[SETTINGS]?.let(SettingsCodec::decode) != null
 
+    /** The settings of the file lock something. */
+    fun hasLock(parts: Map<String, String>) = parts[SETTINGS]?.let(SettingsCodec::decode)?.lock?.let { it.scope != LockScope.OFF } == true
+
     private fun <T> encode(serializer: KSerializer<T>, list: List<T>) = backupJson.encodeToString(ListSerializer(serializer), list)
 
-    /**
-     * An entry that this version does not know, such as a new kind of rule, is left out, so that a file of a newer app
-     * still brings the rest. When no entry can be read the part is damaged.
-     */
-    private fun <T> decode(serializer: KSerializer<T>, json: String?): List<T> {
-        if (json == null) return emptyList()
-        val entries = try {
-            backupJson.parseToJsonElement(json) as? JsonArray ?: badFile("App data is no list")
-        } catch (e: SerializationException) {
-            badFile("App data cannot be read", e)
-        }
-        val known = entries.mapNotNull { runCatching { backupJson.decodeFromJsonElement(serializer, it) }.getOrNull() }
-        return if (known.isEmpty() && entries.isNotEmpty()) badFile("App data cannot be read") else known
-    }
-
     companion object {
+        fun reminders(json: String?) = decode(ReminderData.serializer(), json)
+
+        /**
+         * An entry that this version does not know, such as a new kind of rule, is left out, so that a file of a newer app
+         * still brings the rest. When no entry can be read the part is damaged.
+         */
+        private fun <T> decode(serializer: KSerializer<T>, json: String?): List<T> {
+            if (json == null) return emptyList()
+            val entries = try {
+                backupJson.parseToJsonElement(json) as? JsonArray ?: badFile("App data is no list")
+            } catch (e: SerializationException) {
+                badFile("App data cannot be read", e)
+            }
+            val known = entries.mapNotNull { runCatching { backupJson.decodeFromJsonElement(serializer, it) }.getOrNull() }
+            return if (known.isEmpty() && entries.isNotEmpty()) badFile("App data cannot be read") else known
+        }
+
         const val SETTINGS = "settings"
         const val SIMS = "sims"
         const val CATEGORIES = "categories"

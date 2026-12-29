@@ -27,6 +27,7 @@ import com.dhananjaytech.messages.telephony.receive.Recovery
 import com.dhananjaytech.messages.telephony.receive.RecoveryAlarm
 import com.dhananjaytech.messages.telephony.receive.SmsIntentReader
 import com.dhananjaytech.messages.telephony.receive.Step
+import com.dhananjaytech.messages.telephony.send.MmsReport
 import com.dhananjaytech.messages.telephony.send.OutboxTable
 import com.dhananjaytech.messages.telephony.send.Outgoing
 import com.dhananjaytech.messages.telephony.send.ReportStatus
@@ -78,7 +79,58 @@ class DeliveryRecoveryTest {
         assertNotNull(phone.alarm(SystemAlarms.RECOVER))
     }
 
-    @Test fun `MMS delivery report before first unlock is matched on unlock without a new message alert`() = runBlocking {
+    @Test fun oldRetriesKeepSmsAndMmsDeliveryReportsAfterCleanup() = runBlocking {
+        val sms = outbox.submit(Outgoing(listOf(ASHA), "On my way", 1))
+        val mms = outbox.submit(Outgoing(listOf(ASHA), "A picture", 1, asMms = true))
+        outbox.onSmsSent(sms.id, 0, 0, 1, SmsManager.RESULT_ERROR_GENERIC_FAILURE)
+        outbox.onMmsSent(mms.id, 1, SmsManager.MMS_ERROR_NO_DATA_NETWORK, null)
+        phone.time += 5 * 86_400_000L
+        for (item in listOf(sms, mms)) assertTrue(outbox.retry(item.ref))
+        outbox.onSmsSent(sms.id, 0, 0, 2, Activity.RESULT_OK)
+        val answer = Writer().apply { start(MessageType.SEND_CONF, "T1"); header(0x92).octet(128); header(0x8B).text("M1") }.bytes()
+        outbox.onMmsSent(mms.id, 2, Activity.RESULT_OK, answer)
+        outbox.tick()
+        outbox.onDelivered(sms.id, 0, 0, 2, ReportStatus.DELIVERED)
+        outbox.onMmsDelivered(MmsReport("M1", ASHA, 1, true))
+        for (item in listOf(sms, mms)) {
+            assertEquals(DeliveryState.DELIVERED, outbox.item(item.id)?.state, item.kind.name)
+            assertEquals(item.createdAt, outbox.item(item.id)?.createdAt)
+        }
+        phone.time += 5 * 86_400_000L
+        outbox.tick()
+        assertTrue(listOf(sms, mms).all { outbox.item(it.id) == null })
+    }
+
+    @Test fun `MMS delivery report before first unlock, and the small storage refuses for a moment`() = report(refuses = true)
+
+    @Test fun `MMS delivery report before first unlock is matched on unlock without a new message alert`() = report(refuses = false)
+
+    @Test fun `killed when a MMS delivery report comes - it counts after the restart`() = runBlocking {
+        val item = sentPicture()
+        val push = deliveryReport()
+        // What the receiver writes down first.
+        phone.journal.add(com.dhananjaytech.messages.telephony.mms.MmsInbound.heldReport(push, 1, phone.time)!!, IncomingKind.MMS, push)
+        phone.start().resume()
+        assertEquals(DeliveryState.DELIVERED, outbox.item(item.id)?.state)
+        assertTrue(phone.shown.isEmpty())
+    }
+
+    @Test fun `a MMS delivery report is on the disk before anything else`() = runBlocking {
+        val item = sentPicture()
+        MmsDeliverReceiver().onReceive(phone.app, Intent(Sms.Intents.WAP_PUSH_DELIVER_ACTION).putExtra("data", deliveryReport()).putExtra("subscription", 1))
+        eventually("delivered") { outbox.item(item.id)?.state == DeliveryState.DELIVERED }
+        assertEquals(1, com.dhananjaytech.messages.telephony.db.TelephonyDb.of(phone.app).readableDatabase.rawQuery("SELECT 1 FROM incoming WHERE kind='MMS'", null).use { it.count })
+        eventually("nothing is left to do") { phone.journal.open().isEmpty() }
+        assertTrue(phone.shown.isEmpty())
+    }
+
+    private suspend fun sentPicture() = outbox.submit(Outgoing(listOf(ASHA), "Dinner?", 1, asMms = true)).also {
+        outbox.onMmsSent(it.id, 1, Activity.RESULT_OK, Writer().apply { start(MessageType.SEND_CONF, "T1"); header(0x92).octet(128); header(0x8B).text("M1") }.bytes())
+    }
+
+    private fun deliveryReport() = Writer().apply { start(MessageType.DELIVERY_IND, null); header(0x8B).text("M1"); header(0x97).encoded(ASHA); header(0x95).octet(129) }.bytes()
+
+    private fun report(refuses: Boolean) = runBlocking {
         val item = outbox.submit(Outgoing(listOf(ASHA), "Dinner?", 1, asMms = true))
         val answer = Writer().apply {
             start(MessageType.SEND_CONF, "T1"); header(0x92).octet(128); header(0x8B).text("M1")
@@ -90,8 +142,13 @@ class DeliveryRecoveryTest {
         val user = shadowOf(phone.app.getSystemService(UserManager::class.java))
         user.setUserUnlocked(false)
         val intent = Intent(Sms.Intents.WAP_PUSH_DELIVER_ACTION).putExtra("data", report).putExtra("subscription", 1)
+        // A folder in the place of the file.
+        val place = phone.app.createDeviceProtectedStorageContext().getDatabasePath(com.dhananjaytech.messages.telephony.db.TelephonyDb.FILE)
+        if (refuses) { place.parentFile!!.mkdirs(); assertTrue(place.mkdir()) }
         MmsDeliverReceiver().onReceive(phone.app, intent)
-        eventually("report kept") { com.dhananjaytech.messages.telephony.receive.BeforeUnlock.isWaiting(phone.app) }
+        if (refuses) { Thread.sleep(500); place.delete() }
+        eventually("report kept", limitMs = 9_000) { place.isFile }
+        Thread.sleep(300)
         assertTrue(phone.shown.isEmpty())
         user.setUserUnlocked(true)
         phone.start().resume()

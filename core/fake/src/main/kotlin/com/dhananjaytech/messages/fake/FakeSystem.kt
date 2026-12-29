@@ -5,6 +5,7 @@ import com.dhananjaytech.messages.model.BackupProgress
 import com.dhananjaytech.messages.model.BackupRepository
 import com.dhananjaytech.messages.model.BackupState
 import com.dhananjaytech.messages.model.BackupTarget
+import com.dhananjaytech.messages.model.SettingsImport
 import com.dhananjaytech.messages.model.ContactRepository
 import com.dhananjaytech.messages.model.DriveCopy
 import com.dhananjaytech.messages.model.ConversationId
@@ -173,7 +174,7 @@ internal class FakeBackup(private val graph: FakeAppGraph) : BackupRepository {
 
     override suspend fun exportCsv(uri: String) = Unit
     override suspend fun exportSettings(uri: String) = Unit
-    override suspend fun importSettings(uri: String) = true
+    override suspend fun importSettings(uri: String, allowLock: Boolean) = SettingsImport.IMPORTED
     override suspend fun checkFolder() = Unit
     override val isDriveSetUp: Boolean = true
     override fun signInToDrive(email: String?) { flow.update { it.copy(driveAccount = email ?: "asha@example.com") } }

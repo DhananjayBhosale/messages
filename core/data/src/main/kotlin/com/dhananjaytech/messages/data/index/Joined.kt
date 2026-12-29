@@ -71,6 +71,35 @@ private fun parcel(new: Detail.Parcel, old: Detail.Parcel, zone: ZoneId): Detail
 internal val Stage.ended: Boolean get() = this == Stage.DELIVERED || this == Stage.RETURNED
 internal val Detail?.cancelled: Boolean get() = this is Detail.Trip && status.orEmpty().contains("cancel", ignoreCase = true)
 
+/**
+ * Whether the message that calls something [off] means this [visit]: the same number, or the same day and nothing that speaks against
+ * it. [others] = the other visits that the sender has on that day. When the message fits one of them as well, none is
+ * called off: one card too many is better than a visit that is gone.
+ */
+internal fun isCalledOff(off: Detail.Event, visit: Detail.Event, zone: ZoneId, others: () -> List<Detail.Event>): Boolean {
+    // A moved visit with its number has the reminder of the old day already: see [factId]. A number that the visit does not have can be the one of another visit.
+    if (off.reference != null) return off.cancelled && visit.reference != null && same(off.reference, visit.reference)
+    val (one, other) = (off.at ?: return false) to (visit.at ?: return false)
+    if (off.dayGuessed || day(one, zone) != day(other, zone) || !off.fits(visit)) return false
+    val others = others()
+    if (others.isEmpty()) return true
+    // Two bookings at the same minute: nobody knows which one.
+    if (!off.dayOnly && !visit.dayOnly) return others.none { !it.dayOnly && off.fits(it) }
+    return sameName(off, visit) && others.none { sameName(off, it) && off.fits(it) }
+}
+
+/** Two times or two doctors are two visits. */
+private fun Detail.Event.fits(other: Detail.Event): Boolean {
+    if (!dayOnly && !other.dayOnly && at != other.at) return false
+    val (one, two) = listOf(this, other).map { event -> event.title?.let(SearchText::normalise)?.takeIf { it.startsWith("dr ") } ?: return true }
+    // "Dr Rao" is "Dr Rao Kumar", but "Dr Dev" is not "Dr Devika".
+    return "$one ".startsWith("$two ") || "$two ".startsWith("$one ")
+}
+private fun sameName(one: Detail.Event, other: Detail.Event) = one.title != null && other.title != null && SearchText.normalise(one.title!!) == SearchText.normalise(other.title!!)
+
+/** What this message calls off: its own visit, or the old time of a visit that is moved. */
+internal val Detail.Event.calledOff: Detail.Event? get() = if (cancelled) this else movedFrom?.let { copy(at = it, dayOnly = movedFromDayOnly) }
+
 /** What a card shows of the facts. Null = the facts do not say it. */
 internal class Face(val title: String?, val at: Long?, val allDay: Boolean, val note: String?, val amount: Money? = null, val minimumDue: Money? = null)
 

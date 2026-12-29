@@ -308,4 +308,6 @@
         <item quantity="one">%1$d ಆನ್</item>
         <item quantity="other">%1$d ಆನ್</item>
     </plurals>
+    <string name="look_expand">ಮುನ್ನೋಟ ಹಿಗ್ಗಿಸಿ</string>
+    <string name="look_collapse">ಮುನ್ನೋಟ ಕುಗ್ಗಿಸಿ</string>
 </resources>

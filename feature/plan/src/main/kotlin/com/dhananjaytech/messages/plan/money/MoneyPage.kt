@@ -222,7 +222,7 @@ private fun Content(graph: AppGraph, model: MoneyModel, ui: MoneyUi, nav: MoneyN
                     }
                 }) }
             }
-            MoneySection.UNREAD -> if (ui.notRecognised.isNotEmpty()) item("unread") {
+            MoneySection.UNREAD -> if (!ui.empty && ui.notRecognised.isNotEmpty()) item("unread") {
                 val first = ui.notRecognised.first()
                 NotRecognisedCard(
                     first, ui.hideAmounts, dates, ui.today, ui.notRecognised.size, { nav.openMessage(first.message.id) }, nav.openNotRecognised,
@@ -242,15 +242,17 @@ private fun Content(graph: AppGraph, model: MoneyModel, ui: MoneyUi, nav: MoneyN
                 }
             }
         }
-        // Messages that wait for the user, while their card is switched off, are the one thing to do here.
-        val waiting = ui.notRecognised.isNotEmpty() && MoneySection.UNREAD !in ui.sections
-        if ((ui.empty || (waiting && ui.accounts.isEmpty() && ui.recent.entries.isEmpty())) && ui.reading == null) item("empty") {
-            EmptyState(stringResource(R.string.plan_no_money), LineIcons.Wallet.ref, action = if (waiting) stringResource(R.string.plan_not_recognised) else null, onAction = nav.openNotRecognised)
+        if (ui.empty && ui.reading == null && missing == null) item("empty") {
+            EmptyState(
+                stringResource(R.string.plan_no_money), LineIcons.Wallet.ref,
+                action = if (ui.notRecognised.isNotEmpty()) stringResource(R.string.plan_review_messages) else null,
+                onAction = nav.openNotRecognised,
+            )
         }
-        item("foot") { Box(Modifier.fillMaxWidth().padding(top = 6.dp), Alignment.Center) { SpendSenseLine(nav.openSpendSense) } }
+        if (!ui.empty) item("foot") { Box(Modifier.fillMaxWidth().padding(top = 6.dp), Alignment.Center) { SpendSenseLine(nav.openSpendSense) } }
     }
     ui.notRecognised.firstOrNull { it.message.id.value == fixing }?.let { item ->
-        FixSheet(item, { fixing = null }) { fix, keep -> model.correct(item.message.id, fix, keep) }
+        FixSheet(item, { fixing = null }) { fix -> model.correct(item.message.id, fix, false) }
     }
     EntrySheets(ui.recent.entries, ui.all, category, correcting, { category = it }, { correcting = it }, model::correct)
     ui.all.firstOrNull { it.id.value == typing }?.let { account -> KindSheet(account, { typing = null }) { model.kind(account.id, it) } }

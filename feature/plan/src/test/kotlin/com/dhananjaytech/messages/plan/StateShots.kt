@@ -74,6 +74,12 @@ class StateShots : Stage() {
         says("Delayed", "Returned", "By yesterday", "By 27 Dec, 7 PM", "Mark Shoes done", "Mark as delivered, Kettle")
     }
 
+    @Test fun trackingOpensTheSourceOnlyWhenThereIsNoDeliveryCode() {
+        upcoming("state_track", lamp, parcel("way", "Books", Step.SHIPPED, 25), waitFor = "Books")
+        rule.onNodeWithText("Track").performClick()
+        assertEquals(listOf(lamp.sourceMessageId), opened)
+    }
+
     @Test fun twoParcelsOnOneDay() = upcoming("state_two_parcels", lamp, parcel("b", "Shoes", Step.OUT_FOR_DELIVERY, 25, "4410"), waitFor = "Shoes")
 
     @Test @Config(qualifiers = "en-rIN-w390dp-h1500dp-xhdpi") fun racSeatsFlightAndBus() {

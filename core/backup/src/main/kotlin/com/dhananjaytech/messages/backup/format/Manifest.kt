@@ -53,8 +53,15 @@ data class Manifest(
     val entries: Int,
     /** SHA-256 over the name, the size and the SHA-256 of every entry before this one, in order. */
     val sha256: String,
+    /** How many of [pictures] are only the start of a picture, see `MmsPart.cut`. */
+    val cut: Int = 0,
+    /** Pictures and files that the phone has and that could not be opened, so they are not in the backup. */
+    val missing: Int = 0,
 ) {
     val messages: Int get() = sms + mms
+    val wholePictures: Int get() = pictures - cut
+    /** Everything that was to be saved is in it. */
+    val isWhole: Boolean get() = cut == 0 && missing == 0
 }
 
 /** Hard limits, so a prepared file cannot fill the memory or run for ever. All are far above real backups. */

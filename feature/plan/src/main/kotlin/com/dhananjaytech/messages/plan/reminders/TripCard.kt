@@ -102,7 +102,7 @@ internal fun TripCard(reminder: Reminder, trip: Detail.Trip, world: CardWorld, s
                     )
                 }
             }
-            .clip(shape).then(opens).padding(14.dp),
+            .clip(shape).then(opens).cardInset(),
     ) {
         val name = trip.name ?: trip.number ?: reminder.title
         // Large text: the status stands under the name, so the name keeps the whole width.
@@ -115,13 +115,13 @@ internal fun TripCard(reminder: Reminder, trip: Detail.Trip, world: CardWorld, s
         reminder.snoozed(world)?.let { AppText(it, { colors.inkSoft }, Modifier.padding(top = 3.dp), type.sub) }
         val leaves = if (timed) world.dates.time(departs) else ""
         val arrives = trip.arrivesAt?.takeIf { timed }?.let(world.dates::time).orEmpty()
-        // Large text with a long name, such as Thiruvananthapuram: half the card would make it tiny again.
-        if (big && listOf(trip.from!!, trip.to!!).any { place -> place.split(' ').any { it.length > 10 } }) Column(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
+        // At large font scales even short station names can break across lines in half a card.
+        if (big) Column(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
             Place(leaves, trip.from!!, TextAlign.Start, Modifier)
-            Place(arrives, trip.to!!, TextAlign.Start, Modifier)
+            Place(arrives, trip.to!!, TextAlign.Start, Modifier, arrival = true)
         } else Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(8.dp, Alignment.End)) {
             Place(leaves, trip.from!!, TextAlign.Start, Modifier.weight(1f))
-            Place(arrives, trip.to!!, TextAlign.End, Modifier.weight(1f))
+            Place(arrives, trip.to!!, TextAlign.End, Modifier.weight(1f), arrival = true)
         }
         RouteLine(trip.mode.icon(), if (off) colors.inkSoft else color, Modifier.padding(top = 8.dp), at = trip.partDone(world.now), trip = reminder.id.value, size = 34.dp)
         if (timed && !off) tripTime(trip, world)?.let { AppText(it, ink, Modifier.fillMaxWidth().padding(top = 2.dp), type.label, align = TextAlign.Center) }
@@ -206,10 +206,10 @@ private fun statusWords(status: String): String = when {
 }
 
 @Composable
-private fun Place(time: String, place: String, align: TextAlign, modifier: Modifier) {
+private fun Place(time: String, place: String, align: TextAlign, modifier: Modifier, arrival: Boolean = false) {
     Column(modifier, Arrangement.spacedBy(2.dp), if (align == TextAlign.End) Alignment.End else Alignment.Start) {
-        if (time.isNotEmpty()) WholeWords(time, AppTheme.type.figure.capped(1.12f), oneLine = true) { AppText(time, style = it, maxLines = 1) }
-        WholeWords(place, AppTheme.type.sub) { AppText(place, style = it, maxLines = 3, align = align) }
+        if (time.isNotEmpty()) WholeWords(time, (if (arrival) AppTheme.type.cardFigure else AppTheme.type.figure).capped(1.12f), oneLine = true) { AppText(time, style = it, maxLines = 1) }
+        WholeWords(place, AppTheme.type.cardTitle) { AppText(place, style = it, maxLines = 3, align = align) }
     }
 }
 

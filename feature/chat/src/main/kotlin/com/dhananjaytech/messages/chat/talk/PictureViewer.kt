@@ -84,21 +84,21 @@ internal fun PictureViewer(part: MessagePart, onProblem: (Int) -> Unit, onDismis
             }
         }
         var room by remember { mutableStateOf(IntSize.Zero) }
+        val image = (picture as? Picture.Ready)?.image?.let { IntSize(it.width, it.height) } ?: IntSize.Zero
+        LaunchedEffect(room, image) { shift = pictureShift(shift, room, image, zoom) }
         // The spot under the fingers stays under them, and the picture never leaves the screen.
         fun move(at: Offset, change: Float, pan: Offset) {
             val before = zoom
             zoom = (before * change).coerceIn(1f, 6f)
             val spot = if (at.isSpecified) at - Offset(room.width / 2f, room.height / 2f) else Offset.Zero
             val next = shift + pan + (spot - shift) * (1f - zoom / before)
-            val edgeX = room.width * (zoom - 1f) / 2
-            val edgeY = room.height * (zoom - 1f) / 2
-            shift = Offset(next.x.coerceIn(-edgeX, edgeX), next.y.coerceIn(-edgeY, edgeY))
+            shift = pictureShift(next, room, image, zoom)
         }
         val transform = rememberTransformableState { at, change, pan, _ -> move(at, change, pan) }
         val label = stringResource(DesignR.string.common_photo)
         Box(
             Modifier.fillMaxSize().onSizeChanged { room = it }.graphicsLayer { alpha = enter.value }.drawBehind { drawRect(Color.Black) }
-                .pointerInput(Unit) {
+                .pointerInput(image) {
                     detectTapGestures(onDoubleTap = { move(it, if (zoom > 1f) 1f / zoom else 2.5f, Offset.Zero) })
                 }
                 .transformable(transform),
@@ -128,6 +128,16 @@ internal fun PictureViewer(part: MessagePart, onProblem: (Int) -> Unit, onDismis
             }
         }
     }
+}
+
+internal fun pictureShift(next: Offset, room: IntSize, image: IntSize, zoom: Float): Offset {
+    if (image.width <= 0 || image.height <= 0) return Offset.Zero
+    val fit = minOf(room.width.toFloat() / image.width, room.height.toFloat() / image.height)
+    fun clamp(value: Float, size: Int, viewport: Int): Float {
+        val edge = (size * fit * zoom - viewport) / 2
+        return if (edge <= 0f) 0f else value.coerceIn(-edge, edge)
+    }
+    return Offset(clamp(next.x, image.width, room.width), clamp(next.y, image.height, room.height))
 }
 
 @Composable

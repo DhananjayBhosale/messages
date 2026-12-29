@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
@@ -54,6 +55,7 @@ import com.dhananjaytech.messages.model.SimId
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import java.io.IOException
+import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -415,5 +417,131 @@ class ChatMotionTest : Stage() {
         assertEquals(emptyList<MessageId>(), graph.deleted)
         assertTrue("the menu is gone", nodes("Copy a part").isEmpty())
         assertEquals(1, nodes("number 1,").size)
+    }
+
+    // ---------- what makes room ----------
+
+    /** Follows [at] for [count] frames and checks that it never goes more than [step] pixels in one of them. */
+    private fun glides(what: String, count: Int, step: Float, at: () -> Float): List<Float> {
+        val seen = listOf(at()) + List(count) { frames(1); at() }
+        seen.zipWithNext { a, b -> assertTrue("$what jumps from $a to $b: $seen", abs(b - a) <= step) }
+        return seen
+    }
+
+    @Test fun theReadyRepliesMakeRoomStepByStep() {
+        chat("t2", spec = Moving)
+        await("Will call you")
+        stop()
+        val last = { place("Reach by 1").bottom }
+        val home = last()
+        field().performTextReplacement("H")
+        val away = glides("the first letter", 14, 40f, last)
+        assertTrue("it begins in the third frame: $away", away[3] > home)
+        assertTrue("it has room for the messages: $away", away.last() > home + 60f)
+        assertTrue("the replies are gone", nodes("Will call you").isEmpty())
+
+        field().performTextReplacement("")
+        val back = glides("the empty box", 5, 40f, last)
+        assertTrue("on its way: $back", back.last() in home + 4f..away.last() - 4f)
+        // Written again in the middle of it.
+        field().performTextReplacement("H")
+        glides("the letter that comes back", 14, 40f, last).let { assertEquals(away.last(), it.last(), 1f) }
+        field().performTextReplacement("")
+        frames(20)
+        assertEquals(home, last(), 1f)
+    }
+
+    @Test fun repliesThatGoAwayDoNotAnswer() {
+        chat("t2", spec = Moving)
+        await("Will call you")
+        stop()
+        val reply = nodes("Will call you").last().boundsInRoot.center
+        field().performTextReplacement("H")
+        frames(3)
+        rule.onAllNodes(isRoot()).onFirst().performTouchInput { down(reply); advanceEventTime(40); up() }
+        frames(2)
+        assertEquals("H", box())
+    }
+
+    @Test fun withoutMotionTheRepliesAreGoneAtOnce() {
+        chat("t2", spec = Light)
+        await("Will call you")
+        stop()
+        val home = place("Reach by 1").bottom
+        field().performTextReplacement("H")
+        frames(2)
+        val now = place("Reach by 1").bottom
+        assertTrue("$home $now", now > home + 60f)
+        frames(10)
+        assertEquals(now, place("Reach by 1").bottom, 0f)
+    }
+
+    /** The time under a bubble pushes everything above it, and nothing lies over something else. */
+    @Test fun aLineThatUnfoldsTakesTheBubblesAboveAlong() {
+        live(List(20, ::words))
+        await("number 0,")
+        stop()
+        fun gap() = place("number 1,").top - place("number 2,").bottom
+        val between = gap()
+        val home = place("number 2,").top
+        fun touch() = rule.onAllNodes(named("number 1,", true)).onLast().performTouchInput { down(center); advanceEventTime(40); up() }
+        fun watch(count: Int) = List(count) { frames(1); assertEquals("frame $it", between, gap(), 2f); place("number 2,").top }
+        touch()
+        val up = watch(20)
+        assertTrue("it unfolds: $home $up", up.last() < home - 20f)
+        assertTrue("in the first frames: $up", up[3] < home)
+        touch()
+        val half = watch(4).last()
+        assertTrue("half closed: $half", half > up.last() + 1f && half < home - 1f)
+        touch()
+        assertEquals("opened again in the middle", up.last(), watch(20).last(), 1f)
+        touch()
+        assertEquals(home, watch(20).last(), 1f)
+    }
+
+    // ---------- choosing ----------
+
+    /** The words themselves: the row around them speaks for them while messages are chosen. */
+    private fun written(text: String) = rule.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().map { it.positionInRoot }
+
+    /** The held bubble comes home to where the messages stand then: they have gone aside for the circles. */
+    @Test fun aHeldBubbleComesHomeToItsPlace() {
+        live(List(20, ::words))
+        await("number 0,")
+        val home = written("number 1,").single().x
+        stop()
+        rule.onAllNodes(named("number 1,", true)).onLast().performTouchInput { longClick() }
+        val rises = List(50) { frames(1); written("number 1,").minOf { it.y } }
+        assertTrue("it stands still at the end: $rises", rises[49] == rises[40] && rises[0] > rises[49] + 20f)
+        rises.dropWhile { it > rises.last() + 5f }.zipWithNext { a, b -> assertTrue("no step at the end: $rises", abs(b - a) <= 3f) }
+        press("Select")
+        var last = emptyList<Offset>()
+        repeat(40) {
+            frames(1)
+            val now = written("number 1,")
+            if (now.size > 1) last = now
+        }
+        val rest = written("number 1,").single()
+        assertEquals("aside for the circles", home + 80f, rest.x, 1f)
+        assertTrue("two of them: $last", last.size > 1)
+        for (copy in last) assertEquals("the copy ends on the bubble: $last $rest", rest.x, copy.x, 12f)
+    }
+
+    @Test fun theMessagesGoAsideForTheCirclesAndComeBack() {
+        live(List(20, ::words))
+        await("number 0,")
+        val left = { written("number 2,").last().x }
+        val home = left()
+        rule.onAllNodes(named("number 1,", true)).onLast().performTouchInput { longClick() }
+        await("Select")
+        stop()
+        press("Select")
+        val aside = glides("choosing", 16, 30f, left)
+        assertTrue("at once: $aside", aside[3] > home)
+        assertEquals(home + 80f, aside.last(), 1f)
+        press("Cancel")
+        val back = glides("back", 5, 30f, left)
+        assertTrue("on its way: $back", back.last() in home + 2f..home + 78f)
+        glides("home", 14, 30f, left).let { assertEquals(home, it.last(), 1f) }
     }
 }

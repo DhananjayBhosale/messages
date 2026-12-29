@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import com.dhananjaytech.messages.intel.Money
+import com.dhananjaytech.messages.model.ConversationAction
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.Draft
 import com.dhananjaytech.messages.model.Reminder
@@ -313,6 +314,19 @@ class LockTest {
         manager.cancelAll()
         receive("Hello", RAVI)
         assertEquals(listOf("Reply", "Mark read"), only.buttons(), "a chat that is not locked keeps them")
+    }
+
+    @Test fun `Block works on the scam warning of a locked chat without reading it`() = runBlocking {
+        locks(setOf(LockScope.CHOSEN_CHATS), ASHA)
+        receive("scam")
+        val block = ButtonPress.read(only.intentOf("Block"))!!
+        assertTrue(only.actions.first().isAuthenticationRequired)
+        // Android asked for the unlock, but the lock screen may still be on its way out.
+        keyguard(true)
+        phone.telephony.buttons.press(block)
+        assertEquals(listOf(setOf(ports.person(ASHA).id) to ConversationAction.BLOCK), ports.chatActions.toList())
+        assertEquals("0", phone.store.rows("sms").single()["read"])
+        assertTrue(phone.shown.isEmpty())
     }
 
     @Test fun `the scam warning of a locked chat has no Delete`() {

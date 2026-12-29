@@ -84,6 +84,18 @@ class SendTest {
         assertEquals(DeliveryState.DELIVERED, item(item).state)
     }
 
+    @Test fun `passed on or replaced is no proof of a delivery, but it was sent`() {
+        val item = send("x".repeat(200))
+        answer(radio.sent.single(), part = 0)
+        fun report(part: Int, status: Int) = runBlocking { outbox.onDelivered(item.id, 0, part, 1, ReportStatus.of(status)) }
+        report(0, 0); report(1, 1)
+        assertEquals(DeliveryState.SENT, item(item).state, "the centre has the last part")
+        report(1, 2)
+        assertEquals(DeliveryState.SENT, item(item).state)
+        report(1, 0)
+        assertEquals(DeliveryState.DELIVERED, item(item).state)
+    }
+
     // ---- The process dies at each step
 
     /** Dies in [hook], starts again after [later], and says how often Android got the message. */
@@ -334,6 +346,33 @@ class SendTest {
         phone.time += 5_000
         composer.send(request)
         assertEquals(2, radio.sent.size, "the same text a little later is meant")
+    }
+
+    /** The app can end right after the outbox has a new message. The page's own copy must then not come back and be sent again. */
+    @Test fun `a new message that was accepted is known, whatever happens to it since`() {
+        val chat = phone.ports.person(ASHA)
+        val request = SendRequest(chat.id, "On my way", SimId(1), fromDraft = false, session = "a")
+        runBlocking {
+            assertFalse(composer.wasSent("a"))
+            assertFailsWith<TimePassedException> { composer.send(request.copy(sendAt = phone.time - 1)) }
+            assertFalse(composer.wasSent("a"), "it was refused")
+        }
+        phone.store.after = { if (it == "insert sms") phone.kill() }
+        phone.launch { composer.send(request) }
+        phone.awaitKill()
+        phone.store.after = {}
+        phone.start()
+        assertTrue(runBlocking { composer.wasSent("a") }, "the end of the app")
+        settings { it.copy(delaySeconds = 5) }
+        runBlocking {
+            val id = composer.send(request.copy(body = "Later", session = "b"))
+            composer.cancel(id)
+            assertTrue(composer.wasSent("b"), "stopped: its text is a draft of the chat now")
+            assertFalse(composer.wasSent("c"))
+        }
+        phone.time += 100L * 86_400_000
+        runBlocking { outbox.tick() }
+        assertTrue(runBlocking { composer.wasSent("a") }, "the outbox was cleaned")
     }
 
     @Test fun `the same operation sends once, also after a restart`() {

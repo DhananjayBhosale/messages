@@ -42,6 +42,15 @@ class SearchTest : DataTest() {
         assertNull(SearchText.matchQuery("\" * -() "))
     }
 
+    @Test fun amountLimitsIncludeTheExactPaise() = test {
+        val amounts = listOf("99.99", "100.00", "100.01", "9999.99", "10000.00", "10000.01")
+        val bodies = amounts.map { "Rs.$it debited XX1234 to Shop" }
+        bodies.forEachIndexed { i, body -> phone.sms("VM-HDFCBK-S", body, NOW - i * MIN) }
+        data.syncer.sync()
+        assertEquals(bodies.take(2), find(SearchQuery(maxAmount = Money(10_000))))
+        assertEquals(bodies.takeLast(2), find(SearchQuery(minAmount = Money(1_000_000))))
+    }
+
     @Test fun amountsWithAndWithoutCommas() = test {
         phone.sms("VM-HDFCBK-S", "Rs.1,25,000.50 debited XX1234 to Ravi", NOW)
         phone.sms("VM-HDFCBK-S", "Rs250 debited XX1234 to Asha", NOW - MIN)
@@ -94,6 +103,20 @@ class SearchTest : DataTest() {
         assertEquals(data.search.search(SearchQuery("line")).all().map { it.message.id }, all.keys.toList())
         assertEquals(setOf(chat("+919876500001").id, chat("+919876500002").id), all.values.toSet())
         assertEquals(emptyMap(), data.search.all(SearchQuery("")))
+    }
+
+    @Test fun companySearchIncludesItsArchivedTabsAndStillHonoursCategory() = test {
+        phone.sms("VM-HDFCBK-T", "OTP 111222", NOW)
+        phone.sms("AX-HDFCBK-S", "Rs.500 debited XX1234 to Shop", NOW - MIN)
+        phone.sms("AX-OTHERS-S", "OTP 333444", NOW - 2 * MIN)
+        data.syncer.sync()
+        val bank = inbox(CategoryId.MONEY).single()
+        data.conversations.apply(setOf(bank.id), ConversationAction.ARCHIVE)
+        val query = SearchQuery(groupKey = requireNotNull(bank.groupKey))
+        assertEquals(2, find(query).size)
+        assertEquals(2, data.search.all(query).size)
+        assertEquals(listOf("OTP 111222"), find(query.copy(category = CategoryId.OTP)))
+        assertEquals(listOf("OTP 111222"), find(query.copy(includeArchive = false)))
     }
 
     @Test fun searchInsideAChatGivesTheMessageAndItsPlace() = test {

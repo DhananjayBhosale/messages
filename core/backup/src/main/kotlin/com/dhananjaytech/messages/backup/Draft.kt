@@ -3,6 +3,9 @@ package com.dhananjaytech.messages.backup
 import com.dhananjaytech.messages.backup.format.Manifest
 import kotlinx.serialization.Serializable
 
+/** Older drafts could mistake a read error for the end of a picture. */
+internal const val DRAFT_WRITER = 1
+
 /**
  * A backup that is not ready yet. Android may stop a job after ten minutes, so the next run goes on from here. One
  * file is always one point in time: messages that come later are in the next backup.
@@ -27,6 +30,7 @@ internal data class Draft(
     val sent: Long = 0,
     /** Runs since it last got further. */
     val stalled: Int = 0,
+    val writer: Int = 0,
 )
 
 @Serializable

@@ -15,12 +15,15 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -33,7 +36,10 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.design.component.AppSheet
 import com.dhananjaytech.messages.design.component.AppText
+import com.dhananjaytech.messages.design.component.CategoryRail
 import com.dhananjaytech.messages.design.component.Page
+import com.dhananjaytech.messages.design.component.RailState
+import com.dhananjaytech.messages.design.component.RailTab
 import com.dhananjaytech.messages.design.component.ReorderList
 import com.dhananjaytech.messages.design.component.ToastHost
 import com.dhananjaytech.messages.design.component.ToastState
@@ -41,21 +47,28 @@ import com.dhananjaytech.messages.design.component.tap
 import com.dhananjaytech.messages.design.glass.BarAction
 import com.dhananjaytech.messages.design.glass.BarItem
 import com.dhananjaytech.messages.design.glass.BottomDock
+import com.dhananjaytech.messages.design.glass.DockButton
 import com.dhananjaytech.messages.design.glass.DockContent
 import com.dhananjaytech.messages.design.glass.DockState
 import com.dhananjaytech.messages.design.glass.LocalDock
 import com.dhananjaytech.messages.design.glass.glassBackdrop
 import com.dhananjaytech.messages.design.glass.rememberGlassBackdrop
 import com.dhananjaytech.messages.design.icon.LineIcons
+import com.dhananjaytech.messages.design.motion.AppMotion
 import com.dhananjaytech.messages.design.motion.ColorWave
+import com.dhananjaytech.messages.design.motion.SwapIcon
 import com.dhananjaytech.messages.design.motion.colorWave
 import com.dhananjaytech.messages.design.motion.openTravel
 import com.dhananjaytech.messages.design.motion.rememberColorWave
+import com.dhananjaytech.messages.design.theme.AppColors
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.DesignSpec
 import com.dhananjaytech.messages.design.theme.MotionLevel
 import com.dhananjaytech.messages.design.theme.ThemeMode
+import com.dhananjaytech.messages.design.theme.contrast
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -125,6 +138,20 @@ class TakeOverTest {
         assertEquals(listOf("closed", "act"), events)
     }
 
+    @Test fun `a sheet comes to rest without a step`() {
+        sheet()
+        val home = top("room")
+        val room = rule.onNodeWithTag("room", useUnmergedTree = true)
+        room.performTouchInput { down(center) }
+        repeat(6) { room.performTouchInput { moveBy(Offset(0f, 12.dp.toPx())) }; frames(1) }
+        frames(10)
+        room.performTouchInput { up() }
+        val way = List(60) { frames(1); top("room") }
+        assertEquals("$way", home, way.last(), 0.01f)
+        // The last way home, after the sheet was near its place for the first time.
+        way.dropWhile { it > home + 6f }.zipWithNext { a, b -> assertTrue("no step at the end: $home $way", abs(b - a) <= 4f) }
+    }
+
     @Test fun `a sheet is taken over where it is`() {
         sheet()
         val home = top("room")
@@ -174,6 +201,7 @@ class TakeOverTest {
     private var gone by mutableFloatStateOf(0f)
     private var deleted = 0
     private var painted = 0
+    private var round by mutableStateOf<DockButton?>(null)
 
     @Composable private fun Dock() {
         val state = remember { DockState() }
@@ -184,7 +212,7 @@ class TakeOverTest {
                 LaunchedEffect(Unit) { while (true) androidx.compose.runtime.withFrameNanos { tick++ } }
                 Box(Modifier.fillMaxSize()) {
                     Page(Modifier.glassBackdrop(backdrop)) { Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(0xFFE0E0E0 + tick % 2)); painted++ }) }
-                    DockContent(actions = if (picking) listOf(BarAction(LineIcons.Trash, "Delete") { deleted++ }) else null)
+                    DockContent(round, actions = if (picking) listOf(BarAction(LineIcons.Trash, "Delete") { deleted++ }) else null)
                     BottomDock(
                         listOf(BarItem("a", LineIcons.Message, "Messages"), BarItem("b", LineIcons.Gear, "Settings")), 0, {}, null,
                         modifier = Modifier.testTag("dock").align(Alignment.BottomCenter), backdrop = backdrop, gone = { gone },
@@ -210,6 +238,20 @@ class TakeOverTest {
         }
         frames(2)
         assertEquals("while it fades", 1, deleted)
+    }
+
+    @Test fun `the round button keeps its shadow while it fades`() {
+        round = DockButton(LineIcons.Pencil, "New") {}
+        rule.mainClock.autoAdvance = false
+        rule.setContent { Dock() }
+        frames(40)
+        val at = rule.onNodeWithContentDescription("New", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        fun shade() = picture("button").getPixel(at.center.x.toInt(), (at.bottom + 6).toInt()).let { 0xE0 - android.graphics.Color.green(it) }
+        val whole = shade()
+        assertTrue("it has a shadow: $whole", whole > 8)
+        round = null
+        val way = List(4) { frames(1); shade() }
+        assertTrue("it fades with the button: $whole $way", way.all { it > whole / 2 })
     }
 
     @Test fun `the bar stands where the page change says and records nothing out of the screen`() {
@@ -326,5 +368,76 @@ class TakeOverTest {
             frames(1)
             assertEquals("the far corner never jumps", Color.Red, Color(picture("wave").getPixel(770, 1180)))
         }
+    }
+
+    // ---------- one thing on its way ----------
+
+    @Test fun `the pill goes to a far tab in one move and turns where it is`() {
+        val rail = RailState()
+        val tabs = List(5) { RailTab("$it", "Tab $it", if (it % 2 == 0) Color.Red else Color.Blue) }
+        var page by mutableIntStateOf(0)
+        lateinit var scope: CoroutineScope
+        rule.setContent { AppTheme(light) { scope = rememberCoroutineScope(); CategoryRail(tabs, { page.toFloat() }, {}, state = rail) } }
+        rule.waitForIdle()
+        fun x(): Float { picture("pill"); return rail.pill!!.first.left }
+        val start = x()
+        rule.mainClock.autoAdvance = false
+        fun go(to: Int, level: MotionLevel = MotionLevel.Full) = rule.runOnIdle { scope.launch { rail.leap(AppMotion(level, 1f)) { page = to } } }
+
+        go(4)
+        val way = listOf(start) + List(9) { frames(1); x() }
+        assertTrue("it moves at once: $way", way[2] > start)
+        way.zipWithNext { a, b -> assertTrue("one way, without a jump: $way", b - a in -0.5f..260f) }
+
+        go(0)
+        frames(1)
+        assertEquals("it turns where it is", way.last(), x(), 40f)
+        frames(24)
+        assertEquals(start, x(), 0.5f)
+
+        go(4, MotionLevel.Off)
+        frames(1)
+        assertTrue("without motion it is there", x() > way.last())
+    }
+
+    @Test fun `an icon that changes is never away`() {
+        var icon by mutableStateOf(LineIcons.Search)
+        rule.setContent { AppTheme(light) { Box(Modifier.fillMaxSize().background(Color.White), Alignment.Center) { SwapIcon(icon, size = 48.dp) { Color.Black } } } }
+        rule.waitForIdle()
+        fun ink(): Int { val now = picture("swap"); var n = 0; for (y in 0 until now.height step 2) for (x in 0 until now.width step 2) if (Color(now.getPixel(x, y)).red < 0.8f) n++; return n }
+        val whole = ink()
+        rule.mainClock.autoAdvance = false
+        fun turn(to: ImageVector, count: Int) { icon = to; repeat(count) { frames(1); ink().let { n -> assertTrue("frame $it: $n of $whole", n > whole / 8) } } }
+        turn(LineIcons.Close, 4)
+        // Changed again in the middle, and once more.
+        turn(LineIcons.Search, 2)
+        turn(LineIcons.Close, 24)
+    }
+
+    @Test fun `day and night change together and turn where they are`() {
+        var mode by mutableStateOf(ThemeMode.Light)
+        lateinit var colors: AppColors
+        rule.setContent { AppTheme(light.copy(mode = mode)) { colors = AppTheme.colors; Page { AppText("Hello") } } }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        fun light() = colors.background.luminance()
+        val day = light()
+        mode = ThemeMode.Dark
+        val steps = List(20) { frames(1); Triple(light(), colors.night, contrast(colors.ink, colors.background)) }
+        assertTrue("it has begun in the fourth frame: $steps", steps[3].first < day)
+        steps.zipWithNext { a, b -> assertTrue("$steps", b.first <= a.first + 0.001f && b.second >= a.second) }
+        assertTrue("words can be read again soon: $steps", steps.count { it.third < 3f } <= 4)
+        assertEquals(1f, steps.last().second, 0f)
+
+        mode = ThemeMode.Light
+        frames(8)
+        val dusk = colors.night
+        assertTrue("in the middle: $dusk", dusk in 0.05f..0.95f)
+        mode = ThemeMode.Dark
+        // The way to the day may take one more step before it turns.
+        val back = listOf(dusk) + List(24) { frames(1); colors.night }
+        assertTrue("it turns where it is: $back", back.zipWithNext().all { (a, b) -> b - a in -0.2f..0.2f })
+        assertTrue("one way back: $back", back.drop(2).zipWithNext().all { (a, b) -> b >= a })
+        assertEquals(1f, colors.night, 0f)
     }
 }

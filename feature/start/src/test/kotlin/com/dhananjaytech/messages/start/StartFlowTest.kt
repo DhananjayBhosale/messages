@@ -408,7 +408,7 @@ class StartFlowTest {
         val base = firstStartGraph(AllSet)
         val graph = object : AppGraph by base {
             override val backup: BackupRepository = object : BackupRepository by base.backup {
-                override suspend fun prepareRestore(uri: String?, secret: String?) = base.backup.prepareRestore(uri, secret)!!.copy(new = 0)
+                override suspend fun prepareRestore(uri: String?, secret: String?) = base.backup.prepareRestore(uri, secret)!!.copy(new = 0, incompletePictures = 1)
             }
         }
         var state: StartState? = null
@@ -420,6 +420,7 @@ class StartFlowTest {
             }
         }
         rule.runOnIdle { state!!.backupPicked("content://backups/phone.backup") }
+        rule.onNodeWithText("Some pictures could not be read").assertExists()
         rule.onNodeWithText("Restore").assertIsEnabled()
         rule.onNode(isToggleable()).performClick()
         rule.onNodeWithText("Restore").assertIsNotEnabled()

@@ -40,6 +40,9 @@ class Drafts(
     /** A draft of the user. What belongs to an earlier message is done before it, so it never removes the new words. */
     suspend fun save(chat: ConversationId, draft: Draft?) = inOrder { settle(); ports.saveDraft(chat, draft) }
 
+    /** The words of an old message that was not sent, for the user to send. What the user has typed stays. */
+    suspend fun putBack(chat: ConversationId, draft: Draft) = inOrder { settle(); giveBack(chat, draft) }
+
     /**
      * True for the words of a message that was sent, while their draft cannot be removed: on a full disk that may take
      * long, and a second tap on "Send" would send them twice.
@@ -89,7 +92,7 @@ class Drafts(
         val typed = newer?.body.orEmpty()
         val isThere = back.body.isNotBlank() && (typed == back.body || typed.startsWith(back.body + "\n"))
         val body = if (isThere) typed else listOf(back.body, typed).filter { it.isNotBlank() }.joinToString("\n")
-        ports.saveDraft(chat, Draft(body, (back.attachments + newer?.attachments.orEmpty()).distinctBy { it.uri }, back.simId))
+        ports.saveDraft(chat, Draft(body, (back.attachments + newer?.attachments.orEmpty()).distinctBy { it.uri }, back.simId ?: newer?.simId))
     }
 
     companion object {

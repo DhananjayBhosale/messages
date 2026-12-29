@@ -148,8 +148,8 @@
     <string name="inbox_filter_person">ആൾ</string>
     <string name="inbox_filter_links">ലിങ്കുകൾ</string>
     <string name="inbox_clear_filters">ഫിൽട്ടറുകൾ ഒഴിവാക്കുക</string>
-    <string name="inbox_under">%1$s എന്നതിന് താഴെ</string>
-    <string name="inbox_over">%1$s എന്നതിന് മുകളിൽ</string>
+    <string name="inbox_under">%1$s വരെ</string>
+    <string name="inbox_over">കുറഞ്ഞത് %1$s</string>
     <string name="inbox_from">മുതൽ</string>
     <string name="inbox_to">വരെ</string>
     <string name="inbox_show_messages">മെസേജുകൾ കാണിക്കുക</string>

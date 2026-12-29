@@ -79,6 +79,12 @@ sealed interface Detail {
         val dayGuessed: Boolean = false,
         /** What it is. Null only for a detail that was stored before version 8 or made without the engine. */
         val type: Type? = null,
+        /** The message says that it does not take place. It makes no reminder and ends the one that is there. */
+        val cancelled: Boolean = false,
+        /** The day that a moved visit was on before, when the message names it. */
+        val movedFrom: Long? = null,
+        /** The message names only that day. False: [movedFrom] is also the old time. */
+        val movedFromDayOnly: Boolean = true,
     ) : Detail {
         /** [SHOW]: a concert, a play, a match. [SERVICE]: a technician, a car service, a salon. [MEETING]: also an interview and a webinar. [OTHER]: an office, an exam, or the message does not say it. */
         enum class Type { FILM, SHOW, TABLE, DOCTOR, SERVICE, MEETING, OTHER }

@@ -6,9 +6,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.net.Uri
+import android.provider.Telephony.Mms
 import android.provider.Telephony.Sms
 import android.provider.Telephony.Threads
 import com.dhananjaytech.messages.design.phone.isDefaultSmsApp
+import com.dhananjaytech.messages.telephony.Store
+import com.dhananjaytech.messages.telephony.StoredRef
 import com.dhananjaytech.messages.telephony.db.int
 import com.dhananjaytech.messages.telephony.db.long
 import com.dhananjaytech.messages.telephony.db.longOrNull
@@ -50,16 +53,45 @@ class SmsStore(private val context: Context) {
         },
     )
 
-    /** Returns the row and whether it was inserted here. Some stores have no subscription column. */
-    fun saveOutgoing(address: String, body: String, at: Long, sub: Int, thread: Long, report: Boolean): Pair<Long, Boolean> = context.guarded("save") {
-        val where = "${Sms.DATE}=? AND ${Sms.ADDRESS}=? AND ${Sms.BODY}=? AND ${Sms.TYPE}=${Sms.MESSAGE_TYPE_OUTBOX}"
-        val rows = resolver.query(Sms.CONTENT_URI, null, where, arrayOf(at.toString(), address, body), null)
+    /**
+     * Returns the row and whether it was inserted here. A kill between the insert and our note of its number leaves a row that
+     * this finds again, also in a store that rounds the time or writes the number in another way. [isTaken] = this row belongs to
+     * another message of ours. Some stores have no subscription column.
+     */
+    fun saveOutgoing(recipients: List<String>, body: String, at: Long, sub: Int, thread: Long, report: Boolean, country: String?, isTaken: (Long) -> Boolean): Pair<Long, Boolean> = context.guarded("save") {
+        val where = "${Sms.DATE}>? AND ${Sms.DATE}<? AND ${Sms.BODY}=? AND ${Sms.TYPE}=${Sms.MESSAGE_TYPE_OUTBOX}"
+        val rows = resolver.query(Sms.CONTENT_URI, null, where, arrayOf((at - ROUNDING).toString(), (at + ROUNDING).toString(), body), null)
             ?: throw StoreException("no answer from the SMS store")
-        val hasSim = rows.use {
-            while (it.moveToNext()) if (sameSim(it.sub(), sub)) return@guarded it.long(Sms._ID) to false
-            runCatching { it.getColumnIndex(Sms.SUBSCRIPTION_ID) >= 0 }.getOrDefault(false)
+        val (found, hasSim) = rows.use {
+            val ours = buildList { while (it.moveToNext()) if (it.outgoing().matches(recipients, body, at, sub, allowSent = false, country)) add(it.long(Sms._ID) to it.long(Sms.DATE)) }
+            ours.filterNot { (id, _) -> isTaken(id) }.minByOrNull { (_, date) -> kotlin.math.abs(date - at) }?.first to
+                runCatching { it.getColumnIndex(Sms.SUBSCRIPTION_ID) >= 0 }.getOrDefault(false)
         }
-        insertOutgoing(address, body, at, if (hasSim) sub else -1, thread, report) to true
+        if (found != null) found to false else insertOutgoing(recipients.joinToString(";"), body, at, if (hasSim) sub else -1, thread, report) to true
+    }
+
+    /** Rows that say "sending" since before [before]. */
+    fun stillSending(before: Long): List<Long> = context.guarded("query") {
+        val found = resolver.query(Sms.CONTENT_URI, arrayOf(Sms._ID), "$ON_ITS_WAY AND ${Sms.DATE}<?", arrayOf(before.toString()), "${Sms.DATE} DESC")
+            ?: throw StoreException("no answer from the SMS store")
+        found.use { buildList { while (size < AT_ONCE && it.moveToNext()) add(it.getLong(0)) } }
+    }
+
+    /**
+     * Ends a row that nobody sends. "Sent" only when it is surely the second copy of a message that went out: "Not sent" would
+     * make the user send that once more. The proof is the time: no two messages of our outbox have the same millisecond, and
+     * [isOurs] says that the one that was sent at this time is ours. A whole second proves nothing, because some stores round.
+     * Without the proof it says "Not sent", and the user sees both. False = it is not there any more, or it has another state.
+     */
+    fun giveUp(id: Long, country: (Int) -> String?, isOurs: (id: Long, at: Long) -> Boolean): Boolean = context.guarded("give up") {
+        val row = outgoing(id) ?: return@guarded false
+        val twin = "${Sms.TYPE}=${Sms.MESSAGE_TYPE_SENT} AND ${Sms.BODY}=? AND ${Sms.DATE}=?"
+        val wentOut = row.at % 1000 != 0L && resolver.query(Sms.CONTENT_URI, null, twin, arrayOf(row.body, row.at.toString()), null)?.use {
+            generateSequence { if (it.moveToNext()) it.long(Sms._ID) to it.outgoing() else null }
+                .any { (other, sent) -> sent.matches(row.address.split(';'), row.body, row.at, row.sub, allowSent = true, country(row.sub)) && isOurs(other, row.at) }
+        } == true
+        val values = ContentValues().apply { put(Sms.TYPE, if (wentOut) Sms.MESSAGE_TYPE_SENT else Sms.MESSAGE_TYPE_FAILED); put(Sms.STATUS, Sms.STATUS_NONE) }
+        resolver.update(uri(id), values, ON_ITS_WAY, null) > 0
     }
 
     private fun insertOutgoing(address: String, body: String, at: Long, sub: Int, thread: Long, report: Boolean): Long = insert(
@@ -77,8 +109,8 @@ class SmsStore(private val context: Context) {
         },
     )
 
-    /** [report] = what the delivery reports say, if anything. In one write: Android takes both or refuses both. */
-    fun setOutgoing(id: Long, type: Int, report: Int?) = update(id) {
+    /** [report] = what the delivery reports say, if anything. In one write: Android takes both or refuses both. False also when the row has other words by now. */
+    fun setOutgoing(id: Long, body: String, type: Int, report: Int?) = update(id, "${Sms.BODY}=? AND ${Sms.TYPE}<>${Sms.MESSAGE_TYPE_INBOX}", body) {
         put(Sms.TYPE, type)
         put(Sms.ERROR_CODE, 0)
         report?.let { put(Sms.STATUS, it) }
@@ -101,7 +133,7 @@ class SmsStore(private val context: Context) {
     private fun Cursor.sub() = runCatching { longOrNull(Sms.SUBSCRIPTION_ID)?.toInt() }.getOrNull() ?: -1
 
     class Outgoing(val address: String, val body: String, val at: Long, val sub: Int, val thread: Long, val type: Int) {
-        fun matches(recipients: List<String>, text: String, date: Long, sim: Int, allowSent: Boolean): Boolean {
+        fun matches(recipients: List<String>, text: String, date: Long, sim: Int, allowSent: Boolean, country: String?): Boolean {
             if (body != text || !sameSim(sub, sim)) return false
             // Older adoptions used the time of the retry. Some stores also round our date.
             when (type) {
@@ -115,7 +147,7 @@ class SmsStore(private val context: Context) {
                 val a = stored[i]
                 val b = recipients[i]
                 a == b || a.count(Char::isDigit) >= 10 && b.count(Char::isDigit) >= 10 &&
-                    a.none(Char::isLetter) && b.none(Char::isLetter) && sameNumber(a, b)
+                    a.none(Char::isLetter) && b.none(Char::isLetter) && sameNumber(a, b, country)
             }
         }
     }
@@ -124,10 +156,11 @@ class SmsStore(private val context: Context) {
     fun outgoing(id: Long): Outgoing? = context.guarded("read") {
         val row = resolver.query(uri(id), null, null, null, null) ?: throw StoreException("no answer from the SMS store")
         row.use {
-            if (!it.moveToFirst()) return@guarded null
-            Outgoing(it.text(Sms.ADDRESS).orEmpty(), it.text(Sms.BODY).orEmpty(), it.long(Sms.DATE), it.sub(), it.long(Sms.THREAD_ID), it.int(Sms.TYPE))
+            if (it.moveToFirst()) it.outgoing() else null
         }
     }
+
+    private fun Cursor.outgoing() = Outgoing(text(Sms.ADDRESS).orEmpty(), text(Sms.BODY).orEmpty(), long(Sms.DATE), sub(), long(Sms.THREAD_ID), int(Sms.TYPE))
 
     fun delete(id: Long): Boolean = context.guarded("delete") { resolver.delete(uri(id), null, null) > 0 }
 
@@ -150,10 +183,17 @@ class SmsStore(private val context: Context) {
         id
     }
 
-    private fun update(id: Long, values: ContentValues.() -> Unit): Boolean =
-        context.guarded("update") { resolver.update(uri(id), ContentValues().apply(values), null, null) > 0 }
+    private fun update(id: Long, where: String? = null, arg: String? = null, values: ContentValues.() -> Unit): Boolean =
+        context.guarded("update") { resolver.update(uri(id), ContentValues().apply(values), where, arg?.let { arrayOf(it) }) > 0 }
 
     private fun uri(id: Long) = ContentUris.withAppendedId(Sms.CONTENT_URI, id)
+
+    companion object {
+        /** So far a store may move our time: some keep whole seconds. */
+        const val ROUNDING = 1_000L
+        private const val ON_ITS_WAY = "${Sms.TYPE} IN (${Sms.MESSAGE_TYPE_OUTBOX},${Sms.MESSAGE_TYPE_QUEUED})"
+        private const val AT_ONCE = 50
+    }
 }
 
 private fun sameSim(a: Int, b: Int) = a < 0 || b < 0 || a == b
@@ -161,6 +201,24 @@ private fun sameSim(a: Int, b: Int) = a < 0 || b < 0 || a == b
 /** Only rows of this SIM, and those that do not say which one. The column has the same name for SMS and MMS. */
 internal fun onSim(sub: Int): String =
     if (sub < 0) "" else " AND (${Sms.SUBSCRIPTION_ID} IS NULL OR ${Sms.SUBSCRIPTION_ID}<0 OR ${Sms.SUBSCRIPTION_ID}=$sub)"
+
+/** Dates for ordering a chat without indexing every message behind its buttons. SMS and MMS use the same column names. */
+internal fun Context.messageTimes(refs: List<StoredRef>, unreadOnly: Boolean): Map<StoredRef, Long> = guarded("read") {
+    buildMap {
+        for ((store, rows) in refs.groupBy { it.store }) {
+            val mms = store == Store.MMS
+            val uri = if (mms) Mms.CONTENT_URI else Sms.CONTENT_URI
+            for (batch in rows.chunked(500)) {
+                val where = "${Sms._ID} IN (${batch.joinToString { "?" }})" + if (unreadOnly) " AND ${Sms.READ}=0" else ""
+                val found = messageStore().query(uri, arrayOf(Sms._ID, Sms.DATE), where, batch.map { it.id.toString() }.toTypedArray(), null)
+                    ?: throw StoreException("no answer from the message store")
+                found.use {
+                    while (it.moveToNext()) put(StoredRef(store, it.getLong(0)), it.getLong(1) * if (mms) 1000 else 1)
+                }
+            }
+        }
+    }
+}
 
 /** Nothing of Android's message store is read or changed without the role: see [isDefaultSmsApp]. */
 internal fun Context.messageStore(): ContentResolver = if (isDefaultSmsApp()) contentResolver else throw StoreException("not the default SMS app")

@@ -210,8 +210,8 @@
     <string name="inbox_filter_links">Links</string>
     <string name="inbox_clear_filters">Remove filters</string>
     <!-- An amount in the next two lines: "Under ₹500", "Over ₹500". -->
-    <string name="inbox_under">Under %1$s</string>
-    <string name="inbox_over">Over %1$s</string>
+    <string name="inbox_under">Up to %1$s</string>
+    <string name="inbox_over">At least %1$s</string>
     <string name="inbox_from">From</string>
     <string name="inbox_to">To</string>
     <string name="inbox_show_messages">Show messages</string>

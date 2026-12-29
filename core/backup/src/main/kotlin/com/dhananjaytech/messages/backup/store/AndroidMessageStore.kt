@@ -22,7 +22,6 @@ import android.provider.Telephony.Sms
 import android.provider.Telephony.Threads
 import com.dhananjaytech.messages.backup.BackupException
 import com.dhananjaytech.messages.backup.BackupProblem
-import com.dhananjaytech.messages.backup.format.isMedia
 import com.dhananjaytech.messages.backup.toProblem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -70,14 +69,19 @@ internal class AndroidMessageStore(private val context: Context) : MessageStore 
     }
 
     override fun openPart(partId: Long): InputStream? = try {
-        if (partId == NO_PART) null else resolver.openInputStream(ContentUris.withAppendedId(PARTS, partId))?.notEmpty()
-    } catch (e: BackupException) {
-        throw e
-    } catch (_: IOException) {
-        null
-    } catch (_: IllegalStateException) { // some phones, when the file is gone
-        null
+        if (partId == NO_PART) null else (resolver.openInputStream(ContentUris.withAppendedId(PARTS, partId)) ?: throw IOException("Android did not open the file")).notEmpty()
+    } catch (e: IllegalStateException) { // some phones, when the file is gone
+        throw IOException("The file cannot be opened", e)
+    } catch (e: IOException) {
+        if (isWithoutFile(partId)) null else throw e
     }
+
+    /** Android keeps a text and the layout of the slides in the row itself, also when they are empty. */
+    private fun isWithoutFile(partId: Long) = runCatching {
+        query(ContentUris.withAppendedId(PARTS, partId), arrayOf(Mms.Part.CONTENT_TYPE, Mms.Part._DATA), null, null) {
+            it.text(Mms.Part.CONTENT_TYPE) in ROW_ONLY && it.text(Mms.Part._DATA) == null
+        }.singleOrNull()
+    }.getOrNull() == true
 
     /** The same check as `DefaultApp` in :core:telephony, which this module does not see. The role first: see [holdsRole]. */
     override fun canWrite(): Boolean = holdsRole() || runCatching { Sms.getDefaultSmsPackage(context) }.getOrNull() == context.packageName
@@ -141,8 +145,9 @@ internal class AndroidMessageStore(private val context: Context) : MessageStore 
     /** The row of this message from the batch that began after [before]. [others] are the rows of equal messages of it. */
     private fun written(sms: SmsRecord, before: Long, others: Set<Long>): Long? {
         val key = MessageKey.of(sms)
-        return query(Sms.CONTENT_URI, null, "date=${sms.date} AND _id>$before", "_id ASC") { it.long("_id") to MessageKey.of(it.toSms()) }
-            .firstOrNull { it.second == key && it.first !in others }?.first
+        val country = MessageKey.country(sms.address)
+        return query(Sms.CONTENT_URI, null, "date=${sms.date} AND _id>$before", "_id ASC") { it.long("_id") to it.toSms() }
+            .firstOrNull { (id, row) -> id !in others && MessageKey.of(row) == key && MessageKey.mayBeOne(MessageKey.country(row.address), country) }?.first
     }
 
     override suspend fun insertMms(mms: MmsRecord, parts: PartSource): Long? {
@@ -173,7 +178,9 @@ internal class AndroidMessageStore(private val context: Context) : MessageStore 
             currentCoroutineContext().ensureActive()
             val (part, bytes) = parts.next() ?: break
             // A picture that was left out of the backup gets its row all the same: a later restore can fill it.
-            val saved = resolver.insert(partsUri, part.toValues()) ?: throw IOException("A part could not be saved")
+            // One that is only the start of a picture stays marked as half, so a good copy can still take its place.
+            val half = part.cut && part.isFile
+            val saved = resolver.insert(partsUri, (if (half) part.copy(disposition = HALF_WRITTEN) else part).toValues()) ?: throw IOException("A part could not be saved")
             if (bytes != null) (resolver.openOutputStream(saved) ?: throw IOException("A part could not be opened")).use { copy(bytes, it) }
         }
         val addresses = message.buildUpon().appendPath("addr").build()
@@ -208,8 +215,10 @@ internal class AndroidMessageStore(private val context: Context) : MessageStore 
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val (part, bytes) = parts.next() ?: return added
-                if (bytes == null || !part.contentType.isMedia()) continue
+                if (!part.isFile) continue
+                // Also for one that brings nothing: two pictures can have one name, and then only their order tells them apart.
                 val row = here.firstOrNull { it.part.label == part.label }?.also { here -= it }
+                if (bytes == null || part.cut) continue
                 // Marked until all bytes are there, so that a stopped restore does not leave half a picture as a whole one.
                 val picture = when {
                     row == null && mayInsert -> resolver.insert(partsOf(mmsId), part.copy(disposition = HALF_WRITTEN).toValues()) ?: throw IOException("A part could not be saved")
@@ -231,9 +240,11 @@ internal class AndroidMessageStore(private val context: Context) : MessageStore 
 
     private class Picture(val id: Long, val part: MmsPart, val empty: Boolean)
 
-    private fun pictures(mmsId: Long): List<Picture> = parts(mmsId).filter { (_, part) -> part.contentType.isMedia() }.map { (id, part) ->
-        Picture(id, part, part.disposition == HALF_WRITTEN || openPart(id)?.close() == null)
+    private fun pictures(mmsId: Long): List<Picture> = parts(mmsId).filter { (_, part) -> part.isFile }.map { (id, part) ->
+        Picture(id, part, part.disposition == HALF_WRITTEN || !hasBytes(id))
     }
+
+    private fun hasBytes(partId: Long) = openPartOrNull(partId)?.close() != null
 
     private fun partsOf(mmsId: Long): Uri = ContentUris.withAppendedId(Mms.CONTENT_URI, mmsId).buildUpon().appendPath("part").build()
 

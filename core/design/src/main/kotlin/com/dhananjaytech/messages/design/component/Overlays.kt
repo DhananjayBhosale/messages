@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -142,6 +143,9 @@ private class SheetSlide(start: Float) {
     }
 }
 
+/** So near to its place a sheet stands still, as a part of its height. The usual hundredth is a step that one sees. */
+private const val Rests = 0.0005f
+
 /**
  * A bottom sheet with one short title. Show it by composing it; [onDismiss] is called when it has closed, after a tap
  * outside, Back, a drag down or [Closer]. A button inside acts with `closer.act { }`: at the tap, while the sheet leaves.
@@ -191,14 +195,14 @@ fun AppSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, title: String
         LaunchedEffect(motion.level) {
             if (leaving) return@LaunchedEffect
             launch { fade.animateTo(1f, motion.fade()) }
-            if (slide.at != 0f) slide.go(scope, 0f, motion.spring(Springs.Sheet))
+            if (slide.at != 0f) slide.go(scope, 0f, motion.spring(Springs.Sheet, Rests))
         }
         val speedLimit = with(LocalDensity.current) { 900.dp.toPx() }
         // A finger that touches the leaving sheet must not stop it: then onDismiss would never come.
         val settle by rememberUpdatedState<(Float) -> Unit> { velocity ->
             if (leaving) Unit
             else if (slide.at > 0f && velocity > speedLimit || slide.at > 0.5f && velocity > -speedLimit) leave(velocity) { }
-            else slide.go(scope, 0f, motion.spring(Springs.Sheet), if (motion.full) velocity / slide.height else 0f)
+            else slide.go(scope, 0f, motion.spring(Springs.Sheet, Rests), if (motion.full) velocity / slide.height else 0f)
         }
         fun drag(delta: Float): Float = if (leaving) 0f else slide.drag(delta)
         // Pulling down a list that is already at its top pulls the sheet.
@@ -424,6 +428,8 @@ private fun OpenMenu(open: Boolean, onDismiss: () -> Unit, items: List<MenuItem>
                     scaleX = s
                     scaleY = s
                     alpha = (p * 2f).coerceIn(0f, 1f) * (1f - away.value)
+                    // A picture of its own would cut the shadow at the edge of the card while it fades.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                     transformOrigin = TransformOrigin(if (rtl) 0.1f else 0.9f, if (above) 1f else 0f)
                 },
             )
@@ -538,6 +544,7 @@ fun ToastHost(state: ToastState, modifier: Modifier = Modifier) {
             .graphicsLayer {
                 translationY = 24.dp.toPx() * (1f - place.value) + drag.value
                 alpha = fade.value * (1f - drag.value / 80.dp.toPx()).coerceIn(0f, 1f)
+                compositingStrategy = CompositingStrategy.ModulateAlpha
             }
             .draggable(
                 rememberDraggableState { delta -> scope.launch { drag.snapTo((drag.value + delta).coerceAtLeast(0f)) } },

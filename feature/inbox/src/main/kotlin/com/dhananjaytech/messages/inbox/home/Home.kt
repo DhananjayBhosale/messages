@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -100,7 +101,6 @@ import com.dhananjaytech.messages.design.motion.AppMotion
 import com.dhananjaytech.messages.design.motion.ConfettiBurst
 import com.dhananjaytech.messages.design.motion.FlightLayer
 import com.dhananjaytech.messages.design.motion.PaperBits
-import com.dhananjaytech.messages.design.motion.Springs
 import com.dhananjaytech.messages.design.motion.rememberFlightDeck
 import com.dhananjaytech.messages.design.motion.shared
 import com.dhananjaytech.messages.design.phone.TellWhenFull
@@ -148,6 +148,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -225,7 +226,7 @@ private fun HomeBody(
         if (motion.off && pager.isScrollInProgress) pager.scrollToPage(pager.targetPage)
         snapshotFlow { pager.isScrollInProgress }.collect { if (it && change.isRunning) change.snapTo(1f) }
     }
-    val transition = Modifier.graphicsLayer { alpha = if (motion.off || !change.isRunning || pager.isScrollInProgress) 1f else change.value }
+    val arriving = Modifier.graphicsLayer { alpha = if (motion.off || !change.isRunning || pager.isScrollInProgress) 1f else change.value }
     val tabNow = tabs[pager.settledPage.coerceIn(0, tabs.lastIndex)]
     val lists = remember { mutableStateMapOf<CategoryId, ListPlace>() }
     val rail = rememberRailState()
@@ -247,7 +248,7 @@ private fun HomeBody(
     val tabsNow = remember { { allTabs } }
     val pnrCopied = stringResource(R.string.inbox_pnr_copied)
     val currentMotion by rememberUpdatedState(motion)
-    val actions = remember(model, context) { HomeActions(model, graph.clock, { to }, context, scope, toast, rail, pnrCopied, { over = it }) { tab -> scope.launch { pager.go(allTabs.indexOfFirst { it.id == tab }, currentMotion, change) } } }
+    val actions = remember(model, context) { HomeActions(model, graph.clock, { to }, context, scope, toast, rail, pnrCopied, { over = it }) { tab -> scope.launch { pager.go(allTabs.indexOfFirst { it.id == tab }, currentMotion, change, rail) } } }
     actions.haptic = { haptics.tick() }
     actions.request = when (access) {
         Access.FINE -> null
@@ -258,8 +259,9 @@ private fun HomeBody(
     // A moved message flies to its tab and the tab gives a little.
     fun move(ids: Set<ConversationId>, tab: TabUi, always: Boolean) {
         val from = ids.firstNotNullOfOrNull { id -> lists[tabNow.id]?.of(id.value) }
+        val source = tabNow.id.takeIf { selection.on }
         model.stopPicking()
-        model.move(ids, tab.id, always) {
+        model.move(ids, tab.id, always, source) {
             if (from == null) rail.land(tab.id.value) else scope.launch {
                 // After a selection the tabs come back first.
                 repeat(2) { withFrameNanos { } }
@@ -294,8 +296,9 @@ private fun HomeBody(
     val writes = inbox.newMessageButton && actions.moving == null && access != Access.NO_PERMISSION
     val barActions = if (!selection.on) null else {
         val picks by model.page(tabNow.id).picks.collectAsStateWithLifecycle()
+        LaunchedEffect(picks) { picks?.let { selection.keep(it.all) } }
         pickActions(
-            model, picks, tabNow.id == CategoryId.SPAM, { ids -> scope.launch { val row = ids.singleOrNull()?.let { model.row(it) }; over = Over.Move(ids, row, row?.let { model.payment(it) }) } },
+            model, picks, tabNow.id, { ids -> scope.launch { val row = ids.singleOrNull()?.let { model.row(it) }; over = Over.Move(ids, row, row?.let { model.payment(it) }) } },
         ) { ids -> over = Over.More(ids, picks?.pinned.orEmpty().containsAll(ids), picks?.muted.orEmpty().containsAll(ids)) }
     }
     DockContent(
@@ -338,8 +341,8 @@ private fun HomeBody(
     val railTabs = tabs.map { it.onRail(inbox.tabStyle, inbox.unreadCountOnTabs) }
     val tabRail = @Composable { place: Modifier ->
         CategoryRail(
-            railTabs, { pager.currentPage + pager.currentPageOffsetFraction }, { i -> if (i == pager.currentPage && !pager.isScrollInProgress) toTop() else scope.launch { pager.go(i, motion, change) } },
-            place.then(transition), rail, iconsOnly = inbox.tabStyle == TabStyle.ICON, onHold = { i -> haptics.hold(); over = Over.Tab(tabs[i].id) }, holdLabel = stringResource(DesignR.string.common_more),
+            railTabs, { pager.currentPage + pager.currentPageOffsetFraction }, { i -> if (i == pager.currentPage && !pager.isScrollInProgress) toTop() else scope.launch { pager.go(i, motion, change, rail) } },
+            place, rail, iconsOnly = inbox.tabStyle == TabStyle.ICON, onHold = { i -> haptics.hold(); over = Over.Tab(tabs[i].id) }, holdLabel = stringResource(DesignR.string.common_more),
         ) { RoundButton(LineIcons.Grid, stringResource(R.string.inbox_all_tabs), { over = Over.Tabs }, Modifier.padding(end = 10.dp), filled = false) }
     }
 
@@ -349,7 +352,8 @@ private fun HomeBody(
     Box(modifier.fillMaxSize().then(ground)) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).then(if (collapsible) Modifier.nestedScroll(collapse) else Modifier)) {
             val picks by model.page(tabNow.id).picks.collectAsStateWithLifecycle()
-            Column(Modifier.headerVeil(veil).then(if (collapsible) Modifier.collapses(collapse) else Modifier).heightIn(min = if (railBelow) 52.dp else 104.dp)) {
+            val usualHeight = remember { intArrayOf(0) }
+            Column(Modifier.headerVeil(veil).then(if (collapsible) Modifier.collapses(collapse) else Modifier).heightIn(min = if (railBelow) 52.dp else 104.dp).keepsHeight(selection.on, usualHeight)) {
                 if (selection.on) {
                     SelectHeader(selection, picks, { model.stopPicking() })
                     if (!railBelow) PickChips(selection, picks, Modifier.padding(bottom = 6.dp))
@@ -373,7 +377,7 @@ private fun HomeBody(
                     if (!inbox.tabsAtBottom) tabRail(Modifier.padding(bottom = 4.dp))
                 }
             }
-            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth().then(transition), flingBehavior = fling, key = { tabs.getOrNull(it)?.id?.value ?: it }, userScrollEnabled = !selection.on, verticalAlignment = Alignment.Top) { at ->
+            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth().then(arriving), flingBehavior = fling, key = { tabs.getOrNull(it)?.id?.value ?: it }, userScrollEnabled = !selection.on, verticalAlignment = Alignment.Top) { at ->
                 val tab = tabs.getOrNull(at) ?: return@HorizontalPager
                 val list = rememberLazyListState()
                 val place = remember(list) { ListPlace(list) }
@@ -462,12 +466,12 @@ private fun HomeBody(
         is Over.Paid -> PaidSheet(now.card, { model.finish(now.card, show = true) }, { model.notPaid(now.card) }, close)
         Over.Tabs -> {
             val places by model.places.collectAsStateWithLifecycle()
-            TabsSheet(tabs, tabNow.id, places, nav, settings.densityOf(tabNow.id) == ListDensity.ONE_LINE, { model.setLine(tabNow.id, it) }, { tab -> scope.launch { pager.go(tabs.indexOf(tab), motion, change) } }, close)
+            TabsSheet(tabs, tabNow.id, places, nav, settings.densityOf(tabNow.id) == ListDensity.ONE_LINE, { model.setLine(tabNow.id, it) }, { tab -> scope.launch { pager.go(tabs.indexOf(tab), motion, change, rail) } }, close)
         }
         is Over.Tab -> tabs.firstOrNull { it.id == now.id }?.let { tab ->
             TabSheet(tab, settings.notifications.modeOf(tab.id) != NotifyMode.SOUND, { actions.readAll(tab.id) }, { model.mute(tab.id, it) }, close)
         }
-        is Over.More -> MoreSheet(now.ids.size, now.pinned, now.muted, { action -> model.act(now.ids, action); model.stopPicking() }, close)
+        is Over.More -> MoreSheet(now.ids.size, now.pinned, now.muted, { action -> model.act(now.ids, action, tabNow.id); model.stopPicking() }, close)
         Over.Scheduled -> ScheduledSheet(model, words, nav.openChat, close)
     }
 }
@@ -504,6 +508,13 @@ private fun Modifier.collapses(by: Collapse) = clipToBounds().layout { measurabl
     by.height = placeable.height.toFloat()
     val up = by.offset.roundToInt().coerceAtLeast(-placeable.height)
     layout(placeable.width, placeable.height + up) { placeable.place(0, up) }
+}
+
+/** While chats are chosen the header is at least as high as the [usual] one, so the row under the finger does not move. */
+private fun Modifier.keepsHeight(choosing: Boolean, usual: IntArray) = layout { measurable, constraints ->
+    val placeable = measurable.measure(if (choosing) constraints.copy(minHeight = usual[0].coerceIn(constraints.minHeight, constraints.maxHeight)) else constraints)
+    if (!choosing) usual[0] = placeable.height
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 private const val WEEK = 7 * 86_400_000L
@@ -543,15 +554,16 @@ private fun Sized(density: ListDensity, content: @Composable () -> Unit) {
 }
 
 /** A tap on a tab: the page slides, or changes at once when motion is off. */
-internal suspend fun PagerState.go(page: Int, motion: AppMotion, change: Animatable<Float, AnimationVector1D>) {
+internal suspend fun PagerState.go(page: Int, motion: AppMotion, change: Animatable<Float, AnimationVector1D>, rail: RailState) {
     if (page !in 0 until pageCount) return
     change.stop()
     if (motion.full && abs(currentPage - page) <= 1) {
         animateScrollToPage(page, animationSpec = motion.tween(300))
     } else {
-        // Both surfaces switch endpoints on this frame. No intermediate category is ever active.
-        scrollToPage(page)
-        if (!motion.off) {
+        // The page is there on this frame, and no category between the two is ever active. The pill goes the whole way.
+        coroutineScope {
+            launch { rail.leap(motion) { scrollToPage(page) } }
+            if (motion.off) return@coroutineScope
             change.snapTo(0.85f)
             change.animateTo(1f, motion.fade(140))
         }
@@ -575,9 +587,12 @@ private class CategoryFling(private val pager: PagerState, private val threshold
         }
         var last = 0f
         onRemainingDistanceUpdated(distance)
-        val velocity = initialVelocity.coerceIn(-abs(distance) * 10, abs(distance) * 10)
-        animate(0f, distance, velocity, motion.spring(Springs.Flick, 0.5f)) { value, _ ->
-            last += scrollBy(value.coerceIn(minOf(0f, distance), maxOf(0f, distance)) - last)
+        val velocity = initialVelocity.coerceIn(-abs(distance) * 60, abs(distance) * 60)
+        // It takes over the speed of the finger and only slows down. As stiff as this it is never too fast for the way
+        // that is left, so it does not have to stop hard at the page.
+        val pull = maxOf(22f * motion.speed, abs(velocity / distance))
+        animate(0f, distance, velocity, spring(stiffness = pull * pull, visibilityThreshold = 1f)) { value, _ ->
+            last += scrollBy((if (distance > 0) value.coerceAtMost(distance) else value.coerceAtLeast(distance)) - last)
             onRemainingDistanceUpdated(distance - last)
         }
         return 0f
@@ -585,16 +600,16 @@ private class CategoryFling(private val pager: PagerState, private val threshold
 }
 
 @Composable
-private fun pickActions(model: InboxModel, picks: Picks?, spam: Boolean, onMove: (Set<ConversationId>) -> Unit, onMore: (Set<ConversationId>) -> Unit): List<BarAction> {
+private fun pickActions(model: InboxModel, picks: Picks?, tab: CategoryId, onMove: (Set<ConversationId>) -> Unit, onMore: (Set<ConversationId>) -> Unit): List<BarAction> {
     val ids = model.selection.ids
     val some = ids.isNotEmpty()
     val unread = picks == null || !some || picks.quick[Pick.UNREAD].orEmpty().any { it in ids }
     @Composable
     fun action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, does: ConversationAction, danger: Boolean = false) =
-        BarAction(icon, stringResource(label), danger, some) { model.act(ids, does); model.stopPicking() }
+        BarAction(icon, stringResource(label), danger, some) { model.act(ids, does, tab); model.stopPicking() }
     val read = if (unread) action(LineIcons.MailOpen, R.string.inbox_do_read, ConversationAction.MARK_READ) else action(LineIcons.Message, R.string.inbox_do_unread, ConversationAction.MARK_UNREAD)
     val delete = action(LineIcons.Trash, DesignR.string.common_delete, ConversationAction.DELETE, danger = true)
-    return if (spam) listOf(
+    return if (tab == CategoryId.SPAM) listOf(
         action(LineIcons.ShieldCheck, DesignR.string.common_not_spam, ConversationAction.NOT_SPAM), action(LineIcons.ShieldAlert, DesignR.string.common_block, ConversationAction.BLOCK), read, delete,
     ) else listOf(
         read,

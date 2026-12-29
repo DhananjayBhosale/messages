@@ -308,4 +308,6 @@
         <item quantity="one">%1$dটি চালু</item>
         <item quantity="other">%1$dটি চালু</item>
     </plurals>
+    <string name="look_expand">প্রিভিউ বড় করুন</string>
+    <string name="look_collapse">প্রিভিউ ছোট করুন</string>
 </resources>

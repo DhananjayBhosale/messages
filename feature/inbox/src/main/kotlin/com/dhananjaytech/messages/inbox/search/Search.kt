@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.sensitiveContent
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -91,6 +92,7 @@ import com.dhananjaytech.messages.design.motion.shared
 import com.dhananjaytech.messages.design.phone.TellWhenFull
 import com.dhananjaytech.messages.design.phone.rememberOwnerKey
 import com.dhananjaytech.messages.design.theme.AppTheme
+import com.dhananjaytech.messages.design.theme.LocalCodesHiddenWhenShared
 import com.dhananjaytech.messages.inbox.ListNav
 import com.dhananjaytech.messages.inbox.R
 import com.dhananjaytech.messages.inbox.common.Place
@@ -115,6 +117,7 @@ import com.dhananjaytech.messages.model.MessageAction
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.SimFilter
 import com.dhananjaytech.messages.model.settings.LockScope
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private val Edge = 12.dp
@@ -183,7 +186,8 @@ internal fun Search(graph: AppGraph, nav: ListNav, modifier: Modifier, inChat: C
     Box(modifier.fillMaxSize().sky()) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
             if (selection.on) {
-                val full = selection.size > 0 && selection.size == (count ?: model.everything)
+                LaunchedEffect(answer, selection) { answer.hits.collectLatest { model.refresh(query) } }
+                val full = selection.covers(model.everything)
                 SelectHeader(selection, count, full, { if (full) selection.set(emptySet()) else model.pickAll() }, selection::stop)
             } else Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 RoundButton(LineIcons.Back, stringResource(DesignR.string.common_back), nav.back)
@@ -205,7 +209,7 @@ internal fun Search(graph: AppGraph, nav: ListNav, modifier: Modifier, inChat: C
                     @Composable
                     fun toggle(name: Int, on: Boolean, change: (Boolean) -> Unit) = stringResource(name).let { text -> FilterChip(text, text.takeIf { on }, { change(true) }, { change(false) }, menu = false) }
                     when (filter) {
-                        Filter.PERSON -> if (inChat == null) FilterChip(stringResource(R.string.inbox_filter_person), filters.person?.second, { sheet = Sheet.PERSON }, drop { it.copy(person = null) })
+                        Filter.PERSON -> if (inChat == null) FilterChip(stringResource(R.string.inbox_filter_person), filters.person?.title, { sheet = Sheet.PERSON }, drop { it.copy(person = null) })
                         Filter.AMOUNT -> if (!locks.money) FilterChip(stringResource(DesignR.string.common_amount), filters.amount?.label(), { sheet = Sheet.AMOUNT }, drop { it.copy(amount = null) })
                         Filter.DATE -> FilterChip(stringResource(DesignR.string.common_date), filters.days?.label(today, words), { sheet = Sheet.DATE }, drop { it.copy(days = null) })
                         Filter.SIM -> if (sims.size > 1 || simChosen != null) FilterChip(stringResource(DesignR.string.common_sim), simChosen, { sheet = Sheet.SIM }, drop { it.copy(sim = SimFilter.All) })
@@ -244,7 +248,12 @@ internal fun Search(graph: AppGraph, nav: ListNav, modifier: Modifier, inChat: C
         }
         AnimatedVisibility(selection.on, Modifier.align(Alignment.BottomCenter), enter = fadeIn(motion.fade()), exit = fadeOut(motion.fade())) {
             val some = selection.ids.isNotEmpty()
-            fun open(sheet: (Set<ConversationId>, List<Conversation>) -> PickedSheet) { scope.launch { model.pickedChats.let { ids -> over = sheet(ids, model.chatsOf(ids)) } } }
+            fun open(sheet: (Set<ConversationId>, List<Conversation>) -> PickedSheet) {
+                scope.launch {
+                    val ids = model.pickedChats()
+                    if (ids.isNotEmpty()) over = sheet(ids, model.chatsOf(ids))
+                }
+            }
             val delete = BarAction(LineIcons.Trash, stringResource(DesignR.string.common_delete), danger = true, enabled = some) { model.act(MessageAction.DELETE) }
             GlassActionBar(
                 // Inside one chat the chat itself is not the question.
@@ -252,7 +261,7 @@ internal fun Search(graph: AppGraph, nav: ListNav, modifier: Modifier, inChat: C
                 else listOf(
                     BarAction(LineIcons.MailOpen, stringResource(R.string.inbox_do_read), enabled = some) { model.act(MessageAction.MARK_READ) },
                     BarAction(LineIcons.Move, stringResource(DesignR.string.common_move), enabled = some) { open { ids, chats -> PickedSheet.Move(ids, chats.singleOrNull()?.let(model::row)) } },
-                    BarAction(LineIcons.Archive, stringResource(DesignR.string.common_archive), enabled = some) { model.act(model.pickedChats, ConversationAction.ARCHIVE) },
+                    BarAction(LineIcons.Archive, stringResource(DesignR.string.common_archive), enabled = some) { model.act(ConversationAction.ARCHIVE) },
                     delete,
                     BarAction(LineIcons.More, stringResource(DesignR.string.common_more), enabled = some) { open { ids, chats -> PickedSheet.More(ids, chats.all { it.pinned }, chats.all { it.muted }) } },
                 ),
@@ -264,7 +273,7 @@ internal fun Search(graph: AppGraph, nav: ListNav, modifier: Modifier, inChat: C
     when (val now = over) {
         null -> Unit
         is PickedSheet.Move -> MoveSheet(listOfNotNull(now.row), now.ids.size, tabs, { tab, always -> model.move(now.ids, tab.id, always) }) { over = null }
-        is PickedSheet.More -> MoreSheet(now.ids.size, now.pinned, now.muted, { action -> model.act(now.ids, action) }) { over = null }
+        is PickedSheet.More -> MoreSheet(now.ids.size, now.pinned, now.muted, { action -> model.act(action, now.ids) }) { over = null }
     }
     val close = { sheet = null }
     when (sheet) {
@@ -368,7 +377,8 @@ private fun HitRow(hit: HitUi, divider: Boolean, selecting: Boolean, selected: B
     // Large text needs the whole first line for the name. The time stands at the end of the second one.
     val below = AppTheme.bigText && !AppTheme.sizes.oneLine
     MessageRow(
-        hit.title, text, if (below) "" else hit.time, { PictureTile(hit.picture, AppTheme.sizes.avatar) }, onClick, modifier, starred = hit.starred, sim = hit.sim, simName = hit.simName, selecting = selecting, selected = selected,
+        hit.title, text, if (below) "" else hit.time, { PictureTile(hit.picture, AppTheme.sizes.avatar) }, onClick,
+        if (hit.hasCode && LocalCodesHiddenWhenShared.current) modifier.sensitiveContent(true) else modifier, starred = hit.starred, sim = hit.sim, simName = hit.simName, selecting = selecting, selected = selected,
         divider = divider, spoken = hit.spoken, onLongClick = onHold, trailing = if (below) ({ AppText(hit.time, style = AppTheme.type.meta, color = colors.inkSoft, maxLines = 1) }) else null,
     )
 }

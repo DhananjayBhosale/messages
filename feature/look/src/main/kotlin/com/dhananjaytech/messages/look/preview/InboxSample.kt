@@ -54,8 +54,8 @@ internal fun railTab(category: Category, name: String, options: PreviewOptions, 
 }
 
 @Composable
-internal fun InboxSample(categories: List<Category>, options: PreviewOptions, onOpen: (Sample) -> Unit, modifier: Modifier = Modifier) {
-    val tabs = railTabs(categories, options)
+internal fun InboxSample(categories: List<Category>, options: PreviewOptions, onOpen: (Sample) -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
+    val tabs = if (compact) emptyList() else railTabs(categories, options)
     var at by rememberSaveable { mutableStateOf(CategoryId.ALL.value) }
     val index = tabs.indexOfFirst { it.id == at }.coerceAtLeast(0)
     val position = animateFloatAsState(index.toFloat(), AppTheme.motion.spring(Springs.Settle), label = "tab")
@@ -65,7 +65,7 @@ internal fun InboxSample(categories: List<Category>, options: PreviewOptions, on
         val rail = @Composable { if (tabs.isNotEmpty()) CategoryRail(tabs, { position.value }, { at = tabs[it].id }, Modifier.fillMaxWidth()) }
         if (!bottom) rail()
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 20.dp)) {
-            val today = stringResource(DesignR.string.common_today).takeIf { options.settings.screens.inbox.dayHeadings }
+            val today = stringResource(DesignR.string.common_today).takeIf { !compact && options.settings.screens.inbox.dayHeadings }
             SampleRows(rows.ifEmpty { listOf(Samples.School) }, options, Modifier.padding(top = 8.dp), today, onOpen)
         }
         if (bottom) rail()

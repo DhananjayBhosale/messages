@@ -81,10 +81,12 @@ data class MoneyUi(
     val reading: IndexState?,
 ) {
     val all: List<MoneyAccount> get() = accounts.values.flatten()
-    val empty: Boolean get() = accounts.isEmpty() && notRecognised.isEmpty() && recent.entries.isEmpty()
+    val empty: Boolean get() = accounts.isEmpty() && recent.entries.isEmpty()
 }
 
 private const val PAGE = 20
+/** Days after which a balance says nothing about today. */
+private const val OLD = 7L
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MoneyModel(private val graph: AppGraph) : ViewModel() {
@@ -105,16 +107,19 @@ class MoneyModel(private val graph: AppGraph) : ViewModel() {
         }
         val problems = combine(graph.money.notRecognised, graph.money.corrections, ::Pair)
         val system = combine(graph.system.state, graph.system.index, graph.clock.days(), ::Triple)
-        val accounts = combine(graph.money.accounts, graph.reminders.reminders(ReminderFilter.ALL)) { all, reminders ->
+        // The next round of a bill counts from a day on, so what is to pay changes at midnight too.
+        val accounts = combine(graph.money.accounts, graph.reminders.reminders(ReminderFilter.ALL), graph.clock.days()) { all, reminders, _ ->
             val (done, open) = reminders.partition { it.done }
             Triple(all, dues(all, reminders), billsToPay(open, done, graph.clock.now()).sums())
         }
-        return combine(look, accounts, recent, problems, system) { l, (all, dues, toPay), last, (unread, fixes), (state, index, day) ->
+        // Not from the page: it shows only the newest ones, and one that it does not show may have changed the balance.
+        val near = graph.clock.days().flatMapLatest { (today, zone) -> graph.money.since(today.minusDays(OLD).atStartOfDay(zone).toInstant().toEpochMilli()) }
+        return combine(look, accounts, combine(recent, near, ::Pair), problems, system) { l, (all, dues, toPay), (last, near), (unread, fixes), (state, index, day) ->
             val (today, zone) = day
             val mine = all.filter { it.simId.matches(l.filter) }
             val shown = mine.filter { !it.hidden }
             MoneyUi(
-                today, shown.sortedByDescending { it.balance != null || it.due != null || it.available != null }.groupBy { it.section }, l.sections, mine.filter { it.hidden }, dues, toPay, lowBalance(shown, last.entries, today, zone),
+                today, shown.sortedByDescending { it.balance != null || it.due != null || it.available != null }.groupBy { it.section }, l.sections, mine.filter { it.hidden }, dues, toPay, lowBalance(shown, near, today, zone),
                 unread.filter { it.message.simId.matches(l.filter) }.sortedByDescending { it.message.at }, fixes, last,
                 l.hideAmounts, l.balances, l.use24Hour, l.sims, l.filter, state, index.takeIf { it.phase == IndexPhase.FIRST_READ },
             )
@@ -150,7 +155,7 @@ internal fun lowBalance(accounts: List<MoneyAccount>, entries: List<MoneyEntry>,
         val balance = account?.balance
         val asOf = account?.asOf
         if (balance == null || asOf == null || balance.currency != entry.amount.currency || balance.minor >= entry.amount.minor) return@firstNotNullOfOrNull null
-        val old = Instant.ofEpochMilli(asOf).atZone(zone).toLocalDate() < today.minusDays(7)
+        val old = Instant.ofEpochMilli(asOf).atZone(zone).toLocalDate() < today.minusDays(OLD)
         val moved = entries.any { (it.accountId == null || account.owns(it.accountId)) && it.status == Status.DONE && it.at > asOf }
         if (old || moved) null else LowBalance(entry, account, balance, asOf)
     }
@@ -177,14 +182,21 @@ internal fun SimId?.matches(filter: SimFilter): Boolean = when (filter) {
     SimFilter.Unknown -> this == null
 }
 
-/** Finds the bill of each credit card by its last digits: the next open one, or the one paid since the last statement. */
+/**
+ * Finds the bill of each credit card: the next open one, or the one paid since the last statement. The digits alone name a
+ * card only when no other one has them: a payment to one bank must not hide what another bank waits for.
+ */
 internal fun dues(accounts: List<MoneyAccount>, reminders: List<Reminder>): Map<AccountId, CardDue> = buildMap {
-    val cardBills = reminders.filter { it.kind == ReminderKind.CARD }.groupBy { (it.detail as? Detail.Bill)?.accountEnding }
-    for (card in accounts) {
-        if (card.kind != AccountKind.CREDIT_CARD || card.ending == null) continue
-        val bills = cardBills[card.ending].orEmpty()
+    val cards = accounts.filter { it.kind == AccountKind.CREDIT_CARD && it.ending != null }
+    val cardBills = reminders.filter { it.kind == ReminderKind.CARD }.groupBy { bill ->
+        if (bill.accountId != null) accounts.firstOrNull { it.owns(bill.accountId) }?.id
+        else (bill.detail as? Detail.Bill)?.accountEnding?.let { digits -> cards.singleOrNull { it.ending == digits } }?.id
+    }
+    for (card in cards) {
+        val bills = cardBills[card.id].orEmpty()
         // A repeat makes the next bill at once, so a payment since the statement decides first. A day that passed is no payment.
-        val paid = bills.any { it.done && !it.over && (it.doneAt ?: 0) >= (card.asOf ?: Long.MAX_VALUE) }
+        // The older bill of two is not the one that the statement asks for.
+        val paid = bills.any { bill -> bill.settled && (bill.doneAt ?: 0) >= (card.asOf ?: Long.MAX_VALUE) && bills.none { it.byApp && !it.settled && (it.at ?: 0) > (bill.at ?: Long.MAX_VALUE) } }
         val open = bills.filter { !it.done }.minByOrNull { it.at ?: Long.MAX_VALUE } ?: bills.filter { it.over }.maxByOrNull { it.at ?: 0 }
         if (paid) put(card.id, CardDue(null, true)) else if (open != null) put(card.id, CardDue(open.at, false))
     }

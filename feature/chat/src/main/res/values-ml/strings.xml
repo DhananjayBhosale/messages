@@ -75,7 +75,7 @@
     <string name="chat_attach">ചേർക്കുക</string>
     <string name="chat_attach_camera">ക്യാമറ</string>
     <string name="chat_attach_contact">കോണ്ടാക്റ്റ്</string>
-    <string name="chat_attach_schedule">ഷെഡ്യൂൾ</string>
+    <string name="chat_attach_schedule">അയയ്‌ക്കാനുള്ള സമയം നിശ്ചയിക്കുക</string>
     <string name="chat_sending_with">%1$s വഴി അയയ്ക്കുന്നു</string>
     <string name="chat_change_sim">SIM മാറ്റുക</string>
     <string name="chat_send_with">അയയ്ക്കാനുള്ള SIM</string>
@@ -94,6 +94,7 @@
     <string name="chat_change">മാറ്റുക</string>
     <string name="chat_change_time">സമയം മാറ്റുക</string>
     <string name="chat_time_passed">ആ സമയം കഴിഞ്ഞുപോയി</string>
+    <string name="chat_country_needed">ഈ SIM മറ്റൊരു രാജ്യത്തേതാണ്. നമ്പർ + ഉം രാജ്യ കോഡും ചേർത്ത് എഴുതി പുതിയ മെസേജ് അയയ്ക്കുക.</string>
     <string name="chat_send_now_instead">ഇപ്പോൾത്തന്നെ അയയ്ക്കുക</string>
     <string name="chat_not_sent">മെസേജ് അയച്ചിട്ടില്ല</string>
     <string name="chat_not_sent_full">അയച്ചിട്ടില്ല: ഫോൺ നിറഞ്ഞു</string>

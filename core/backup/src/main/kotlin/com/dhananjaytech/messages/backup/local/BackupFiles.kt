@@ -1,8 +1,13 @@
 package com.dhananjaytech.messages.backup.local
 
+import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+
+/** Per folder or Drive account. An unknown file (for example after an upgrade) need not be complete. */
+@Serializable
+internal data class BackupHistory(val whole: String? = null, val partial: Set<String> = emptySet())
 
 /**
  * `sms-backup-20261225-030000-4f9c2a.zip`. The time is UTC, so it only grows, also on a journey. The last part belongs to the phone: two phones can use one folder or one
@@ -27,7 +32,15 @@ internal object BackupFiles {
     fun madeAt(name: String): Long? = NAME.matchEntire(name)?.let { runCatching { Instant.from(TIME.parse(it.groupValues[1])).toEpochMilli() }.getOrNull() }
     fun isLocked(name: String) = name.endsWith(".smsbackup")
 
-    /** What to delete so that [keep] copies stay. [just], the copy made now, always stays, also when the clock went back. */
-    fun <T> old(files: List<T>, phone: String, keep: Int, just: String, name: (T) -> String): List<T> =
-        files.filter { isOurs(name(it), phone) && name(it) != just }.sortedByDescending(name).drop(keep.coerceAtLeast(1) - 1)
+    /**
+     * What to delete so that [keep] copies stay. [just], the copy made now, always stays, also when the clock went back. It may
+     * lack a picture: then the last verified complete copy stays beside them. Without one, only discard known partial copies.
+     */
+    fun <T> old(files: List<T>, phone: String, keep: Int, just: String, history: BackupHistory, name: (T) -> String): List<T> {
+        val others = files.filter { isOurs(name(it), phone) && name(it) != just }.sortedByDescending(name)
+        val old = others.drop(keep.coerceAtLeast(1) - 1)
+        if (just == history.whole && just !in history.partial) return old
+        if (others.none { name(it) == history.whole }) return old.filter { name(it) in history.partial }
+        return old.filterNot { name(it) == history.whole }
+    }
 }

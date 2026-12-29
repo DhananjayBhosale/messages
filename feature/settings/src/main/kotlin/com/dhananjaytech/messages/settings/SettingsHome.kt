@@ -55,6 +55,7 @@ import com.dhananjaytech.messages.design.component.PageHeader
 import com.dhananjaytech.messages.design.component.SearchField
 import com.dhananjaytech.messages.design.component.SettingRow
 import com.dhananjaytech.messages.design.component.TileTint
+import com.dhananjaytech.messages.design.component.ToastHost
 import com.dhananjaytech.messages.design.component.ref
 import com.dhananjaytech.messages.design.glass.DockContent
 import com.dhananjaytech.messages.design.icon.LineIcons
@@ -63,7 +64,13 @@ import com.dhananjaytech.messages.design.motion.entrance
 import com.dhananjaytech.messages.design.motion.rememberEntrance
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
+import com.dhananjaytech.messages.model.AppPermission
+import com.dhananjaytech.messages.model.BackupError
+import com.dhananjaytech.messages.model.BackupTarget
 import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.HealthCheck
+import com.dhananjaytech.messages.model.HealthFix
+import com.dhananjaytech.messages.model.HealthResult
 import com.dhananjaytech.messages.model.HealthItem
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.BackupSchedule
@@ -131,11 +138,13 @@ internal fun SettingsHome(graph: AppGraph, nav: SettingsNav, modifier: Modifier,
 @Composable
 private fun Root(graph: AppGraph, nav: SettingsNav, contentPadding: PaddingValues, onScrolled: (Boolean) -> Unit, openSending: () -> Unit, openMoving: () -> Unit) {
     val settings = graph.settingsNow()
+    val page = rememberPageState(graph)
     var query by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val scroll = rememberScrollState()
     BarLink(scroll, onScrolled)
-    val groups = groups(graph, settings, nav, openSending, openMoving)
+    val health = rememberHealth(graph)
+    val groups = groups(graph, settings, nav, openSending, openMoving, health, searching = query.isNotBlank())
     // The cards rise only on the first visit, not each time the user comes back from a page.
     var visited by rememberSaveable { mutableStateOf(false) }
     val entrance = rememberEntrance(once = !visited)
@@ -159,19 +168,20 @@ private fun Root(graph: AppGraph, nav: SettingsNav, contentPadding: PaddingValue
                 Arrangement.spacedBy(12.dp),
             ) {
                 if (query.isBlank()) {
-                    NeedsAttention(graph)
+                    NeedsAttention(graph, page, health.orEmpty(), settings, nav.openBackup)
                     groups.forEachIndexed { card, group ->
                         AppCard(Modifier.entrance(entrance, card)) {
-                            group.forEachIndexed { i, entry -> EntryRow(entry, entry.title, entry.value, i == 0, Modifier.movesOnce(entry.move, card + i, first)) }
+                            group.forEachIndexed { i, entry -> EntryRow(entry.icon, entry.color, entry.title, entry.value, i == 0, entry.open, entry.move, card + i, first) }
                         }
                     }
                 } else {
                     val hits = find(groups.flatten(), query)
                     if (hits.isEmpty()) EmptyState(stringResource(DesignR.string.common_nothing_found), LineIcons.Search.ref)
-                    else AppCard { hits.forEachIndexed { i, hit -> EntryRow(hit.entry, hit.title, hit.value, i == 0) } }
+                    else AppCard { hits.forEachIndexed { i, hit -> EntryRow(hit.entry.icon, hit.entry.color, hit.title, hit.value, i == 0, hit.entry.open) } }
                 }
             }
         }
+        ToastHost(page.toast, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 14.dp))
     }
 }
 
@@ -193,25 +203,61 @@ private fun BarLink(scroll: ScrollState, onScrolled: (Boolean) -> Unit) {
     }
 }
 
+/** Takes the parts of an [Entry], not the entry: that is new at each change of the page, and then every row would draw again. */
 @Composable
-private fun EntryRow(entry: Entry, title: String, value: String?, first: Boolean, tile: Modifier = Modifier) =
-    SettingRow(title, value = value, leading = { Box(tile) { RowTile(entry.icon, entry.color) } }, onClick = entry.open, divider = !first)
+private fun EntryRow(
+    icon: IconRef, color: Color, title: String, value: String?, first: Boolean, open: () -> Unit,
+    move: IconMove? = null, index: Int = 0, play: Boolean = false,
+) {
+    val tile = if (move == null) Modifier else Modifier.movesOnce(move, index, play)
+    SettingRow(title, value = value, leading = { Box(tile) { RowTile(icon, color) } }, onClick = open, divider = !first)
+}
 
-/** Shown only while the app cannot do its job: it is not the default app, or notifications are off. */
+/** Show only failures the user can repair. Keep warnings and diagnostics in Message check. */
 @Composable
-private fun NeedsAttention(graph: AppGraph) {
+private fun NeedsAttention(graph: AppGraph, page: PageState, health: List<HealthItem>, settings: AppSettings, openBackup: () -> Unit) {
     val system by graph.system.state.collectAsStateWithLifecycle()
+    val backup by graph.backup.state.collectAsStateWithLifecycle()
     val askDefault = rememberDefaultAppRequest(graph)
+    val owner = rememberOwnerGate(graph)
+    val pickFolder = rememberBackupFolder(graph, page)
+    var password by remember { mutableStateOf(false) }
+    if (password) PasswordSheet(settings.backup.encrypt, settings.backup.toDrive, graph.backup, {}) { password = false }
     val context = LocalContext.current
-    val noNotifications = com.dhananjaytech.messages.model.AppPermission.NOTIFICATIONS !in system.granted
-    if (system.isDefaultSmsApp && !noNotifications) return
-    AppCard {
-        if (!system.isDefaultSmsApp) LinkRow(LineIcons.Alert.ref, stringResource(DesignR.string.common_set_default_app), askDefault, color = TileTint.Red, first = true)
-        if (noNotifications) {
-            LinkRow(
-                LineIcons.Mute.ref, stringResource(DesignR.string.common_allow_notifications),
-                { context.openFirst(listOf(context.notificationPage())) }, color = TileTint.Red, first = system.isDefaultSmsApp,
-            )
+    fun failed(check: HealthCheck) = health.any { it.check == check && it.result == HealthResult.PROBLEM }
+    val fixes = buildList {
+        if (!system.isDefaultSmsApp) {
+            add(Fix(DesignR.string.common_set_default_app, askDefault))
+        } else if (AppPermission.SMS !in system.granted || failed(HealthCheck.SMS_PERMISSION)) {
+            add(Fix(DesignR.string.common_sms_access_is_off) { context.openPermissions() })
+        }
+        if (failed(HealthCheck.SIM)) add(Fix(R.string.settings_no_active_sim) { context.openSimSettings() })
+        val notificationsOff = AppPermission.NOTIFICATIONS !in system.granted || failed(HealthCheck.NOTIFICATIONS_ALLOWED)
+        if (notificationsOff || failed(HealthCheck.NOTIFICATION_SOUND)) {
+            val label = if (notificationsOff) DesignR.string.common_allow_notifications else R.string.settings_channel_off
+            add(Fix(label) { context.openFirst(context.pagesFor(HealthFix.NOTIFICATION_SETTINGS)) })
+        }
+        if (failed(HealthCheck.BATTERY)) {
+            add(Fix(R.string.settings_check_battery_bad) { context.openFirst(context.pagesFor(HealthFix.BATTERY_SETTINGS)) })
+        }
+        if (backup.running == null) for (target in BackupTarget.entries) {
+            if (target == BackupTarget.GOOGLE_DRIVE && !settings.backup.toDrive) continue
+            val error = backup.problemOf(target) ?: continue
+            // Network retries run automatically. The live permission checks above supersede old errors.
+            val action: () -> Unit = when (error) {
+                BackupError.NO_NETWORK, BackupError.STOPPED, BackupError.NOT_DEFAULT_APP, BackupError.SMS_ACCESS_OFF, BackupError.NOT_SET_UP -> continue
+                BackupError.FOLDER_LOST -> ({ owner(pickFolder) })
+                BackupError.SIGN_IN_NEEDED -> ({ owner { graph.backup.signInToDrive(backup.driveAccount) } })
+                BackupError.PASSWORD_NEEDED -> ({ owner { password = true } })
+                BackupError.NO_SPACE -> if (target == BackupTarget.LOCAL_FILE) ({ context.openStorage() }) else openBackup
+                else -> openBackup
+            }
+            add(Fix(error.words(target), action))
+        }
+    }.distinctBy { it.name }
+    if (fixes.isNotEmpty()) AppCard {
+        fixes.forEachIndexed { i, fix ->
+            LinkRow(LineIcons.Alert.ref, stringResource(fix.name), fix.run, color = TileTint.Red, first = i == 0)
         }
     }
 }
@@ -241,9 +287,9 @@ internal fun rememberHealth(graph: AppGraph, round: Int = 0, onRead: () -> Unit 
     return items
 }
 
+/** The words of the search are read only while [searching]: they are four times the texts that the page shows. */
 @Composable
-private fun groups(graph: AppGraph, s: AppSettings, nav: SettingsNav, openSending: () -> Unit, openMoving: () -> Unit): List<List<Entry>> {
-    val health = rememberHealth(graph)
+private fun groups(graph: AppGraph, s: AppSettings, nav: SettingsNav, openSending: () -> Unit, openMoving: () -> Unit, health: List<HealthItem>?, searching: Boolean): List<List<Entry>> {
     val categories by graph.categories.categories.collectAsStateWithLifecycle(emptyList())
     val sims by graph.sims.sims.collectAsStateWithLifecycle()
     val messageCheck by remember(graph) { graph.system.messageCheck }.collectAsStateWithLifecycle(null)
@@ -255,7 +301,10 @@ private fun groups(graph: AppGraph, s: AppSettings, nav: SettingsNav, openSendin
 
     @Composable
     fun entry(icon: IconRef, color: Color, title: Int, value: String?, words: Int, inside: List<Int>, move: IconMove = IconMove.NOD, open: () -> Unit) =
-        Entry(icon, color, stringResource(title), value, stringResource(words), inside.map { stringResource(it) }, move, open)
+        Entry(
+            icon, color, stringResource(title), value, if (searching) stringResource(words) else "",
+            if (searching) inside.map { stringResource(it) } else emptyList(), move, open,
+        )
 
     val toFix = health?.let { items -> items.count { it.toFix } + (messageCheck?.toFix ?: 0) }
     val healthText = when (toFix) {

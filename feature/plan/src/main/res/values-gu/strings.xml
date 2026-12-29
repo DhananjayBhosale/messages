@@ -116,7 +116,7 @@
     <string name="plan_type_unknown">તમારા મેસેજમાં નથી</string>
     <string name="plan_recent">તાજેતરમાં</string>
     <string name="plan_show_more">વધુ બતાવો</string>
-    <string name="plan_no_money">બૅન્કના કોઈ મેસેજ નથી</string>
+    <string name="plan_no_money">કોઈ ચુકવણી મળી નથી</string>
     <string name="plan_no_payments">કોઈ પેમેન્ટ નથી</string>
     <string name="plan_account_gone">આ ખાતું હવે અહીં નથી</string>
     <string name="plan_rename">નામ બદલો</string>
@@ -138,4 +138,6 @@
     <string name="plan_corrections">સુધારા</string>
     <string name="plan_forget_named">%1$s માટેનો સુધારો કાઢો</string>
     <string name="plan_all_recognised">બધા મેસેજ ઓળખાઈ ગયા છે</string>
+    <string name="plan_track">ટ્રૅક કરો</string>
+    <string name="plan_review_messages">મેસેજ તપાસો</string>
 </resources>

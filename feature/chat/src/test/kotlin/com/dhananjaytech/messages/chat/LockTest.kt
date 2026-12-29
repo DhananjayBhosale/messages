@@ -173,7 +173,7 @@ class LockTest : Stage() {
     @Test fun copyAPartCloses() = closesOverIt(aai { hold("Best news"); tap("Copy a part"); await("Copy", part = false) })
     @Test fun forwardCloses() = closesOverIt(aai { hold("Best news"); tap("Forward"); await("Forward to") })
     @Test fun remindMeCloses() = closesOverIt(aai { tap("Remind me at", part = true); await("Previous month") })
-    @Test fun attachCloses() = closesOverIt(aai { tap("Attach"); await("Schedule") })
+    @Test fun attachCloses() = closesOverIt(aai { tap("Attach"); await("Schedule send") })
     @Test fun findCloses() = closesOverIt(aai { tap("More"); await("Search in this chat"); tap("Search in this chat"); type("cake") })
     @Test fun thePeopleOfAGroupClose() = closesOverIt(Way("t11", listOf("after New Year", "Book Club", "Kabir", "Neha"), page = chatPage("t11"), open = { tap("Book Club", part = true); await("Kabir Shah") }))
     @Test fun aLinkCloses() = closesOverIt(

@@ -53,6 +53,7 @@ import com.dhananjaytech.messages.design.component.rowDivider
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.icon.TileIcon
 import com.dhananjaytech.messages.design.motion.SwapText
+import com.dhananjaytech.messages.design.phone.rememberSettingsImport
 import com.dhananjaytech.messages.design.text.rememberTimes
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppClock
@@ -61,6 +62,7 @@ import com.dhananjaytech.messages.model.BackupError
 import com.dhananjaytech.messages.model.BackupState
 import com.dhananjaytech.messages.model.BackupTarget
 import com.dhananjaytech.messages.model.ImportResult
+import com.dhananjaytech.messages.model.SettingsImport
 import com.dhananjaytech.messages.model.settings.BackupSchedule
 import com.dhananjaytech.messages.model.settings.BackupSettings
 import java.time.Instant
@@ -159,20 +161,12 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
             }
         }
     }
-    val pickFolder = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
+    val pickFolder = rememberBackupFolder(graph, page) {
         val next = afterFolder
         afterFolder = null
-        if (uri != null) {
-            context.keepAccess(uri)
-            page.finish {
-                graph.settings.update { it.copy(backup = it.backup.copy(localFolder = uri.toString())) }
-                backup.checkFolder()
-                next?.let { goOn(it) }
-            }
-        }
+        next?.let { goOn(it) }
     }
-    /** A new folder can be in a cloud or open to other apps, so with a lock on only the owner chooses it. */
-    fun chooseFolder(next: Waiting? = null) = owner { afterFolder = next; pickFolder.launch(null) }
+    fun chooseFolder(next: Waiting? = null) = owner { afterFolder = next; pickFolder() }
     /** Goes on with [next] when there is a place for the backup. The first one on this phone needs the owner. */
     fun withPlace(next: Waiting) = when {
         now.localFolder != null || driveOn -> page.finish { goOn(next) }
@@ -183,16 +177,19 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
     val pickBackup = rememberLauncherForActivityResult(remember(now.localFolder, backup) { OpenBackup(backupFolderUri(now.localFolder, backup.firstFolder)) }) { uri -> uri?.let { choose(it.toString()) } }
     val pickImport = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) work(FileJob.IMPORT) {
-            val counted = backup.importFile(uri.toString())
-            if (backup.state.value.jobProblem == null) jobs.show(counted, fromBackup = false)
+            jobs.fileResult { backup.importFile(uri.toString()) }?.let { jobs.show(it, fromBackup = false) }
         }
     }
-    val pickSettings = rememberLauncherForActivityResult(OpenDocument()) { uri ->
-        if (uri != null) work(FileJob.IMPORT) { if (backup.importSettings(uri.toString())) page.toast.show(settingsInText) }
+    val onSettingsFile = rememberSettingsImport(backup, stringResource(R.string.settings_settings_file)) { read ->
+        work(FileJob.IMPORT) { if (read() == SettingsImport.IMPORTED) page.toast.show(settingsInText) }
     }
-    val saveXml = rememberSave("text/xml") { uri -> work(FileJob.EXPORT) { backup.exportXml(uri); if (backup.state.value.jobProblem == null) page.toast.show(savedText) } }
-    val saveCsv = rememberSave("text/csv") { uri -> work(FileJob.EXPORT) { backup.exportCsv(uri); if (backup.state.value.jobProblem == null) page.toast.show(savedText) } }
-    val saveSettings = rememberSave("application/json") { uri -> work(FileJob.EXPORT) { backup.exportSettings(uri); if (backup.state.value.jobProblem == null) page.toast.show(savedText) } }
+    val pickSettings = rememberLauncherForActivityResult(OpenDocument(), onResult = onSettingsFile)
+    fun save(uri: String, export: suspend (String) -> Unit) = work(FileJob.EXPORT) {
+        jobs.fileResult { export(uri) }?.let { page.toast.show(savedText) }
+    }
+    val saveXml = rememberSave("text/xml") { save(it, backup::exportXml) }
+    val saveCsv = rememberSave("text/csv") { save(it, backup::exportCsv) }
+    val saveSettings = rememberSave("application/json") { save(it, backup::exportSettings) }
 
     /** Google's own window signs in. [next] comes when there is an account. */
     fun signIn(next: Waiting? = null) = owner { afterSignIn = next; backup.signInToDrive() }
@@ -232,7 +229,7 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
             else Fix(DesignR.string.common_choose_a_file) { ask(BackupSheetKind.RESTORE) }.takeIf { open == null }
         BackupError.NOT_DEFAULT_APP -> Fix(DesignR.string.common_set_default_app) { askDefault() }
         BackupError.SMS_ACCESS_OFF -> Fix(DesignR.string.common_open_settings) { context.openPermissions() }
-        BackupError.NOT_SET_UP -> null
+        BackupError.NOT_SET_UP, BackupError.INCOMPLETE -> null
         BackupError.NO_NETWORK, BackupError.STOPPED, BackupError.OTHER -> when {
             place != null -> Fix(DesignR.string.common_try_again) { jobs.backUp(listOf(place)) }
             // Without a place, only signing in to Google needs a network.
@@ -367,7 +364,7 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
         var started by remember { mutableStateOf(false) }
         // Without the SMS role nothing was read, and an older restore that stopped can still go on.
         var prepared by remember { mutableStateOf(false) }
-        AppSheet(
+        LocalizedSheet(
             onDismiss = {
                 source = null
                 asked = null
@@ -376,7 +373,12 @@ private fun BackupCards(graph: AppGraph, back: () -> Unit, modifier: Modifier, o
             },
             title = stringResource(R.string.settings_restore_ask),
         ) { closer ->
-            RestoreBody(from, backup, times, graph.clock.now(), system.isDefaultSmsApp, askDefault, { prepared = true; jobs.preparing() }, withLook) { withSettings -> started = true; asked = null; jobs.restore(withSettings); closer.close { } }
+            RestoreBody(from, backup, times, graph.clock.now(), system.isDefaultSmsApp, askDefault, { prepared = true; jobs.preparing() }, withLook, wifiOnly = now.wifiOnly) { withSettings ->
+                started = true
+                asked = null
+                jobs.restore(withSettings)
+                closer.close { }
+            }
         }
     }
     if (source == null) jobs.restored?.let { counts ->
@@ -460,6 +462,23 @@ private fun BackUpButton(state: BackupState, jobs: BackupJobs, idle: Boolean, ow
     )
 }
 
+/** Shared by the backup page and the missing-folder repair. Both callers check the owner before launch. */
+@Composable
+internal fun rememberBackupFolder(graph: AppGraph, page: PageState, onChosen: suspend () -> Unit = {}): () -> Unit {
+    val context = LocalContext.current
+    val folder = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            context.keepAccess(uri)
+            page.finish {
+                graph.settings.update { it.copy(backup = it.backup.copy(localFolder = uri.toString())) }
+                graph.backup.checkFolder()
+                onChosen()
+            }
+        }
+    }
+    return { folder.launch(null) }
+}
+
 /** Keeps the right to the folder after a restart, for the scheduled backups. */
 private fun Context.keepAccess(uri: Uri) {
     runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
@@ -480,6 +499,7 @@ internal fun BackupError.words(place: BackupTarget? = null, wifiOnly: Boolean = 
     BackupError.NOT_DEFAULT_APP -> DesignR.string.common_not_default_app
     BackupError.SMS_ACCESS_OFF -> DesignR.string.common_sms_access_is_off
     BackupError.STOPPED -> R.string.settings_error_stopped
+    BackupError.INCOMPLETE -> R.string.settings_error_incomplete
     BackupError.OTHER -> if (place == null) R.string.settings_error_other else R.string.settings_error_backup
 }
 
@@ -505,7 +525,7 @@ private fun OpenFileWarning() {
     }
 }
 
-private class Fix(@param:StringRes val name: Int, val run: () -> Unit)
+internal class Fix(@param:StringRes val name: Int, val run: () -> Unit)
 
 /** One sentence in a card and the button that helps. */
 @Composable

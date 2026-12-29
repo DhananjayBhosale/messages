@@ -5,6 +5,7 @@ import com.dhananjaytech.messages.backup.format.Limits
 import com.dhananjaytech.messages.backup.format.MessageFeed
 import com.dhananjaytech.messages.backup.format.MessageVisitor
 import com.dhananjaytech.messages.backup.store.Box
+import com.dhananjaytech.messages.backup.store.MMS_FETCHED
 import com.dhananjaytech.messages.backup.store.MMS_FROM
 import com.dhananjaytech.messages.backup.store.MMS_RECEIVED
 import com.dhananjaytech.messages.backup.store.MMS_SEND
@@ -125,6 +126,7 @@ internal class XmlImport(private val scratch: File, private val open: () -> Inpu
             textOnly = row["text_only"] == "1", locked = row["locked"] == "1",
             subId = row["sub_id"]?.toIntOrNull()?.takeIf { it >= 0 },
             recipients = people.ifEmpty { others(addresses, box) }, addresses = addresses, parts = parts,
+            delivered = box == Box.SENT && row["st"]?.toIntOrNull() == MMS_FETCHED,
         )
     }
 

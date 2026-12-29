@@ -26,7 +26,9 @@ private const val SAME_ACCOUNT = 60 * MINUTE
 private const val TOGETHER = 10 * MINUTE
 private const val BANK_DAYS = 3 * 24 * 60 * MINUTE
 
-private val ToldRow.ref get() = reference?.filter(Char::isLetterOrDigit)?.uppercase()?.trimStart('0')?.ifEmpty { null }
+/** The number of a payment, however it is written. */
+internal fun paymentNumber(reference: String?) = reference?.filter(Char::isLetterOrDigit)?.uppercase()?.trimStart('0')?.ifEmpty { null }
+private val ToldRow.ref get() = paymentNumber(reference)
 private val ToldRow.sender get() = brandName ?: chat
 
 private class Teller(val row: ToldRow) { val ref = row.ref; val sender = row.sender; val ending = row.ending }

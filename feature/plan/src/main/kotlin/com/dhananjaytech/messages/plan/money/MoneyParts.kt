@@ -44,6 +44,7 @@ import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.IconTile
 import com.dhananjaytech.messages.design.component.RadioRow
 import com.dhananjaytech.messages.design.component.SmallButton
+import com.dhananjaytech.messages.design.component.WholeWords
 import com.dhananjaytech.messages.design.component.capped
 import com.dhananjaytech.messages.design.component.initials
 import com.dhananjaytech.messages.design.component.personColor
@@ -111,7 +112,7 @@ internal fun AccountRow(account: MoneyAccount, due: CardDue?, hidden: Boolean, b
     val sum: @Composable (Alignment.Horizontal) -> Unit = { side ->
         if (figure != null) Column(horizontalAlignment = side, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             AmountText(figure.amount, hidden, style = type.amount, rolls = true)
-            figure.words(dates, today)?.let { AppText(it, { if (figure.about == About.LATE) colors.error else colors.inkSoft }, style = type.small, maxLines = 1) }
+            figure.words(dates, today)?.let { WholeWords(it, type.small, { if (figure.about == About.LATE) colors.error else colors.inkSoft }) }
         }
     }
     Row(

@@ -27,6 +27,8 @@ data class Outgoing(
     val operation: String? = null,
     /** The draft of the chat that this message was written in. It goes when the message is in the outbox. */
     val draft: Draft? = null,
+    /** See [com.dhananjaytech.messages.model.SendRequest.session]. */
+    val session: String? = null,
 )
 
 enum class Phase {

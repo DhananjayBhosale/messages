@@ -43,7 +43,7 @@ internal data class Around(val asked: Asked, private val reminders: Map<MessageI
         val read = message.insight?.detail
         if (message.id !in asked.details) return read
         val facts = money[message.id]
-        return DetailState(message, null, reminders[message.id], facts?.entry, null, facts?.correction, facts?.spendCategory).shown
+        return DetailState(message, null, reminders[message.id], facts?.entry, null, facts?.correction, facts?.spendCategory, ignored = facts?.correction?.ignored == true).shown
     }
 
     companion object {

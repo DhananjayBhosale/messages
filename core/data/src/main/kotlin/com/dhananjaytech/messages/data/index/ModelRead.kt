@@ -85,7 +85,6 @@ class ModelRead(
     @Volatile private var lastWrite = 0L
     /** The model does not run on this phone: nobody asks again in this process. */
     @Volatile private var broken = false
-    private var planned = false
 
     /** The chat in front of the user keeps its look; its messages come when it is closed. Null = none. */
     @Volatile var chatOnScreen: String? = null
@@ -103,13 +102,9 @@ class ModelRead(
         scope.launch {
             for (signal in signals) {
                 if (broken || !ready()) continue
-                val rest = if (times.inFront()) withContext(Dispatchers.Default) { read { times.inFront() } } else {
-                    val left = left() ?: continue
-                    if (left.next().isNotEmpty()) Rest.SOME else if (left.later) Rest.SOON else Rest.NONE
-                }
+                val rest = withContext(Dispatchers.Default) { read(checkOnly = !times.inFront()) { times.inFront() } }
                 if (rest == Rest.SOON) launch { delay(ARRIVES); look() }
-                if (rest != Rest.SOME) continue
-                if (!planned) { planned = true; plan() }
+                if (rest == Rest.SOME) plan()
             }
         }
     }
@@ -147,7 +142,8 @@ class ModelRead(
         suspend fun next(): List<Long> {
             while (!done) {
                 val limit = if (recent > 0) minOf(GROUP, recent) else GROUP
-                val page = messages.unreadByModel(from, top, number, cursor.at, cursor.row, sure, SURE, limit)
+                val page = if (top - from <= GROUP) messages.newForModel(from, top, number).also { done = true }
+                else messages.unreadByModel(from, top, number, cursor.at, cursor.row, sure, SURE, limit)
                 val rows = page.mapNotNull {
                     if (it.at > now - ARRIVES && it.at <= now) { later = true; null } else it.row
                 }
@@ -176,7 +172,7 @@ class ModelRead(
     }
 
     /** Reads until nothing is left or [goOn] says no. */
-    private suspend fun read(goOn: () -> Boolean): Rest {
+    private suspend fun read(checkOnly: Boolean = false, goOn: () -> Boolean): Rest {
         if (!one.tryLock()) return Rest.SOME
         try {
             val asked = number.asked
@@ -185,6 +181,7 @@ class ModelRead(
             while (true) {
                 val part = left.next()
                 if (part.isEmpty()) break
+                if (checkOnly) return Rest.SOME
                 val order = part.withIndex().associate { it.value to it.index }
                 val rows = messages.byRows(part).filter { it.model != left.number && !it.outgoing && it.body.isNotBlank() }.sortedBy { order[it.row] }
                 val (open, closed) = rows.partition { it.conversation != chatOnScreen }

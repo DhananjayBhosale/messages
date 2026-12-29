@@ -146,6 +146,11 @@ class Journal(private val helper: TelephonyDb, private val now: () -> Long, priv
         "UPDATE incoming SET step='DONE', body=NULL, subject=NULL, push=NULL, touched_at=? WHERE id=?", now(), id,
     )
 
+    /** The user deleted the waiting row of this picture message, perhaps while its download was running. */
+    fun setDeleted(id: Long, deleted: Boolean) = if (deleted) helper.setNote(DELETED + id, "") else helper.dropNote(DELETED + id)
+
+    fun isDeleted(id: Long): Boolean = helper.note(DELETED + id) != null
+
     /** The tries of the download do not count for the sorting. */
     fun sortFresh(id: Long) = helper.writableDatabase.change("UPDATE incoming SET attempts=0 WHERE id=? AND step='STORED'", id)
 
@@ -154,7 +159,7 @@ class Journal(private val helper: TelephonyDb, private val now: () -> Long, priv
     fun purge() = helper.writableDatabase.change("DELETE FROM incoming WHERE step='DONE' AND touched_at<?", now() - KEEP)
 
     fun lastReceivedAt(): Long? =
-        helper.readableDatabase.rows("SELECT MAX(received_at) FROM incoming") { if (it.isNull(0)) null else it.getLong(0) }.firstOrNull()
+        helper.readableDatabase.rows("SELECT MAX(received_at) FROM incoming WHERE address<>''") { if (it.isNull(0)) null else it.getLong(0) }.firstOrNull()
 
     private fun Cursor.entry() = Entry(
         id = long("id"),
@@ -178,6 +183,8 @@ class Journal(private val helper: TelephonyDb, private val now: () -> Long, priv
     companion object {
         internal const val STORE_ATTEMPTS = 8
         private const val KEEP = 14L * 86_400_000
+        /** Name of a note, with the id of the entry. */
+        private const val DELETED = "mms-deleted:"
         /** In the column `shown`. */
         private const val SORTED = 2
     }

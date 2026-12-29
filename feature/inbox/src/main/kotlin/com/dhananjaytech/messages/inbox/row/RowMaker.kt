@@ -29,6 +29,7 @@ import com.dhananjaytech.messages.model.DeliveryState
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.Sim
 import com.dhananjaytech.messages.model.settings.CodeGrouping
+import com.dhananjaytech.messages.model.hasCode
 import com.dhananjaytech.messages.model.mayHoldCode
 import com.dhananjaytech.messages.model.payee
 import com.dhananjaytech.messages.model.placeOf
@@ -125,7 +126,7 @@ internal class RowMaker(val words: Words, val today: LocalDate, val prefs: RowPr
             money = last != null && last.isMoney && !(prefs.facts && last.insight?.detail is Detail.Bill && last.insight?.kind == MessageKind.BILL),
             // The amount leaves the row, so a tap cannot bring it back.
             quiet = quiet?.write(c, brief)?.let { r -> r.copy(fact = r.fact.takeIf { it !is Fact.Amount }) },
-            secret = (c.draft?.takeIf { it.isNotBlank() } ?: last?.body?.takeIf { last.outgoing })?.mayHoldCode() == true,
+            secret = c.draft?.takeIf { it.isNotBlank() }?.mayHoldCode() ?: (last?.hasCode == true),
             at = last?.at ?: 0, loud = last != null && last.isLoud,
         )
     }
@@ -181,6 +182,16 @@ internal class RowMaker(val words: Words, val today: LocalDate, val prefs: RowPr
     /** What the user writes or passes on has no detail that says where a code is. */
     private fun own(text: String) = if (prefs.hideCodes) text.withCoveredCode() else text
 
+    /** The engine found the code, and [plain] covers it. Not in a message of a friend, or in a subject. */
+    private val Message.namesCode get() = subject.isNullOrBlank() && insight?.detail.let { it is Detail.Otp || it is Detail.Parcel && it.deliveryCode != null }
+
+    /** "Your OTP" can be the subject and the number the body, so both are read together. */
+    fun covered(m: Message): Message {
+        val head = m.subject.orEmpty()
+        val all = (head + "\n" + m.body).withCoveredCode()
+        return m.copy(subject = m.subject?.let { all.take(head.length) }, body = all.drop(head.length + 1))
+    }
+
     private fun lead(first: String, rest: String) = buildAnnotatedString {
         withStyle(strong) { append(first) }
         if (rest.isNotEmpty()) { append(" "); append(rest) }
@@ -189,8 +200,9 @@ internal class RowMaker(val words: Words, val today: LocalDate, val prefs: RowPr
     private fun bold(text: String, rest: String? = null) = lead(text, rest.orEmpty())
 
     private fun body(m: Message, c: Conversation): String {
-        val text = plain(if (m.outgoing) own(m.body) else m.body, m.insight?.detail)
-        val said = text.ifEmpty { m.subject?.let { plain(it) } ?: attachment(m) }
+        val safe = if (prefs.hideCodes && !m.namesCode && m.hasCode) covered(m) else m
+        val text = plain(safe.body, m.insight?.detail)
+        val said = text.ifEmpty { safe.subject?.let { plain(it) } ?: attachment(m) }
         val who = when {
             m.outgoing -> words.get(R.string.inbox_you)
             c.kind == ConversationKind.GROUP -> m.senderName?.substringBefore(' ')

@@ -7,7 +7,7 @@ internal class MoneyReader(private val data: IntelData) {
     private val number = Rx("""\d{1,3}(?:[,.']\d{2,3}){1,5}(?:[.,]\d{1,2})?(?!\d)|\d{1,12}(?:[.,]\d{1,3})?(?!\d)""")
     /** The letters that a currency word and a scale begin with: most words need no look into the lists. */
     private val currencyBegins = begins(data.currencyWords.keys)
-    private val scales = setOf("lakh", "lakhs", "lac", "lacs", "crore", "crores", "cr", "k", "mn", "million", "लाख", "करोड", "कोटी", "લાખ", "કરોડ", "கோடி", "லட்சம்", "లక్షల", "లక్ష", "লক্ষ", "লাখ", "ಲಕ್ಷ", "ലക്ഷം", "ਲੱਖ")
+    private val scales = setOf("lakh", "lakhs", "lac", "lacs", "crore", "crores", "cr", "l", "k", "mn", "million", "लाख", "करोड", "कोटी", "લાખ", "કરોડ", "கோடி", "லட்சம்", "లక్షల", "లక్ష", "লক্ষ", "লাখ", "ಲಕ್ಷ", "ലക്ഷം", "ਲੱਖ")
 
     private val scaleBegins = begins(scales)
     private fun begins(words: Collection<String>) = java.util.BitSet().apply { words.forEach { if (it.isNotEmpty()) set(it[0].code) } }
@@ -32,6 +32,7 @@ internal class MoneyReader(private val data: IntelData) {
             val left = wordBefore(f, i)
             var scale = wordAfter(s, end, scaleBegins)?.takeIf { it.text in scales }
             val credit = scale?.text == "cr" && BALANCE_LEAD.containsMatchIn(s.substring(maxOf(0, i - 48), left?.start ?: i))
+            if (scale?.text == "l" && !isLakh(f, digits, left, scale)) scale = null
             // The credit of a balance belongs to its sum. Any other "CR" stays a word of the message: money came.
             if (scale != null && (credit || scale.text != "cr" || !PAISE.matches(digits))) end = scale.end else scale = null
             val right = if (left == null) currencyAfter(s, end, digits) else null
@@ -45,6 +46,14 @@ internal class MoneyReader(private val data: IntelData) {
             } else i = numberEnd
         }
         return found ?: emptyList()
+    }
+
+    /** "INR 5L", "Rs 1.25 L". Not "Rs 250 L&T" and not the litres in "Rs 90 L". */
+    private fun isLakh(f: Folded, digits: String, currency: Word?, l: Word): Boolean {
+        if (currency == null || currency.text !in RUPEE || ',' in digits || digits.substringBefore('.').length > 3) return false
+        val next = f.low.getOrNull(l.end)
+        if (next == '&' || next == '/' || next == '\'' || next == '.' && f.low.getOrNull(l.end + 1)?.isLetterOrDigit() == true) return false
+        return f.low[l.start - 1] != ' ' || f.text[l.start] == 'L' && ('.' in digits || digits.length < 3)
     }
 
     private class Word(val text: String, val start: Int, val end: Int)
@@ -164,6 +173,7 @@ internal class MoneyReader(private val data: IntelData) {
         /** "5110.50CR" and "Avl Bal Rs 5110 CR" are a credit; "5 CR" and "1.25 Cr" are crore. */
         val PAISE = Rx("""(?:\d{4,}|\d[\d,]*,\d{3})\.\d{2}""")
         val BALANCE_LEAD = Rx("""\b(?:bal|balance|avl|avbl)\b\.?(?: ?(?:in|of|for|on) (?:your )?(?:a/?c|acct|account)[^.\n]{0,24}?)?(?: ?(?:is|now))? ?[:=-]? ?$""")
+        val RUPEE = setOf("rs", "re", "inr", "₹")
         val GLUED = listOf("rs", "inr")
         val UNCLEAR_AFTER = setOf("r", "re", "rm", "tl", "try", "rp", "tk")
         val DOT_GROUPS = setOf("IDR", "VND", "EUR", "BRL", "TRY")

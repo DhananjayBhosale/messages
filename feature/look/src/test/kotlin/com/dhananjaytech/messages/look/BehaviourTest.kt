@@ -114,6 +114,18 @@ internal class BehaviourTest : Stage() {
         assertEquals(0, rule.onAllNodesWithText("Undo").fetchSemanticsNodes().size)
     }
 
+    @Test fun manualColourChangeEndsPresetUndo() {
+        val graph = graph()
+        show(graph) { LookScreen(graph, nav) }
+        tap("Pure black")
+        rule.onNodeWithText("Undo").assertExists()
+        tap("Colour")
+        rule.onAllNodesWithContentDescription("Pink").onFirst().performClick()
+        rule.waitForIdle()
+        assertEquals(0xFFC02C6B.toInt(), graph.now.look.accent)
+        rule.onNodeWithText("Undo").assertDoesNotExist()
+    }
+
     @Test fun aColourIsSavedAtOnceWhileTheWaveRuns() {
         val graph = graph(still.copy(motion = MotionSettings()))
         show(graph) { LookPage(graph, nav, Modifier, LookTab.COLOUR) }
@@ -394,6 +406,26 @@ internal class BehaviourTest : Stage() {
         rule.onNodeWithText("Leave").performClick()
         rule.waitForIdle()
         assertEquals(1, closed)
+    }
+
+    @Test fun resetAndUndoRefreshAllThreeSimFieldsInPlace() {
+        val graph = graph()
+        show(graph) { DualSimScreen(graph, {}) }
+        val fields = rule.onAllNodes(hasSetTextAction())
+        val values = listOf("Home", "HM", "90000 00032")
+        values.forEachIndexed { index, value -> fields[index].performTextReplacement(value) }
+        rule.waitForIdle()
+        val saved = graph.now.sims
+        fun texts() = fields.fetchSemanticsNodes().map { it.config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text }
+        assertEquals(values, texts())
+        press("Reset")
+        assertTrue(graph.now.sims.looks.isEmpty())
+        shoot("sim_reset")
+        assertEquals(listOf("", "", ""), texts())
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitForIdle()
+        assertEquals(saved, graph.now.sims)
+        assertEquals(values, texts())
     }
 
     @Test fun aSimGetsANameAColourAndARule() {

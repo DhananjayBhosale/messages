@@ -79,7 +79,7 @@ class Mapper(private val contacts: ContactBook, private val indexer: Indexer, pr
             participants = people, senderIds = stringsOf(row.senderIds), groupKey = row.chat.takeIf { row.kind == ConversationKind.COMPANY.name },
             category = CategoryId(row.category), folder = if (row.binned) Folder.BIN else if (row.archived) Folder.ARCHIVE else Folder.INBOX,
             last = last, unreadCount = row.unread, pinned = row.pinned, muted = row.muted, blocked = blocked ?: blocked(row),
-            draft = if (row.hasDraft && !covered) user.draft(row.id)?.body else null, canReply = Senders.canReply(row.chat),
+            draft = if (row.hasDraft && !row.binned && !covered) user.draft(row.id)?.body else null, canReply = Senders.canReply(row.chat),
             // A reason quotes the message.
             why = if (covered) emptyList() else whyOf(item.last?.ruleWhy).ifEmpty { last?.insight?.why.orEmpty() }, binnedAt = row.lastBinnedAt,
         )

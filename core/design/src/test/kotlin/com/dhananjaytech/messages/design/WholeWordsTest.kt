@@ -57,4 +57,18 @@ class WholeWordsTest {
         }
         assertEquals("Latin letters keep their size", full, layout("Out for delivery").layoutInput.style.fontSize.value, 0f)
     }
+
+    /** "Starred" beside "Bin": the smaller one does not lift the number under it. */
+    @Test fun oneLineKeepsItsHeight() {
+        val names = listOf("ஸ்டார் இட்டவை", "குப்பை")
+        rule.setContent {
+            AppTheme(DesignSpec(mode = ThemeMode.Light)) {
+                val ink = AppTheme.colors.ink
+                Column { names.forEach { WholeWords(it, AppTheme.type.section, { ink }, Modifier.width(78.dp)) } }
+            }
+        }
+        val (small, whole) = names.map(::layout)
+        assertFalse(small.isLineEllipsized(0))
+        assertEquals(whole.size.height, small.size.height)
+    }
 }

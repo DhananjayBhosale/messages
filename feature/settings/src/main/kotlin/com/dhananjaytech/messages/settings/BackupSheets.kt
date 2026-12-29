@@ -58,9 +58,11 @@ import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.icon.TileIcon
 import com.dhananjaytech.messages.design.phone.SafeWrites
 import com.dhananjaytech.messages.design.text.Times
+import com.dhananjaytech.messages.design.phone.NoScreenLock
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.BackupError
 import com.dhananjaytech.messages.model.BackupRepository
+import com.dhananjaytech.messages.model.DriveCopy
 import com.dhananjaytech.messages.model.ImportResult
 import com.dhananjaytech.messages.model.PasswordResult
 import com.dhananjaytech.messages.model.RestorePreview
@@ -258,7 +260,8 @@ internal fun ExportChoices(onXml: () -> Unit, onCsv: () -> Unit, onSettings: () 
 @Composable
 internal fun RestoreBody(
     uri: String, backup: BackupRepository, times: Times, now: Long,
-    isDefault: Boolean, askDefault: () -> Unit, onPrepare: () -> Unit = {}, choice: MutableState<Boolean> = remember { mutableStateOf(true) }, onRestore: (withSettings: Boolean) -> Unit,
+    isDefault: Boolean, askDefault: () -> Unit, onPrepare: () -> Unit = {}, choice: MutableState<Boolean> = remember { mutableStateOf(true) },
+    wifiOnly: Boolean = false, onRestore: (withSettings: Boolean) -> Unit,
 ) {
     var secret by remember { mutableStateOf<String?>(null) }
     var typed by remember { mutableStateOf("") }
@@ -296,14 +299,19 @@ internal fun RestoreBody(
             }
             seen == null -> {
                 AppText(
-                    stringResource((error ?: BackupError.OTHER).words()),
+                    stringResource(
+                        if (error == BackupError.NO_NETWORK && wifiOnly && uri.startsWith(DriveCopy.URI_START)) DesignR.string.common_no_wifi_connection
+                        else (error ?: BackupError.OTHER).words(),
+                    ),
                     Modifier.padding(horizontal = 4.dp, vertical = 8.dp), color = AppTheme.colors.error,
                 )
                 if (error == BackupError.SMS_ACCESS_OFF) AppButton(stringResource(DesignR.string.common_open_settings), { context.openPermissions() }, Modifier.fillMaxWidth())
             }
             else -> {
                 Facts(seen, times, now)
+                if (seen.incompletePictures > 0) Note(stringResource(R.string.settings_restore_incomplete))
                 AppCard { ToggleRow(stringResource(DesignR.string.common_also_restore_my_look_and_settings), withSettings, { withSettings = it }) }
+                if (seen.hasLock && withSettings) NoScreenLock(Modifier.padding(horizontal = 4.dp))
                 if (seen.new < seen.messages) Note(stringResource(R.string.settings_not_doubled))
                 AppButton(stringResource(DesignR.string.common_restore), { onRestore(withSettings) }, Modifier.fillMaxWidth(), enabled = seen.brings(withSettings))
             }
@@ -336,6 +344,7 @@ internal fun count(n: Int): String = android.icu.text.NumberFormat.getIntegerIns
 internal fun ImportSummary(result: ImportResult, onDaily: (() -> Unit)? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Counts(result)
+        if (result.incompletePictures > 0) Note(stringResource(R.string.settings_restore_incomplete))
         if (onDaily != null) AppButton(stringResource(R.string.settings_back_up_daily), onDaily, Modifier.fillMaxWidth(), icon = LineIcons.Clock)
     }
 }

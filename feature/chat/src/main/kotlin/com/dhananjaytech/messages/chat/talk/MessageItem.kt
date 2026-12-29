@@ -2,6 +2,7 @@ package com.dhananjaytech.messages.chat.talk
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -19,7 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +35,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -178,7 +180,7 @@ private fun Bubble(
             // While it is held it is drawn above the menu, and a message is never there twice.
             .graphicsLayer { alpha = if (ui.actions.held() == message.id) 0f else 1f }
             .then(if (message.picturesOnly == 1) Modifier.clip(shape) else Modifier)
-            .touch(stringResource(R.string.chat_show_time), stringResource(R.string.chat_message_menu), onTap) { ui.actions.hold(message, place[0]?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero) }
+            .touch(stringResource(R.string.chat_show_time), stringResource(R.string.chat_message_menu), onTap) { ui.actions.hold(message) { place[0]?.takeIf { it.isAttached }?.boundsInRoot() } }
             .semantics(mergeDescendants = true) { stateDescription = spoken },
         tail,
     ) { ink -> BubbleContent(message, parts, ink, ui) }
@@ -234,8 +236,20 @@ private fun Below(message: Message, ui: ChatUi, open: Boolean, last: Boolean, ne
     // A run shows one mark, but two different marks in a run both stay visible.
     val showState = message.outgoing && (!settled || last || open || newer?.state != message.state)
     val ground = if (ui.labelGround) Modifier.drawBehind { drawRoundRect(colors.background.copy(alpha = 0.86f), cornerRadius = CornerRadius(size.height / 2)) } else Modifier
+    val here = showTime || showState || message.starred
+    val shown = remember { MutableTransitionState(here) }
+    shown.targetState = here
+    val asked = open || message.starred
+    val before = remember { booleanArrayOf(asked) }
+    // A line that comes or goes with a new message leaves the bubbles above to that message.
+    val own = remember(here) { asked != before[0] }
+    SideEffect { before[0] = asked }
+    if (own && !shown.isIdle) DisposableEffect(ui.actions) {
+        ui.actions.unfolding++
+        onDispose { ui.actions.unfolding-- }
+    }
     AnimatedVisibility(
-        showTime || showState || message.starred,
+        shown,
         enter = expandVertically(motion.tween(140, easing = Curves.House), Alignment.Top) + fadeIn(motion.fade(100)),
         exit = shrinkVertically(motion.tween(140, easing = Curves.House), Alignment.Top) + fadeOut(motion.fade(100)),
     ) {
@@ -394,7 +408,7 @@ internal fun ScamStrip(onOpen: () -> Unit, modifier: Modifier = Modifier) {
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
         AppIcon(LineIcons.Alert, size = 19.dp, tint = colors.onDanger)
-        AppText(stringResource(R.string.chat_likely_scam), style = AppTheme.type.bodyStrong, color = colors.onDanger, maxLines = 1)
+        AppText(stringResource(R.string.chat_likely_scam), Modifier.weight(1f, fill = false), AppTheme.type.bodyStrong, colors.onDanger, maxLines = 2)
         AppIcon(LineIcons.ChevronRight, size = 16.dp, tint = colors.onDanger)
     }
 }

@@ -141,7 +141,10 @@ internal fun ListScreen(graph: AppGraph, nav: ListNav, kind: ListKind, modifier:
     var opened by remember { mutableStateOf<RowUi?>(null) }
     val actions = remember(model, context) { ListActions(model, context, scope, { id, message -> to.openChat(id, message) }) { opened = it } }
     var picks by remember { mutableStateOf<Picks?>(null) }
-    LaunchedEffect(selection.on, count) { if (selection.on) model.all { all -> picks = Picks(all); selection.keep(all) } }
+    LaunchedEffect(selection.on) {
+        if (selection.on) model.all.collect { all -> picks = Picks(all); selection.keep(all) }
+        else picks = null
+    }
     BackHandler(selection.on) { selection.stop() }
 
     val title = stringResource(

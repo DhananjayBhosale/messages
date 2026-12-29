@@ -136,7 +136,7 @@ private fun Form(graph: AppGraph, model: CategoryModel, sims: List<Sim>, back: (
     }
     AppButton(stringResource(DesignR.string.common_save), { model.save(back) }, Modifier.fillMaxWidth(), enabled = model.canSave && !taken)
     if (!model.isNew && category.origin != CategoryOrigin.BUILT_IN) AppButton(
-        stringResource(R.string.look_delete_category), { model.delete(back) }, Modifier.fillMaxWidth().padding(top = 24.dp), ButtonKind.Danger, LineIcons.Trash,
+        stringResource(R.string.look_delete_category), { model.delete(back) }, Modifier.fillMaxWidth().padding(top = 24.dp), ButtonKind.Danger, LineIcons.Trash, enabled = !model.saving,
     )
 }
 

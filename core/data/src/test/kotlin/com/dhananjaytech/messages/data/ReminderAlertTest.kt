@@ -53,6 +53,21 @@ class ReminderAlertTest : DataTest() {
         assertEquals(listOf(at(26, 20), at(27, 6, 30)), rings())
     }
 
+    /** "Tomorrow morning" for a visit of today: it rings once, also when the phone starts a little later. */
+    @Test fun aVisitRingsAfterItsDayWhenTheUserSnoozedIt() = test {
+        intel.facts = { MessageKind.APPOINTMENT to Detail.Event("Dr Rao", "Clinic", NOW + 60 * MIN, emptyList(), null, type = Detail.Event.Type.DOCTOR) }
+        data.arrival(Ref(0, phone.sms("VM-CLINIC-S", "visit", NOW)))
+        val visit = data.reminders.reminders(ReminderFilter.UPCOMING).first().single()
+        val morning = at(26, 9)
+        data.reminders.snooze(visit.id, morning)
+        clock.time = morning + 5 * MIN
+        restart()
+        assertEquals(listOf(morning), data.reminders.alertsBetween(NOW, clock.time).map { it.at })
+        assertEquals(listOf(visit.id), data.reminders.reminders(ReminderFilter.UPCOMING).first().map { it.id })
+        clock.time = at(27, 0, 1)
+        assertEquals(emptyList(), data.reminders.reminders(ReminderFilter.UPCOMING).first())
+    }
+
     /** A bill has a day and no time, and nine o'clock is nine o'clock where the user is. */
     @Test fun aDayRingsAtTheUsualTimeInEveryZone() = test {
         data.arrival(Ref(0, phone.sms("VM-AIRTEL-S", "Your bill of Rs.799 is due on 2026-12-28", NOW)))

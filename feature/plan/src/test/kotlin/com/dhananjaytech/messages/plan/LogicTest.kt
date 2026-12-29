@@ -8,6 +8,7 @@ import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.model.AccountId
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.ReminderAlert
+import com.dhananjaytech.messages.model.ReminderFilter
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.SimFilter
@@ -15,6 +16,7 @@ import com.dhananjaytech.messages.model.SimId
 import com.dhananjaytech.messages.plan.edit.EditForm
 import com.dhananjaytech.messages.plan.edit.EditStart
 import com.dhananjaytech.messages.plan.edit.draftFrom
+import com.dhananjaytech.messages.plan.edit.keep
 import com.dhananjaytech.messages.plan.money.CardDue
 import com.dhananjaytech.messages.plan.money.dues
 import com.dhananjaytech.messages.plan.money.matches
@@ -183,6 +185,53 @@ class LogicTest {
 
     @Test fun formKeepsWhatWasNotTouched() {
         FakeData.reminders.forEach { assertEquals(it, EditForm(EditStart(it, false), zone).result()) }
+    }
+
+    /** The clinic cancelled the visit while its form was open: Save does not make it again. */
+    @Test fun aReminderThatIsGoneIsNotMadeAgain() {
+        val graph = FakeAppGraph()
+        val visit = FakeData.reminders.first { it.id.value == "r1" }.copy(id = ReminderId("gone"), sourceMessageId = null)
+        val form = EditForm(EditStart(visit, false), zone).apply { title = "Mother" }
+        val titles = runBlocking { graph.keep(form); graph.reminders.reminders(ReminderFilter.ALL).first().map { it.title } }
+        assertFalse("Mother" in titles)
+    }
+
+    /** The real bill came while the form of its empty round was open: what the user changed goes to the bill. */
+    @Test fun anEditOfARoundGoesToItsBill() {
+        val graph = FakeAppGraph()
+        val bill = FakeData.reminders.first { it.id.value == "r1" }
+        val round = bill.copy(id = ReminderId("bill:x#2027-01-28"), amount = null, sourceMessageId = null, roundOf = "1234@x")
+        val asked = object : com.dhananjaytech.messages.model.AppGraph by graph {
+            override val reminders = object : com.dhananjaytech.messages.model.ReminderRepository by graph.reminders {
+                override suspend fun billOf(round: com.dhananjaytech.messages.model.Reminder) = if (round.roundOf == "1234@x") bill else null
+            }
+        }
+        val later = FakeData.NOW + 86_400_000L
+        val now = runBlocking {
+            asked.keep(EditForm(EditStart(round, false), zone).apply { title = "Home broadband" })
+            asked.keep(EditForm(EditStart(round, false), zone).apply { snooze = later })
+            graph.reminders.reminder(bill.id).first()!!
+        }
+        assertEquals(listOf<Any?>("Home broadband", bill.amount, bill.at, later), listOf(now.title, now.amount, now.at, now.snoozedUntil))
+    }
+
+    /** The bill was paid while the user wrote another title: only the title is new. */
+    @Test fun savingAnOpenFormKeepsWhatHappenedMeanwhile() {
+        val graph = FakeAppGraph()
+        val bill = FakeData.reminders.first { it.id.value == "r1" }
+        val form = EditForm(EditStart(bill, false), zone)
+        form.title = "Power"
+        val paid = runBlocking {
+            graph.reminders.setDone(bill.id, true)
+            graph.keep(form)
+            graph.reminders.reminder(bill.id).first()!!
+        }
+        assertEquals(listOf("Power", true), listOf(paid.title, paid.done))
+        // A newer message has another amount and day; the user changed the time of the alert.
+        form.title = bill.title
+        form.setAlertTime(8 * 60)
+        val newer = bill.copy(amount = Money(99_00), at = bill.at!! + 86_400_000L, note = "new")
+        assertEquals(newer.copy(alerts = form.result().alerts), form.onto(newer))
     }
 
     @Test fun anAlertThatWasLeftAloneStaysTheAppsOwn() {

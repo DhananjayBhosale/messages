@@ -75,7 +75,7 @@
     <string name="chat_attach">फ़ाइल जोड़ें</string>
     <string name="chat_attach_camera">कैमरा</string>
     <string name="chat_attach_contact">संपर्क</string>
-    <string name="chat_attach_schedule">शेड्यूल करें</string>
+    <string name="chat_attach_schedule">भेजने का समय तय करें</string>
     <string name="chat_sending_with">%1$s से भेजा जाएगा</string>
     <string name="chat_change_sim">SIM बदलें</string>
     <string name="chat_send_with">इससे भेजें</string>
@@ -94,6 +94,7 @@
     <string name="chat_change">बदलें</string>
     <string name="chat_change_time">समय बदलें</string>
     <string name="chat_time_passed">वह समय निकल चुका है</string>
+    <string name="chat_country_needed">यह SIM दूसरे देश का है। नंबर को + और देश कोड के साथ लिखकर नया मैसेज भेजें।</string>
     <string name="chat_send_now_instead">अभी भेजें</string>
     <string name="chat_not_sent">मैसेज नहीं भेजा गया</string>
     <string name="chat_not_sent_full">नहीं भेजा गया: फ़ोन में जगह नहीं है</string>

@@ -29,11 +29,12 @@ private val Beyond = 48.dp
  * One row of a card whose rows are separate items of a lazy list. The slices together look like one [AppCard], in every
  * card style, and a list of any length stays lazy. It follows the user's row style: with a card for each row every slice
  * is a whole card, with no cards it paints nothing. Say [band] for a [SectionBand]: it never becomes a card of its own.
+ * Say [style] for a list that is one card for everybody.
  */
 @Composable
-fun Modifier.cardSlice(first: Boolean, last: Boolean, band: Boolean = false): Modifier {
+fun Modifier.cardSlice(first: Boolean, last: Boolean, band: Boolean = false, style: RowStyle = AppTheme.spec.rowStyle): Modifier {
     val shapes = AppTheme.shapes
-    when (AppTheme.spec.rowStyle) {
+    when (style) {
         RowStyle.Plain -> return this
         RowStyle.OwnCards -> return if (band) this else padding(bottom = if (last) 0.dp else 6.dp).cardSurface(shapes.card).clip(shapes.card)
         RowStyle.OneCard -> Unit

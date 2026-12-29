@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -65,7 +66,10 @@ import com.dhananjaytech.messages.design.glass.DockState
 import com.dhananjaytech.messages.design.glass.LocalDock
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.model.AppGraph
+import com.dhananjaytech.messages.model.AppPermission
 import com.dhananjaytech.messages.model.BackupError
+import com.dhananjaytech.messages.model.BackupRepository
+import com.dhananjaytech.messages.model.SettingsImport
 import com.dhananjaytech.messages.model.BackupState
 import com.dhananjaytech.messages.model.BackupTarget
 import com.dhananjaytech.messages.model.ImportResult
@@ -108,6 +112,49 @@ internal class BehaviourTest : Stage() {
 
     /** A tap on the dark part above it. */
     private fun closeSheet() { rule.onAllNodes(isRoot()).onLast().performTouchInput { click(Offset(centerX, 5f)) }; rule.waitForIdle() }
+
+    @Test fun onlyActionableFailuresLeadSettingsAndDisappearAfterRepair() {
+        val base = graph()
+        val g = SpiedGraph(base)
+        base.system.current.update { it.copy(granted = it.granted - AppPermission.SMS) }
+        g.backup.failed(BackupTarget.LOCAL_FILE, BackupError.FOLDER_LOST)
+        val files = Files()
+        show { CompositionLocalProvider(LocalActivityResultRegistryOwner provides files) { SettingsScreen(g, nav) } }
+        rule.onNodeWithText("SMS access is off").assertIsDisplayed()
+        rule.onNodeWithText("The backup folder is gone").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertEquals("content://files.example/1", g.settings.settings.value.backup.localFolder)
+        base.system.current.update { it.copy(granted = it.granted + AppPermission.SMS) }
+        g.backup.failed(BackupTarget.LOCAL_FILE, null)
+        g.backup.waits(WaitingBackup(BackupTarget.LOCAL_FILE, 0, 50))
+        rule.onNodeWithText("SMS access is off").assertDoesNotExist()
+        rule.onNodeWithText("The backup folder is gone").assertDoesNotExist()
+        rule.onNodeWithText("Android stopped the backup").assertDoesNotExist()
+    }
+
+    @Test fun anInactiveSimOpensNetworkSettings() {
+        val base = graph()
+        val checked = object : AppGraph by base {
+            override val system = object : SystemRepository by base.system {
+                override suspend fun healthCheck() = listOf(HealthItem(HealthCheck.SIM, HealthResult.PROBLEM))
+            }
+        }
+        show { SettingsScreen(checked, nav) }
+        tap("No active SIM")
+        assertEquals(Settings.ACTION_WIRELESS_SETTINGS, shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity.action)
+    }
+
+    @Test fun backupRepairsStillRequireTheOwner() {
+        val g = SpiedGraph(graph(used.copy(lock = used.lock.copy(scope = LockScope.MONEY))))
+        g.backup.failed(BackupTarget.LOCAL_FILE, BackupError.FOLDER_LOST)
+        g.backup.failed(BackupTarget.GOOGLE_DRIVE, BackupError.SIGN_IN_NEEDED)
+        val check = SaidYes(passes = false)
+        show(check = check) { SettingsScreen(g, nav) }
+        tap("The backup folder is gone")
+        tap("Sign in to Google Drive again")
+        assertEquals(2, check.asked)
+        assertEquals(0, g.backup.signIns)
+    }
 
     @Test fun searchFindsRowsAndSettingsInsidePages() {
         var backup = 0
@@ -243,6 +290,15 @@ internal class BehaviourTest : Stage() {
         assertEquals(listOf(SwipeAction.MARK_READ), tried)
         val names = rule.onNodeWithTag("try").fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label }
         assertEquals(listOf("Mark read", "Archive"), names)
+    }
+
+    /** The newest message can be a code or a payment behind a lock. */
+    @Test fun tryingASwipeShowsNoRealMessage() {
+        val g = graph()
+        val newest = runBlocking { g.conversations.top(ConversationFilter(), 1).first() }.single()
+        show { SwipesScreen(g, {}) }
+        rule.onNodeWithTag("try").assertIsDisplayed()
+        rule.onAllNodes(hasText(newest.title, substring = true)).assertCountEquals(0)
     }
 
     @Test fun swipeActionIsSaved() {
@@ -395,7 +451,8 @@ internal class BehaviourTest : Stage() {
         val g = graph()
         schedule(g, "Happy birthday")
         show { SendingScreen(g, {}) }
-        tap("Happy birthday")
+        rule.onNodeWithText("Happy birthday", substring = true).performScrollTo().performClick()
+        rule.waitForIdle()
         tapOnTop("Do not send")
         assertTrue(runBlocking { g.composer.scheduled().first() }.isEmpty())
     }
@@ -405,7 +462,8 @@ internal class BehaviourTest : Stage() {
         schedule(g, "Happy birthday")
         val before = runBlocking { g.composer.scheduled().first() }.single().sendAt!!
         show { SendingScreen(g, {}) }
-        tap("Happy birthday")
+        rule.onNodeWithText("Happy birthday", substring = true).performScrollTo().performClick()
+        rule.waitForIdle()
         tapOnTop("Change the time")
         // The first ready time is today at six in the evening.
         rule.onAllNodesWithText("6:00 PM", substring = true).onFirst().performClick()
@@ -662,6 +720,26 @@ internal class BehaviourTest : Stage() {
         tap("Sign out")
         assertNull(g.backup.flow.value.driveAccount)
         rule.onNodeWithText("Backups on Google Drive").assertDoesNotExist()
+    }
+
+    private fun restoreWithoutNetwork(settings: AppSettings) {
+        val g = SpiedGraph(graph(settings)).also { it.backup.twoPhones(); it.backup.unreadable = BackupError.NO_NETWORK }
+        show { BackupScreen(g, {}) }
+        tap("Restore a backup")
+        tapOnTop("Google Drive")
+        rule.onNodeWithText("Galaxy A54", substring = true).performClick()
+    }
+
+    @Test fun driveRestoreAllowsMobileDataWhenWifiOnlyIsOff() {
+        restoreWithoutNetwork(used.copy(backup = used.backup.copy(wifiOnly = false, toDrive = false)))
+        rule.onNodeWithText("No internet connection").assertIsDisplayed()
+        rule.onNodeWithText("No Wi-Fi connection").assertDoesNotExist()
+    }
+
+    @Test fun driveRestoreUsesTheWifiSettingEvenWhenDriveBackupIsOff() {
+        restoreWithoutNetwork(AppSettings(startDone = true))
+        rule.onNodeWithText("No Wi-Fi connection").assertIsDisplayed()
+        rule.onNodeWithText("No internet connection").assertDoesNotExist()
     }
 
     @Test fun aNewPhoneRestoresFromDriveWithoutTurningABackupOn() {
@@ -938,6 +1016,16 @@ internal class BehaviourTest : Stage() {
         assertEquals(listOf(BackupTarget.LOCAL_FILE, BackupTarget.GOOGLE_DRIVE), g.backup.targets)
     }
 
+    @Test fun switchingDriveOffWhileSavingLocallySkipsTheSecondPlace() {
+        val g = SpiedGraph(graph(used)).also { it.backup.signedIn() }
+        show { BackupScreen(g, {}) }
+        tap("Back up now")
+        runBlocking { g.settings.update { it.copy(backup = it.backup.copy(toDrive = false)) } }
+        g.backup.finish(at = g.clock.now())
+        rule.waitForIdle()
+        assertEquals(listOf(BackupTarget.LOCAL_FILE), g.backup.targets)
+    }
+
     @Test fun aFirstFolderSavesTheQuestionForOne() {
         val g = SpiedGraph(graph()).also { it.backup.firstFolder = "Documents/Messages" }
         show { BackupScreen(g, {}) }
@@ -1008,6 +1096,28 @@ internal class BehaviourTest : Stage() {
         rule.waitForIdle()
         rule.onNodeWithText("321").assertIsDisplayed()
         rule.onNodeWithText("Back up every day").assertDoesNotExist()
+    }
+
+    @Test fun cancelledFileJobsHaveNoSuccessToShow() {
+        val g = SpiedGraph(graph())
+        lateinit var jobs: BackupJobs
+        show { jobs = rememberBackupJobs(g, rememberPageState(g)) }
+        runBlocking {
+            assertNull(jobs.fileResult<Unit> { throw kotlinx.coroutines.CancellationException() })
+            assertNull(jobs.fileResult<ImportResult> { throw kotlinx.coroutines.CancellationException() })
+            assertEquals(Unit, jobs.fileResult { Unit })
+            val done = ImportResult(0, 0, 0)
+            assertEquals(done, jobs.fileResult { done })
+        }
+    }
+
+    @Test fun aRestoreSummaryWarnsAboutUnreadablePictures() {
+        val g = SpiedGraph(graph(withFolder)).also { it.backup.open.value = ImportResult(5, 1, 0) }
+        show { BackupScreen(g, {}) }
+        tap("Continue")
+        g.backup.restored(ImportResult(321, 4, 0, incompletePictures = 2))
+        rule.waitForIdle()
+        rule.onNodeWithText("Some pictures could not be read", substring = true).assertExists()
     }
 
     @Test fun aStoppedRestoreKeepsTheChoiceAboutTheLook() {
@@ -1150,6 +1260,32 @@ internal class BehaviourTest : Stage() {
                 if (!later) answer()
             }
         }
+    }
+
+    @Test fun settingsFileWithLocksWarnsBeforeImport() {
+        val base = graph()
+        val attempts = mutableListOf<Boolean>()
+        val g = object : AppGraph by base {
+            override val backup = object : BackupRepository by base.backup {
+                override suspend fun importSettings(uri: String, allowLock: Boolean): SettingsImport {
+                    attempts += allowLock
+                    return if (allowLock) SettingsImport.IMPORTED else SettingsImport.CONFIRM_LOCK
+                }
+            }
+        }
+        show(check = SaidYes(ready = false)) {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides Files()) { BackupScreen(g, {}) }
+        }
+        rule.onNode(hasText("Import") or hasText("Import messages")).performScrollTo().performClick()
+        rule.waitForIdle()
+        tapOnTop("Settings file")
+        rule.onNodeWithText("This phone has no screen lock", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Open settings").assertIsDisplayed()
+        assertEquals(listOf(false), attempts)
+        shoot("settings_import_lock")
+        tapOnTop("Restore")
+        assertEquals(listOf(false, true), attempts)
+        rule.onNodeWithText("Settings imported").assertExists()
     }
 
     @Test fun anErrorOfAnImportOpensImportAgainAndKeepsTheStoppedRestore() {
@@ -1458,6 +1594,14 @@ internal class BehaviourTest : Stage() {
         tap("Privacy policy")
         rule.onNodeWithText("There is no account, no advertising", substring = true).assertExists()
         rule.onNodeWithText("Open on the web").assertDoesNotExist()
+    }
+
+    @Test fun offlinePolicyOmitsDriveButKeepsLocalDataDisclosures() {
+        show { Policy(null, online = false) }
+        rule.onNodeWithText("This version has no internet permission.").assertExists()
+        rule.onNodeWithText("Google Drive", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Google handles sign-in", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Messages stay in Android", substring = true).assertExists()
     }
 
     @Test fun aPhoneThatDoesNotCountSaysNothing() {

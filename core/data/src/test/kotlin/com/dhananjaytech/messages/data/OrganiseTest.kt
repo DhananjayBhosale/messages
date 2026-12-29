@@ -349,4 +349,75 @@ class OrganiseTest : DataTest() {
         data.conversations.apply(setOf(id), ConversationAction.UNARCHIVE)
         assertEquals(listOf(id), inbox(CategoryId.SPAM).map { it.id })
     }
+
+    @Test fun aChatWithOnlyADraftKeepsItsPerson() = test {
+        phone.sms("+919000041001", "hello", NOW)
+        data.syncer.sync()
+        val id = chat("+919000041001").id
+        data.drafts.save(id, Draft("on my way"))
+        data.conversations.apply(setOf(id), ConversationAction.DELETE)
+        later(MIN)
+        data.conversations.apply(setOf(id), ConversationAction.DELETE_FOREVER)
+        assertEquals(0, phone.count())
+        assertEquals(listOf("+919000041001"), assertNotNull(data.conversations.now(id)).participants.map { it.address })
+        data.rebuildIndex()
+        val left = assertNotNull(data.conversations.now(id))
+        assertEquals(listOf("+919000041001"), left.participants.map { it.address })
+        assertEquals("on my way", left.draft)
+    }
+
+    @Test fun undoOfUnarchiveLeavesAChatWithANewMessageInTheInbox() = test {
+        phone.sms("+919000041001", "hello", NOW - DAY)
+        phone.sms("+919000041002", "hi", NOW - DAY)
+        data.syncer.sync()
+        val ids = inbox().mapTo(HashSet()) { it.id }
+        data.conversations.apply(ids, ConversationAction.ARCHIVE)
+        clock.time += MIN
+        data.conversations.apply(ids, ConversationAction.UNARCHIVE)
+        data.arrival(Ref(Source.SMS, phone.sms("+919000041001", "are you there?", NOW + MIN)))
+        undo()
+        assertEquals(listOf("+919000041001"), inbox().map { it.title })
+        assertEquals(listOf("+919000041002"), inbox(folder = Folder.ARCHIVE).map { it.title })
+    }
+
+    @Test fun theBinCountsTheDaysOfTheMessageThatGoesFirst() = test {
+        phone.sms("+919000041001", "old", NOW - 2 * DAY)
+        phone.sms("+919000041001", "new", NOW - DAY)
+        data.syncer.sync()
+        val id = chat("+919000041001").id
+        val (old, new) = texts(chat("+919000041001")).sortedBy { it.at }
+        data.messages.apply(setOf(old.id), MessageAction.DELETE)
+        later(5 * DAY)
+        data.messages.apply(setOf(new.id), MessageAction.DELETE)
+        data.drafts.save(id, Draft("half"))
+        val bin = inbox(folder = Folder.BIN).single()
+        assertEquals("new", bin.last!!.body)
+        assertEquals(NOW, bin.binnedAt)
+        assertNull(bin.draft)
+        assertEquals("half", inbox().single().draft)
+    }
+
+    @Test fun aDeletedTabLeavesNoChatBehind() = test {
+        phone.sms("+919000041001", "I wrote this", NOW, type = 2)
+        data.syncer.sync()
+        data.categories.save(school)
+        val draft = data.conversations.findOrCreate(listOf("+919000041002"))
+        data.drafts.save(draft, Draft("half"))
+        data.conversations.move(inbox().mapTo(HashSet()) { it.id }, school.id, always = false)
+        assertEquals(2, inbox(school.id).size)
+        data.categories.delete(school.id)
+        assertEquals(listOf(CategoryId.PERSONAL, CategoryId.PERSONAL), inbox().map { it.category })
+        undo()
+        assertEquals(2, inbox(school.id).size)
+    }
+
+    @Test fun anOldChatThatGoesToSpamIsNewThere() = test {
+        phone.sms("VM-HDFCBK-P", "Big sale on cards", NOW - 9 * DAY)
+        data.syncer.sync()
+        data.conversations.apply(setOf(chat("HDFC Bank", CategoryId.OFFERS).id), ConversationAction.SPAM)
+        assertEquals(1, data.spam.blockedSince(NOW - DAY).first().size)
+        data.conversations.apply(setOf(inbox(CategoryId.SPAM).single().id), ConversationAction.NOT_SPAM)
+        data.conversations.apply(setOf(chat("HDFC Bank", CategoryId.OFFERS).id), ConversationAction.BLOCK)
+        assertEquals(1, data.spam.blockedSince(NOW - DAY).first().size)
+    }
 }

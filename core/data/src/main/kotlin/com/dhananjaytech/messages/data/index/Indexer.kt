@@ -148,7 +148,7 @@ class Indexer(
      * the index writes the batch before. [quietly] = nobody waits for it: two cores, and everything else goes first. [said] = what the model read, for one message.
      * [arrived] = new messages, and [loadThreads] did not run just before.
      */
-    suspend fun analyse(list: List<RawMessage>, quietly: Boolean = false, said: Said? = null, arrived: Boolean = false, history: Boolean = false): List<Ready> {
+    suspend fun analyse(list: List<RawMessage>, quietly: Boolean = false, said: Said? = null, arrived: Boolean = false, history: Boolean = false, unplaced: (RawMessage, List<String>?) -> Unit = { _, _ -> }): List<Ready> {
         if (list.isEmpty()) return emptyList()
         // An incoming picture can have an old thread number and a new set of recipients, even with the same sender.
         val pictures = list.filter { it.source == Source.MMS && !it.outgoing && (it.waiting == null || it.body.isNotEmpty() || it.parts.isNotEmpty()) }
@@ -156,8 +156,11 @@ class Indexer(
         val people = peopleOf(list.mapTo(HashSet()) { it.threadId to it.address }, arrived && pictures.isEmpty())
         val view = view()
         val unresolved = pictures.filterNot { raw ->
-            val members = fresh[raw.threadId] ?: return@filterNot false
+            // Android has the message, and no chat for it any more: then only its sender counts, as for a text.
+            val members = fresh[raw.threadId] ?: return@filterNot history && fresh.isNotEmpty() && people(raw.threadId).isNullOrEmpty()
             if (history && members.size == 1 && raw.recipients.isEmpty() && raw.address.isNotBlank()) return@filterNot true
+            // Without From nobody knows more than Android's chat says.
+            if (history && raw.address.isBlank() && members.size == 1) return@filterNot true
             // Old imports sometimes have only From. Keep an existing group when Android lists it with no numbers.
             // Never supply those cached recipients to a live notification or its Reply button.
             if (history && members.isEmpty() && raw.recipients.isEmpty()) {
@@ -167,9 +170,11 @@ class Indexer(
             val keys = members.map { senders.chat(it) }.toSet()
             val sender = senders.chat(raw.address)
             val to = raw.recipients.map { senders.chat(it) }.toSet() - sender
-            // At most one address (this phone) is absent from the thread.
-            sender in keys && (to.isEmpty() || (keys - sender).all { it in to } && (to - keys).size <= 1)
+            // At most one address (this phone) is absent from the thread. An old one can be in the chat of its sender alone, or name
+            // two numbers of this phone: it is shown where Android has it, because nobody is in that chat who did not get it.
+            sender in keys && (to.isEmpty() || (keys - sender).all { it in to } && (history || (to - keys).size <= 1))
         }.toSet()
+        for (raw in unresolved) unplaced(raw, fresh[raw.threadId])
         return onCores(if (unresolved.isEmpty()) list else list.filterNot { it in unresolved }, quietly) { raw ->
             val saved = isSaved(raw.address, view.contacts)
             val insight = if (raw.outgoing) null else read(raw.address, raw.body, raw.at, saved, said?.text)
@@ -198,8 +203,8 @@ class Indexer(
      * What the rules say, joined with [reading], the model's own answer when there is one. [ahead] = for the notification
      * of a new message; its index takes the reading of the rules over.
      */
-    private fun read(address: String, body: String, at: Long, saved: Boolean, reading: String?, ahead: Boolean = false): SmsInsight? = runCatching {
-        val input = SmsInput(address, body, at, saved, region(), clock.zone)
+    private fun read(address: String, body: String, at: Long, saved: Boolean, reading: String?, ahead: Boolean = false, zone: String = clock.zone): SmsInsight? = runCatching {
+        val input = SmsInput(address, body, at, saved, region(), zone)
         val rules = if (!ahead) handedOver.remove(input) ?: intel.analyze(input)
         else (if (reading == null) null else handedOver.get(input)) ?: intel.analyze(input).also { handedOver.put(input, it) }
         val model = readingOf(reading, body)
@@ -498,7 +503,7 @@ class Indexer(
      * only the reading is written.
      * Call inside [change], and then [settleFacts].
      */
-    suspend fun replace(list: List<Again>, all: Boolean = false, words: Boolean = all): Int {
+    suspend fun replace(list: List<Again>, all: Boolean = false, words: Boolean = all, zones: Map<Long, String> = emptyMap()): Int {
         val view = View(sorter(), money.fixes(), contacts.all())
         val here = list.map { it.seen.row }.chunked(500).flatMap { messages.byRows(it) }.associateBy { it.row }
         val entries = here.keys.chunked(500).flatMap { db.money().stored(it) }.associateBy { it.row }
@@ -508,6 +513,7 @@ class Indexer(
         val texts = ArrayList<MessageRow>()
         val money = ArrayList<MoneyRow>()
         val noMoney = ArrayList<Long>()
+        val told = ArrayList<Triple<MessageRow, SmsInsight?, MoneyRow?>>()
         for (one in list) {
             // The user may have changed a mark while the engine was reading.
             val stored = here[one.seen.row] ?: continue
@@ -535,9 +541,10 @@ class Indexer(
                 if (entry != null) money += entry else noMoney += row.row
             }
             this.money.account(row, entry, one.insight)
-            reminders.store(row, one.insight, entry, again = true)
+            told += Triple(row, one.insight, entry)
         }
         if (updated.isNotEmpty()) messages.update(updated)
+        for ((row, insight, entry) in told) reminders.store(row, insight, entry, again = true, zone = zones[row.fingerprint])
         if (readings.isNotEmpty()) messages.setReadings(readings)
         writeText(texts)
         if (money.isNotEmpty()) db.money().put(money)
@@ -615,13 +622,13 @@ class Indexer(
     suspend fun writeTextOfOutbox() = writeText(messages.outboxRows())
 
     /** [said] = what the model read just now, by row. The others are joined with the reading that they have. */
-    suspend fun analyseRows(rows: List<MessageRow>, quietly: Boolean = false, said: Map<Long, Said> = emptyMap()): List<Again> {
+    suspend fun analyseRows(rows: List<MessageRow>, quietly: Boolean = false, said: Map<Long, Said> = emptyMap(), zones: Map<Long, String> = emptyMap()): List<Again> {
         val known = peopleOf(rows.mapTo(HashSet()) { it.threadId to it.address })
         val view = view()
         return onCores(rows, quietly) { row ->
             val now = said[row.row]
             val saved = isSaved(row.address, view.contacts)
-            val insight = if (row.outgoing) null else read(row.address, row.body, row.at, saved, now?.text ?: row.modelReading)
+            val insight = if (row.outgoing) null else read(row.address, row.body, row.at, saved, now?.text ?: row.modelReading, zone = zones[row.fingerprint] ?: clock.zone)
             val people = known(row.threadId)
             val chat = if (row.source == Source.OUTBOX) row.chat else senders.chat(row.address, people.orEmpty())
             val next = if (people == null || (row.outgoing && !Senders.isOneChat(chat))) null else derive(row.with(now), insight, chat, view.sorter, view.fixes, null)
@@ -664,10 +671,10 @@ class Indexer(
 
     /** Money and reminders of these rows, again. For corrections. Call inside [change]. */
     suspend fun facts(rows: List<MessageRow>) {
-        val wasPayment = HashSet<Long>()
+        val was = HashMap<Long, MoneyRow>()
         val recount = ArrayList<MessageRow>()
         rows.map { it.row }.chunked(500).forEach { part ->
-            db.money().stored(part).forEach { money.touch(it); wasPayment += it.row }
+            db.money().stored(part).forEach { money.touch(it); was[it.row] = it }
         }
         val entries = ArrayList<MoneyRow>()
         val none = ArrayList<Long>()
@@ -676,7 +683,9 @@ class Indexer(
             val entry = money.entryOf(row, insight)
             if (entry == null) none += row.row else entries += entry.also(money::touch)
             // A learned rule can remove or restore entries on other accounts without a direct correction.
-            if ((row.row in wasPayment) != (entry != null) || money.fixes().of(row.fingerprint)?.notMoney == true) recount += row
+            // Another amount can leave a card open that this payment had paid.
+            val old = was[row.row]
+            if (old?.amount != entry?.amount || old?.incoming != entry?.incoming || money.fixes().of(row.fingerprint)?.notMoney == true) recount += row
             money.account(row, entry, insight)
             reminders.store(row, insight, entry, again = true)
         }

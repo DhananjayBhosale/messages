@@ -2,6 +2,7 @@ package com.dhananjaytech.messages.backup.exchange
 
 import com.dhananjaytech.messages.backup.format.isHalfCharacter
 import com.dhananjaytech.messages.backup.format.isMedia
+import com.dhananjaytech.messages.backup.store.MMS_FETCHED
 import com.dhananjaytech.messages.backup.store.MessageStore
 import com.dhananjaytech.messages.backup.store.SmsRecord
 import com.dhananjaytech.messages.backup.store.StoredMms
@@ -49,6 +50,7 @@ internal class XmlExport(private val store: MessageStore, private val pictures: 
             "sub" to mms.subject, "sub_cs" to mms.subjectCharset, "read" to flag(mms.read), "seen" to 1, "m_id" to mms.messageId,
             "m_type" to mms.messageType, "m_size" to mms.size, "m_cls" to mms.messageClass, "tr_id" to mms.transactionId, "v" to mms.version,
             "pri" to mms.priority, "text_only" to flag(mms.textOnly), "locked" to flag(mms.locked), "date_sent" to mms.dateSent, "sub_id" to (mms.subId ?: -1),
+            "st" to MMS_FETCHED.takeIf { mms.delivered },
         )
         text(">\n<parts>\n")
         mms.parts.forEachIndexed { index, part ->
@@ -58,7 +60,7 @@ internal class XmlExport(private val store: MessageStore, private val pictures: 
                 "fn" to part.fileName, "cid" to part.contentId, "cl" to part.contentLocation, "text" to part.text,
             )
             if (part.text == null && (pictures || !part.contentType.isMedia())) {
-                store.openPart(stored.partIds[index])?.use { bytes ->
+                store.openPartOrNull(stored.partIds[index])?.use { bytes ->
                     text(" data=\"")
                     // Closing the encoder writes the last letters; the file itself must stay open.
                     Base64.getEncoder().wrap(object : FilterOutputStream(out) {

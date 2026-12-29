@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -115,11 +116,21 @@ internal fun EditFields(graph: AppGraph, form: EditForm, now: Long, clock: () ->
         Chips { Repeat.entries.forEach { each -> ChoiceChip(stringResource(each.label()), form.repeat == each, { form.repeat = each }) } }
     }
     if (!start.isNew && !start.reminder.done) Field(stringResource(R.string.plan_snooze)) {
-        val choices = snoozes(now, dates)
+        // "1 hour" counts from the tap: the form can be open for long.
+        var from by remember { mutableLongStateOf(now) }
+        val choices = snoozes(from, dates)
         Chips {
-            val other = form.snooze?.takeIf { it > now && choices.none { (_, at) -> at == it } }
+            val other = form.snooze?.takeIf { it > from && choices.none { (_, at) -> at == it } }
             if (other != null) ChoiceChip(dates.dayAndTime(other, today), true, { form.snooze = null }, many = true)
-            choices.forEach { (name, at) -> ChoiceChip(stringResource(name), form.snooze == at, { form.snooze = if (form.snooze == at) null else at }, many = true) }
+            choices.forEach { (name, at) ->
+                ChoiceChip(stringResource(name), form.snooze == at, {
+                    if (form.snooze == at) form.snooze = null
+                    else {
+                        from = clock()
+                        form.snooze = snoozes(from, dates).firstOrNull { it.first == name }?.second ?: at.takeIf { it > from }
+                    }
+                }, many = true)
+            }
             ChoiceChip(stringResource(R.string.plan_other_time), false, { asking = "snooze" }, icon = LineIcons.Clock.ref, many = true)
         }
     }
@@ -130,7 +141,7 @@ internal fun EditFields(graph: AppGraph, form: EditForm, now: Long, clock: () ->
         "alert" -> TimeSheet(stringResource(R.string.plan_alert), LocalTime.of(form.alertMinute / 60, form.alertMinute % 60), { form.setAlertTime(it.hour * 60 + it.minute) }, { asking = null }, dates.is24Hour)
         "snooze" -> {
             val until = stringResource(R.string.plan_snooze_until)
-            WhenSheet(stringResource(R.string.plan_snooze), form.snooze ?: (now + 3_600_000), clock, { until.format(it) }, { form.snooze = it }, { asking = null }, dates.zone, dates.is24Hour)
+            WhenSheet(stringResource(R.string.plan_snooze), form.snooze ?: (clock() + 3_600_000), clock, { until.format(it) }, { form.snooze = it }, { asking = null }, dates.zone, dates.is24Hour)
         }
     }
 }

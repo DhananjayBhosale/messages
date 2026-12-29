@@ -11,7 +11,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dhananjaytech.messages.design.component.AppCard
 import com.dhananjaytech.messages.design.component.AppSheet
 import com.dhananjaytech.messages.design.component.Avatar
@@ -24,10 +23,8 @@ import com.dhananjaytech.messages.design.component.ref
 import com.dhananjaytech.messages.design.text.rememberTimes
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
-import com.dhananjaytech.messages.model.ConversationFilter
 import com.dhananjaytech.messages.model.settings.SwipeAction
 import com.dhananjaytech.messages.model.settings.SwipeSettings
-import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun SwipesPage(graph: AppGraph, back: () -> Unit, modifier: Modifier) {
@@ -70,16 +67,15 @@ private fun ActionSheet(right: Boolean, chosen: SwipeAction, onPick: (SwipeActio
     }
 }
 
-/** The newest chat of the inbox, so the try-out looks like the real list. An invented one when there is none. */
+/** An invented message: a real one could be a code or a payment behind a lock. */
 @Composable
 private fun SampleRow(graph: AppGraph, use24Hour: Boolean?) {
-    val chat by remember(graph) { graph.conversations.top(ConversationFilter(), 1).map { it.firstOrNull() } }.collectAsStateWithLifecycle(null)
     val times = rememberTimes(graph.clock, use24Hour)
-    val name = chat?.title ?: stringResource(R.string.settings_sample_name)
+    val name = stringResource(R.string.settings_sample_name)
     MessageRow(
-        name, AnnotatedString(chat?.last?.body ?: stringResource(R.string.settings_sample_message)),
-        times.time(chat?.last?.at ?: graph.clock.now()), leading = { Avatar(name, size = AppTheme.sizes.avatar) }, onClick = {},
-        unread = chat?.unreadCount ?: 1,
+        name, AnnotatedString(stringResource(R.string.settings_sample_message)),
+        times.time(graph.clock.now()), leading = { Avatar(name, size = AppTheme.sizes.avatar) }, onClick = {},
+        unread = 1,
     )
 }
 

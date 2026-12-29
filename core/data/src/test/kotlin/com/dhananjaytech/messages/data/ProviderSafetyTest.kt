@@ -33,6 +33,31 @@ class ProviderSafetyTest : DataTest() {
         }
     }
 
+    @Test fun whatLeavesTheBinIsReportedAlsoWithUndo() = test {
+        val ref = Ref(Source.SMS, phone.sms(sender, "Wait", NOW))
+        data.syncer.sync()
+        val ids = setOf(data.messageId(ref))
+        for (back in listOf<suspend () -> Unit>({ data.undo.undo(assertNotNull(data.undo.pending.value).id) }, { data.messages.apply(ids, MessageAction.RESTORE) })) coroutineScope {
+            data.messages.apply(ids, MessageAction.DELETE)
+            val event = async(start = CoroutineStart.UNDISPATCHED) { data.conversations.restored.first() }
+            back()
+            assertEquals(listOf(ref), kotlinx.coroutines.withTimeout(5_000) { event.await() })
+        }
+    }
+
+    @Test fun undoOfRestoreReportsThatItIsInTheBinAgain() = test {
+        val ref = Ref(Source.SMS, phone.sms(sender, "Wait", NOW))
+        data.syncer.sync()
+        val ids = setOf(data.messageId(ref))
+        data.messages.apply(ids, MessageAction.DELETE)
+        data.messages.apply(ids, MessageAction.RESTORE)
+        coroutineScope {
+            val event = async(start = CoroutineStart.UNDISPATCHED) { data.conversations.binned.first() }
+            data.undo.undo(assertNotNull(data.undo.pending.value).id)
+            assertEquals(listOf(ref), kotlinx.coroutines.withTimeout(5_000) { event.await() })
+        }
+    }
+
     @Test fun groupContentWaitsForVerifiedPeopleAndRecoversOnFirstResolution() = test {
         val thread = phone.thread(sender, friend)
         val id = phone.mms(sender, "Private", NOW / 1000, thread)
@@ -44,6 +69,24 @@ class ProviderSafetyTest : DataTest() {
         phone.refuses = null
         data.syncer.sync()
         assertEquals(setOf(sender, friend), inbox().single().participants.map { it.address }.toSet())
+    }
+
+    /** Another SMS app wrote these: the message names more people than its chat has, or no sender. */
+    @Test fun oldPicturesAreShownInTheChatThatAndroidHasThemIn() = test {
+        fun to(id: Long, vararg people: String) = people.forEach { phone.db.execSQL("INSERT INTO addr VALUES($id, '$it', 151)") }
+        val own = "+919000000091"
+        val second = "+919000000092"
+        to(phone.mms(sender, "To many", NOW / 1000 - 30, phone.thread(sender)), own, friend, other)
+        to(phone.mms(friend, "To both my numbers", NOW / 1000 - 20, phone.thread(friend, other)), own, second, other)
+        val nameless = phone.mms(other, "No sender", NOW / 1000 - 10, phone.thread(other))
+        phone.db.execSQL("DELETE FROM addr WHERE mid=$nameless")
+        to(nameless, own)
+        to(phone.mms("+919000000004", "No chat", NOW / 1000 - 5, thread = 999), own)
+        assertTrue(data.syncer.sync())
+        assertEquals(
+            setOf(setOf(sender) to "To many", setOf(friend, other) to "To both my numbers", setOf(other) to "No sender", setOf("+919000000004") to "No chat"),
+            inbox().map { chat -> chat.participants.map { it.address }.toSet() to chat.last?.body }.toSet(),
+        )
     }
 
     @Test fun aReusedThreadCannotSupplyAFormerParticipantWhenRefreshFails() = test {

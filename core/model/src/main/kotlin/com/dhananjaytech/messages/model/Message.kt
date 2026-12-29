@@ -91,6 +91,10 @@ data class SendRequest(
     val unsigned: Boolean = false,
     /** What the page said at the tap about a message to several people: true = one group MMS, false = one SMS to each. Null = as the setting says. */
     val asGroup: Boolean? = null,
+    /** The numbers as the user wrote or chose them for this message. They add a missing country and never another person. */
+    val to: List<String> = emptyList(),
+    /** The id of a message that was written outside a chat. The outbox remembers it in the same step, see [ComposerRepository.wasSent]. */
+    val session: String? = null,
 )
 
 /** Shown under the text field while typing. */

@@ -1,5 +1,6 @@
 package com.dhananjaytech.messages.design
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -10,6 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -38,6 +43,7 @@ class SwipeRowTest {
 
     private var read = 0
     private var archived = 0
+    private var opened = 0
     private var enabled by mutableStateOf(true)
     private var label by mutableStateOf("Read")
     private val row get() = rule.onNodeWithTag("row")
@@ -50,7 +56,7 @@ class SwipeRowTest {
                 SwipeRow(
                     SwipeAction(label, LineIcons.MailOpen, Color.Blue) { read++; label = "Unread" },
                     SwipeAction("Archive", LineIcons.Archive, Color.Green, removes = !kept) { archived++ }, Modifier.testTag("row"), enabled,
-                ) { Box(Modifier.testTag("inside").fillMaxWidth().height(72.dp)) }
+                ) { Box(Modifier.testTag("inside").fillMaxWidth().height(72.dp).clickable { opened++ }) }
             }
         }
         rule.mainClock.autoAdvance = false
@@ -143,6 +149,73 @@ class SwipeRowTest {
         assertTrue("it slid away: ${x()}", x() < -700f)
         frames(80)
         assertEquals(0f, x(), 0.5f)
+        assertEquals(1, archived)
+    }
+
+    /** The store may need longer than the slide: the row must not come back in between. */
+    @Test fun aRemovedRowGoesOnAtOnceAndWaitsOutOfSight() {
+        show(kept = false)
+        pull(-150f)
+        val held = x()
+        row.performTouchInput { up() }
+        frames(2)
+        assertTrue("it goes on at once: $held ${x()}", x() < held - 8f)
+        var last = x()
+        repeat(9) { frames(1); assertTrue("never back: $last ${x()}", x() <= last); last = x() }
+        repeat(50) { frames(1); assertTrue("out of sight at $it: ${x()}", x() < -700f) }
+        assertEquals(1, archived)
+    }
+
+    @Test fun aQuickFingerThrowsTheRowAsFastAsItMoves() {
+        show(kept = false)
+        row.performTouchInput { down(center) }
+        repeat(6) { row.performTouchInput { moveBy(Offset(-40f, 0f), 8) } }
+        frames(1)
+        val held = x()
+        row.performTouchInput { up() }
+        frames(2)
+        // 5 px in a millisecond.
+        assertTrue("it keeps the speed of the finger: ${held - x()}", held - x() in 60f..200f)
+        frames(8)
+        assertTrue("${x()}", x() < -700f)
+        assertEquals(1, archived)
+    }
+
+    @Test fun aTouchOnALeavingRowDoesNotRunItsActionAgain() {
+        show(kept = false)
+        pull(-150f)
+        row.performTouchInput { up() }
+        frames(3)
+        row.performTouchInput { down(center) }
+        repeat(6) { row.performTouchInput { moveBy(Offset(60f, 0f)) }; frames(1) }
+        row.performTouchInput { up() }
+        frames(4)
+        assertTrue("it still leaves: ${x()}", x() < -700f)
+        assertEquals(1, archived)
+        assertEquals(0, read)
+    }
+
+    @Test fun aLeavingRowOpensNothingUntilItComesBack() {
+        show(kept = false)
+        fun actions() = row.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty()
+        // Not the unmerged tree: that one also has what is hidden from TalkBack.
+        fun forTalkBack() = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().size
+        assertEquals(2, actions().size)
+        assertEquals(1, forTalkBack())
+        pull(-150f)
+        row.performTouchInput { up() }
+        frames(2)
+        assertTrue("a part is still on the screen: ${x()}", x() in -700f..-200f)
+        row.performTouchInput { click(Offset(20f, centerY)) }
+        frames(1)
+        assertEquals("a tap", 0, opened)
+        assertEquals("TalkBack", 0, forTalkBack() + actions().size)
+        frames(100)
+        assertEquals("the list has kept it", 0f, x(), 0.5f)
+        row.performTouchInput { click(Offset(20f, centerY)) }
+        frames(1)
+        assertEquals(1, opened)
+        assertEquals(2, actions().size)
         assertEquals(1, archived)
     }
 }

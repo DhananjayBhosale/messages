@@ -118,7 +118,8 @@ internal fun RemindersPage(graph: AppGraph, nav: RemindersNav, modifier: Modifie
                     val scrollHome = rememberScrollToStart(current)
                     DockLink(
                         current, onScrolled,
-                        DockButton(LineIcons.Plus, newReminder) { add(agenda.sync.selected.takeIf { tab == 0 && it != ui.today }) },
+                        if (tab == 0 && agenda.agenda.isEmpty && ui.reading == null) null
+                        else DockButton(LineIcons.Plus, newReminder) { add(agenda.sync.selected.takeIf { tab == 0 && it != ui.today }) },
                     ) { motion ->
                         if (tab == 0) agenda.sync.top(ui.today, agenda.map, motion, scrollHome) else scrollHome(motion)
                     }

@@ -77,6 +77,7 @@ internal object Queries {
         q.category?.takeIf { it != CategoryId.ALL }?.let { where += "category = ?"; args += it.value }
         if (q.sim != SimFilter.All) { where += "sim = ?"; args += q.sim.key() }
         q.conversationId?.let { where += "conversation = ?"; args += it.value }
+        q.groupKey?.let { where += "chat = ?"; args += it }
         q.from?.let { where += "at >= ?"; args += it }
         q.until?.let { where += "at < ?"; args += it }
         q.minAmount?.let { where += "amount >= ? AND currency = ?"; args += it.minor; args += it.currency }

@@ -115,7 +115,6 @@ Vijay Sales | Shopping | vijay sales
 Decathlon | Shopping | decathlon
 IKEA | Shopping | ikea
 FirstCry | Shopping | firstcry
-Lenskart | Shopping | lenskart
 Westside | Shopping | westside
 Pantaloons | Shopping | pantaloons
 Shoppers Stop | Shopping | shoppers stop
@@ -132,7 +131,7 @@ Nike | Shopping | nike
 Adidas | Shopping | adidas
 Puma | Shopping | puma
 Apple | Shopping | apple store
-Amazon Pharmacy | Health | amazon pharmacy
+Amazon Pharmacy | Health | amazon pharmacy, amazonpharmacy*
 Mamaearth | Shopping | mamaearth
 Pepperfry | Shopping | pepperfry
 Urban Ladder | Shopping | urban ladder, urbanladder
@@ -142,7 +141,7 @@ Van Heusen | Shopping | van heusen, vanheusen
 Allen Solly | Shopping | allen solly, allensolly
 Wakefit | Shopping | wakefit
 - | Shopping | mcaffeine, beardo, sugar cosmetics, boat audio, nykaa man, westside trent, metro shoes, shopping
-- | Shopping | jewellers, jewellery, garments, textiles, fashion, electronics, mobiles, footwear, sarees, stores, store, mall, furniture, book depot, stationery, stationers, emporium, traders, boutique, collection, opticals, spectacles, hardware, toys
+- | Shopping | jewellers, jewellery, garments, textiles, fashion, electronics, mobiles, footwear, sarees, stores, store, mall, furniture, books, book depot, stationery, stationers, emporium, traders, boutique, collection, hardware, toys
 Apollo Pharmacy | Health | apollo pharmacy, apollo pharmacies, apollo 247, apollopharmacies, apollo247, apollo 24x7, apollo24x7, credpayapollo247
 Wellness Forever | Health | wellness forever, wellnessforever
 Apollo Hospitals | Health | apollo hospital, apollo hospitals, apollo clinic
@@ -151,6 +150,8 @@ PharmEasy | Health | pharmeasy*
 MedPlus | Health | medplus, medplusmart
 Netmeds | Health | netmeds*
 Practo | Health | practo
+Lenskart | Health | lenskart*
+Titan Eye+ | Health | titan eye, titan eyeplus, titan eye plus, titaneyeplus
 Dr Lal PathLabs | Health | lal pathlabs, drlalpathlabs
 Metropolis | Health | metropolis, metropolis healthcare, metropolis labs
 Thyrocare | Health | thyrocare
@@ -170,14 +171,15 @@ Star Health | Health | star health, starhealth, star health insurance, star heal
 Niva Bupa | Health | niva bupa, nivabupa, niva bupa health insurance
 Care Health | Health | care health insurance, carehealth, religare health
 - | Health | aditya birla health, aditya birla health insurance, health insurance, mediclaim, medical insurance, health policy, health checkup, health check-up
-- | Health | hospital, hospitals, clinic, pharmacy, medical, medicals, medicine, medicines, chemist, chemists, diagnostic, diagnostics, pathology, dental, dentist, doctor, nursing home, physiotherapy, gym, fitness, healthcare, eye care, clinics, pharmacies, doctors, nursing homes, polyclinic, maternity home, blood bank, pathlabs, x-ray, xray, ayurvedic, अस्पताल, हॉस्पिटल, मेडिकल, क्लिनिक, रुग्णालय, दवाखान, હોસ્પિટલ, મેડિકલ, হাসপাতাল, মেডিকেল, ফার্মেসি, ਹਸਪਤਾਲ, ਮੈਡੀਕਲ, மருத்துவமனை, மருந்தகம், ఆసుపత్రి, హాస్పిటల్, మెడికల్, ಆಸ್ಪತ್ರೆ, ಮೆಡಿಕಲ್, ആശുപത്രി, മെഡിക്കൽ
+- | Health | optician, opticians, opticals, optometrist, spectacles, eyewear, eyeglasses, optical store, optical house, optical centre, vision express, specsmakers, चश्मा, चष्मा, ऑप्टिकल, ऑप्टिकल्स, ऑप्टिशियन
+- | Health | hospital, hospitals, medico, medicos, clinic, pharmacy, medical, medicals, medicine, medicines, chemist, chemists, diagnostic, diagnostics, pathology, dental, dentist, doctor, nursing home, physiotherapy, gym, fitness, healthcare, eye care, clinics, pharmacies, doctors, nursing homes, polyclinic, maternity home, blood bank, pathlabs, x-ray, xray, ayurvedic, अस्पताल, हॉस्पिटल, मेडिकल, क्लिनिक, रुग्णालय, दवाखान, હોસ્પિટલ, મેડિકલ, হাসপাতাল, মেডিকেল, ফার্মেসি, ਹਸਪਤਾਲ, ਮੈਡੀਕਲ, மருத்துவமனை, மருந்தகம், ఆసుపత్రి, హాస్పిటల్, మెడికల్, ಆಸ್ಪತ್ರೆ, ಮೆಡಿಕಲ್, ആശുപത്രി, മെഡിക്കൽ
 Airtel | Bills | airtel
 Jio | Recharge | jio, jio prepaid, reliance jio
 Vi | Recharge | vodafone, vodafone idea
 BSNL | Recharge | bsnl
 - | Recharge | recharge, prepaid, topup, top-up, top up
 Tata Power | Bills | tata power, tatapower
-MSEDCL | Bills | msedcl, mahavitaran, mahadiscom
+MSEDCL | Bills | msedcl, mahavitaran, mahadiscom, महावितरण
 Adani Electricity | Bills | adani electricity
 BESCOM | Bills | bescom
 Mahanagar Gas | Bills | mahanagar gas
@@ -216,7 +218,7 @@ Simplilearn | Education | simplilearn
 Great Learning | Education | great learning
 Coding Ninjas | Education | coding ninjas
 Newton School | Education | newton school
-- | Education | school, college, university, tuition, classes, coaching, academy, institute, school fee, school fees, exam fee, exam fees, vidyalaya, vidyalay, education, library, books, स्कूल, विद्यालय, कॉलेज, शाळा, शाळेची, शाळेचे, महाविद्यालय, શાળા, કોલેજ, பள்ளி, கல்லூரி, పాఠశాల, కళాశాల, స్కూల్, স্কুল, কলেজ, বিদ্যালয়, ಶಾಲೆ, ಶಾಲಾ, ಕಾಲೇಜು, സ്കൂൾ, കോളേജ്, ਸਕੂਲ, ਕਾਲਜ, medical college, dental college, pharmacy college, playschool, preschool
+- | Education | school, dps, college, university, tuition, classes, coaching, academy, institute, school fee, school fees, exam fee, exam fees, vidyalaya, vidyalay, education, library, स्कूल, विद्यालय, कॉलेज, शाळा, शाळेची, शाळेचे, महाविद्यालय, શાળા, કોલેજ, பள்ளி, கல்லூரி, పాఠశాల, కళాశాల, స్కూల్, স্কুল, কলেজ, বিদ্যালয়, ಶಾಲೆ, ಶಾಲಾ, ಕಾಲೇಜು, സ്കൂൾ, കോളേജ്, ਸਕੂਲ, ਕਾਲਜ, medical college, dental college, pharmacy college, playschool, preschool
 Haldiram's | Food | haldiram's
 Bikanervala | Food | bikanervala, bikaner sweets
 - | Food | saravana bhavan, saravanaa bhavan, sangeetha veg, adyar ananda bhavan, a2b
@@ -273,3 +275,12 @@ Tata Capital | EMI/Loan | tata capital, tatacapital
 - | Business | merchant settlement, settlement, vendor payment, invoice payment, business payment, business transfer, client transfer, settlement credit
 - | Part-time Work | freelance, freelancer, freelancing, consulting fee, consulting fees, contract payment, gig payment, part-time, part time
 - | Cash | cash withdrawal, atm withdrawal, atm wdl, cash wdl, atm cash
+
+# More shops of SpendSense's list that people in India pay, and the shopping of a big shop's own grocery service.
+- | Food | taco bell, popeyes, tim hortons, krispy kreme, papa johns, papa john's, nando's, nandos, chili's, wendy's, cinnabon, costa coffee, auntie anne's, pret a manger, carl's jr, five guys, panda express
+- | Groceries | bb daily, bbdaily, amazon fresh, amazonfresh, amazon now, amazonnow, flipkart minutes, flipkartminutes*, flipkart grocery, flipkartgrocery*
+- | Shopping | marks & spencer, marks and spencer, crocs, skechers, sephora, miniso, ebay, aliexpress, shein, temu, under armour, lululemon, foot locker, bath & body works, charles & keith
+- | Travel | expedia, hotels.com, europcar, best western, crowne plaza, premier inn, hampton inn, sheraton, air arabia, air canada, air new zealand, flixbus, rent a car, rent-a-car, car rental, car rentals, bike rental, bike rentals
+- | Entertainment | disney+, disney plus, hbo max, crunchyroll, epic games, nintendo, roblox, playstation, ticketmaster, universal studios
+- | Education | chegg, skillshare, masterclass
+- | Bills | adobe, canva, icloud, openai, chatgpt, anthropic, github, godaddy, grammarly, dropbox, nordvpn, expressvpn, squarespace, starlink, google workspace, microsoft 365, hostinger

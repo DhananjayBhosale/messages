@@ -103,8 +103,13 @@ class StartShots : ScreenshotTest() {
     @Test fun stepImportLargeText() = page("start_step_import_large", 2, fontScale = 2f, graph = reading(), saved = onStep(Step.IMPORT))
 
     // "Restore a backup": where the backups are, then what the chosen file holds.
-    private fun restore(name: String, file: String?, mode: ThemeMode = ThemeMode.LIGHT, fontScale: Float = 1f, drive: Boolean = false) {
-        val graph = graph(mode, AllSet)
+    private fun restore(name: String, file: String?, mode: ThemeMode = ThemeMode.LIGHT, fontScale: Float = 1f, drive: Boolean = false, hasLock: Boolean = false) {
+        val plain = graph(mode, AllSet)
+        val graph = if (!hasLock) plain else object : AppGraph by plain {
+            override val backup = object : com.dhananjaytech.messages.model.BackupRepository by plain.backup {
+                override suspend fun prepareRestore(uri: String?, secret: String?) = plain.backup.prepareRestore(uri, secret)?.copy(hasLock = true)
+            }
+        }
         shot(name, night = mode != ThemeMode.LIGHT, fontScale = fontScale) {
             Themed(graph) {
                 val scope = rememberCoroutineScope()
@@ -125,6 +130,8 @@ class StartShots : ScreenshotTest() {
     @Test fun restoreFile() = restore("start_restore_sheet", "content://backups/phone.backup")
     @Test fun restoreFileDark() = restore("start_restore_sheet_dark", "content://backups/phone.backup", ThemeMode.DARK)
     @Test fun restoreFileLargerText() = restore("start_restore_sheet_130", "content://backups/phone.backup", fontScale = 1.3f)
+    /** Locks come with the settings, and this phone has no screen lock. */
+    @Test fun restoreLock() = restore("start_restore_lock", "content://backups/phone.backup", hasLock = true)
 
     @Test fun restoreDrive() = restore("start_restore_drive", null, drive = true)
     @Test fun restoreDriveDark() = restore("start_restore_drive_dark", null, ThemeMode.DARK, drive = true)

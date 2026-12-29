@@ -488,7 +488,7 @@ class ReviewTest {
 
     private fun mmsInbound(screen: ArrivalNotifier, index: suspend (StoredRef) -> Arrival? = ports::index) = MmsInbound(
         phone.journal, MmsStore(app), MmsFiles(app), radio, screen, index, {}, {}, mayDownload = { true }, ownNumber = { null },
-        sameNumber = { a, b -> a == b }, recovery = Recovery(phone.journal, alarms.recovery), scope = CoroutineScope(Dispatchers.IO), now = { phone.time }, bootCount = { 1 },
+        sameNumber = { a, b, _ -> a == b }, recovery = Recovery(phone.journal, alarms.recovery), scope = CoroutineScope(Dispatchers.IO), now = { phone.time }, bootCount = { 1 },
     )
 
     @Test fun `N5 - nothing can be shown - a picture message is never finished without a notification`() = runBlocking {

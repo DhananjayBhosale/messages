@@ -28,7 +28,7 @@ internal fun findLinks(body: String): List<TextLink> {
     if (web) for (m in lead.findAll(body) + bare.findAll(body)) {
         val text = m.value.trimEnd { it in trailing }
         if (text.length < 4) continue
-        val url = if (text.startsWith("http", ignoreCase = true)) text else "https://$text"
+        val url = if (text.startsWith("http://", ignoreCase = true) || text.startsWith("https://", ignoreCase = true)) text else "https://$text"
         val host = hostOf(url) ?: continue
         add(m.range.first until m.range.first + text.length, LinkKind.WEB, url, host)
     }
@@ -41,11 +41,11 @@ internal fun findLinks(body: String): List<TextLink> {
 }
 
 /**
- * The site a link really opens. A name before `@` is not the site, and letters of another alphabet that look like
+ * The site a link really opens. A name before `@` is not the site, for a browser a `\` ends the site like a `/`, and letters of another alphabet that look like
  * Latin ones come out as `xn--…`, so a fake name can be seen.
  */
 internal fun hostOf(url: String): String? {
-    val rest = url.substringAfter("://", "").substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@')
+    val rest = url.substringAfter("://", "").takeWhile { it !in "/\\?#" }.substringAfterLast('@')
     val host = runCatching { URI(url).host }.getOrNull() ?: rest.substringBefore(':')
     if (!host.contains('.')) return null
     return runCatching { IDN.toASCII(host) }.getOrDefault(host).lowercase()

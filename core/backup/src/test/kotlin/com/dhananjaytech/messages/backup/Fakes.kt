@@ -15,7 +15,6 @@ import com.dhananjaytech.messages.backup.format.FORMAT
 import com.dhananjaytech.messages.backup.format.FORMAT_VERSION
 import com.dhananjaytech.messages.backup.format.Manifest
 import com.dhananjaytech.messages.backup.format.MessageVisitor
-import com.dhananjaytech.messages.backup.format.isMedia
 import com.dhananjaytech.messages.backup.local.BackupFolder
 import com.dhananjaytech.messages.backup.local.FolderFile
 import com.dhananjaytech.messages.backup.store.Box
@@ -75,6 +74,9 @@ internal fun mms(n: Int, text: String = "Photo $n", id: String? = "mms-$n", with
     ),
 )
 
+/** So much of a broken picture can be read. */
+private const val HALF = 32 * 1024
+
 internal class FakeStore : MessageStore {
     val sms = linkedMapOf<Long, SmsRecord>()
     val mms = linkedMapOf<Long, MmsRecord>()
@@ -108,7 +110,18 @@ internal class FakeStore : MessageStore {
     override fun mms(id: Long) = counts().let { mms[id] }
     override fun copyNumber(ref: MessageRef) = if (ref.kind == MessageRef.Kind.SMS) before(sms, ref.id, MessageKey::of) else before(mms, ref.id, MessageKey::of)
     private fun <T> before(all: Map<Long, T>, id: Long, key: (T) -> Long) = all[id]?.let(key).let { mine -> all.count { it.key < id && key(it.value) == mine } }
-    override fun openPart(partId: Long): InputStream? = pictures[partId]?.inputStream()
+    /** The storage fails in the middle of every picture. */
+    var broken = false
+    /** Comes before each opening of a picture, and may throw. */
+    var onOpenPart: () -> Unit = {}
+    override fun openPart(partId: Long): InputStream? = pictures[partId]?.let { bytes ->
+        onOpenPart()
+        if (!broken) bytes.inputStream() else object : InputStream() {
+            private val start = bytes.inputStream(0, HALF)
+            override fun read(): Int = start.read().also { if (it < 0) throw java.io.IOException("damaged") }
+            override fun read(b: ByteArray, off: Int, len: Int): Int = start.read(b, off, len).also { if (it < 0) throw java.io.IOException("damaged") }
+        }
+    }
     override fun canWrite() = isDefault
 
     private fun live() { if (dieAfter-- <= 0) throw Died() }
@@ -135,13 +148,13 @@ internal class FakeStore : MessageStore {
 
     override fun removeHalfWrittenMms() { halfWritten = null }
 
-    private fun mediaIds(id: Long) = partIds.getValue(id).zip(mms.getValue(id).parts).filter { it.second.contentType.isMedia() }.map { it.first }
+    private fun mediaIds(id: Long) = partIds.getValue(id).zip(mms.getValue(id).parts).filter { it.second.isFile }.map { it.first }
     override fun lacksPictures(mmsId: Long) = mediaIds(mmsId).any { it !in pictures }
     override suspend fun addPictures(mmsId: Long, parts: PartSource): Boolean {
         val places = mediaIds(mmsId).iterator()
         while (true) {
             val (part, bytes) = parts.next() ?: return true
-            if (!part.contentType.isMedia()) continue
+            if (!part.isFile) continue
             val place = places.next()
             if (place !in pictures && bytes != null) pictures[place] = bytes.readBytes()
         }
@@ -227,6 +240,7 @@ internal class DiskFolder(val dir: File) : BackupFolder {
     /** Runs when a backup is opened, to write or to check it. */
     var onOpenOut: () -> Unit = {}
     var onOpenIn: () -> Unit = {}
+    var afterRename: () -> Unit = {}
     var onDelete: () -> Unit = {}
     private fun check() { if (lost || !dir.isDirectory) throw BackupException(BackupProblem.FOLDER_LOST) }
     override fun canRename(file: FolderFile) = renames
@@ -243,7 +257,7 @@ internal class DiskFolder(val dir: File) : BackupFolder {
         }
     }
     override fun openIn(file: FolderFile): InputStream = File(file.id).inputStream().also { onOpenIn() }
-    override fun rename(file: FolderFile, name: String) = File(dir, name).let { File(file.id).renameTo(it); FolderFile(it.path, name, it.length()) }
+    override fun rename(file: FolderFile, name: String) = File(dir, name).let { File(file.id).renameTo(it); afterRename(); FolderFile(it.path, name, it.length()) }
     override fun delete(file: FolderFile) { check(); onDelete(); File(file.id).delete() }
 }
 
@@ -258,6 +272,7 @@ internal class DiskDocuments : Documents {
         override fun read(b: ByteArray, off: Int, len: Int) = super.read(b, off, len).also { if (it > 0) bytesRead += it }
     }
     override fun stamp(uri: String) = File(uri).run { if (exists()) FileStamp(length(), lastModified()) else null }
+    override fun name(uri: String) = File(uri).name
     override fun openOut(uri: String): OutputStream = File(uri).outputStream()
     override fun folder(uri: String): BackupFolder = folders.getOrPut(uri) { DiskFolder(if (uri == FIRST_FOLDER) first!! else File(uri)) }
     override fun keepGrant(uri: String) = Unit

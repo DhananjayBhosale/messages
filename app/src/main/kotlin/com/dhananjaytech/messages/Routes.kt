@@ -12,8 +12,8 @@ import kotlinx.serialization.Serializable
 @Serializable data object SettingsTab
 
 @Serializable data class ChatRoute(val conversationId: String, val focusMessageId: String? = null)
-/** [to] holds numbers separated by commas. */
-@Serializable data class NewMessageRoute(val to: String = "", val body: String = "")
+/** [to] holds numbers separated by commas, [under] the names of the locks that [body] comes from. */
+@Serializable data class NewMessageRoute(val to: String = "", val body: String = "", val under: String = "")
 @Serializable data class MessageDetailRoute(val messageId: String)
 @Serializable data class SearchRoute(val inConversationId: String? = null)
 @Serializable data object ArchiveRoute

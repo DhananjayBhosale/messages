@@ -102,6 +102,20 @@ class ScheduleTest {
         }
     }
 
+    @Test fun `switching Drive off cancels a manual upload waiting for Wi-Fi`() = runBlocking {
+        val name = WorkManagerJobs.NOW + BackupTarget.GOOGLE_DRIVE.name
+        val states = WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow(name)
+        val waiting = launch(Dispatchers.Default) { jobs.backUpNow(BackupTarget.GOOGLE_DRIVE, BackupSettings(toDrive = true)) }
+        withTimeout(20_000) { states.first { all -> all.any { !it.state.isFinished } } }
+        jobs.schedule(BackupSettings(toDrive = false), signedIn = true)
+        try {
+            assertEquals(WorkInfo.State.CANCELLED, states.first().single().state)
+        } finally {
+            jobs.cancelRunning()
+            waiting.join()
+        }
+    }
+
     @Test fun `opening the app does not move the backup away from 3 in the night`() = runBlocking {
         val choice = BackupSettings(schedule = BackupSchedule.DAILY, localFolder = "content://x")
         val night = time.plusDays(1).withHour(3).toInstant().toEpochMilli()

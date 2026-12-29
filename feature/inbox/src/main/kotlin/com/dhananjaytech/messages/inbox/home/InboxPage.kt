@@ -2,6 +2,8 @@ package com.dhananjaytech.messages.inbox.home
 
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -51,11 +54,13 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -234,7 +239,9 @@ internal fun InboxPage(
     // The pinned query and Paging can report the same move on different frames. Keep the
     // ordinary row until Paging releases its key. No duplicate keys, even during rapid unpin.
     val loaded = items.itemSnapshotList.items
-    val pins = if (page.home) made.pinnedRows() else categoryPins
+    // The pinned chats of a category stand above its rows. Rows without them would jump down a moment later.
+    val known = page.home || categoryPins != null
+    val pins = if (page.home) made.pinnedRows() else categoryPins.orEmpty()
     val unique = remember(loaded, pins) { pins.withoutPagedRows(loaded) }
     val pinned = if (page.home) emptyList() else unique
     val sections = remember(made, locks, unique) {
@@ -244,11 +251,19 @@ internal fun InboxPage(
     }
     val selection = model.selection
     val picking = selection.on
-    // Stable lazy keys preserve the scroll anchor. Also compensate a change in the header's
-    // measured height (especially the collapsed landscape toolbar) or the row's own height.
+    // The row under the finger stays there when the picking begins, and so does the last one when it ends. Also compensate
+    // a change in the header's measured height (especially the collapsed landscape toolbar) or the row's own height.
     val lastPicking = remember(place) { booleanArrayOf(picking) }
-    val anchor = remember(place, picking) { if (lastPicking[0] != picking && place.list.canScrollBackward) place.anchor() else null }
-    SideEffect { lastPicking[0] = picking }
+    val steady = remember(place) { SteadyRow(place.list) }
+    val anchor = remember(place, picking) { if (lastPicking[0] != picking && place.list.canScrollBackward) steady.choose(selection.ids.firstOrNull())?.let { place.anchor(it.key) } else null }
+    SideEffect {
+        steady.see(picking, selection.ids.firstOrNull(), loaded, sections.pinnedPlaces(picking))
+        lastPicking[0] = picking
+    }
+    LaunchedEffect(steady, picking) {
+        delay(700)
+        steady.letGo()
+    }
     LaunchedEffect(place, picking) {
         if (anchor == null) return@LaunchedEffect
         withFrameNanos { }
@@ -257,9 +272,9 @@ internal fun InboxPage(
             if (after != null && after.second != anchor.second) place.list.scrollBy(after.second - anchor.second)
         }
     }
-    // What a card says is not said again by its row. While picking there are no cards.
-    val carded = remember(sections, picking) { if (picking) emptySet() else sections.filterIsInstance<CardsUi>().flatMap { it.cards }.mapNotNullTo(HashSet()) { it.message } }
-        .let { shown -> (sections.firstOrNull { it is TripTicketUi } as? TripTicketUi)?.messageId?.takeIf { !picking }?.let { shown + it } ?: shown }
+    // What a card says is not said again by its row.
+    val carded = remember(sections) { sections.filterIsInstance<CardsUi>().flatMap { it.cards }.mapNotNullTo(HashSet()) { it.message } }
+        .let { shown -> (sections.firstOrNull { it is TripTicketUi } as? TripTicketUi)?.messageId?.let { shown + it } ?: shown }
     val pull = rememberPull(picking)
     if (page.home) {
         DisposableEffect(model) { onDispose { model.stopFarewells() } }
@@ -267,12 +282,12 @@ internal fun InboxPage(
             snapshotFlow { picking || !place.active || place.list.isScrollInProgress }.collect { if (it) model.stopFarewells() }
         }
     }
-    LaunchedEffect(picks) { picks?.let { selection.keep(it.all) } }
-    val waiting = items.itemCount == 0 && (made == null || count == null ||
+    val waiting = !known || items.itemCount == 0 && (made == null || count == null ||
         (count ?: 0) > (pinned.size + sections.pinnedRows().size) && items.loadState.refresh is LoadState.Loading)
+    val rowsStand by rememberUpdatedState(known)
     if (saved != null) LaunchedEffect(page, items) {
-        snapshotFlow { latest.itemCount to latest.loadState }.first { (size, loads) ->
-            if (loads.refresh is LoadState.Loading) return@first false
+        snapshotFlow { Triple(latest.itemCount, latest.loadState, rowsStand) }.first { (size, loads, stands) ->
+            if (!stands || loads.refresh is LoadState.Loading) return@first false
             if (size == 0 || size > saved.first || loads.append.endOfPaginationReached || loads.append is LoadState.Error || place.list.isScrollInProgress) true
             else { latest[size - 1]; false }
         }
@@ -284,7 +299,7 @@ internal fun InboxPage(
     val stood = remember(made != null) { sections.firstNotNullOfOrNull { (it as? TicketUi)?.chat } }
     // Android's "fully drawn" time of a start, and the sign for the work that waits for the rows (RealGraph.kt).
     // Without rows the page is also ready once the list has answered: all chats can be pinned, or the read has failed.
-    ReportDrawnWhen { items.itemCount > 0 || count == 0 || items.loadState.refresh !is LoadState.Loading }
+    ReportDrawnWhen { rowsStand && items.itemCount > 0 || count == 0 || items.loadState.refresh !is LoadState.Loading }
 
     val entrance = remember(page) { Animatable(1f) }
     val motion = AppTheme.motion
@@ -328,12 +343,12 @@ internal fun InboxPage(
             if (look.access != Access.FINE && !blank) item("access", "notice") { AccessCard(look.access, actions.request, Modifier.padding(horizontal = look.edge).padding(bottom = Gap)) }
             if (reading.shown && page.home) item("index", "notice") { ReadingCard(index.value, reading, Modifier.padding(horizontal = look.edge).padding(bottom = Gap)) }
             sections(sections, tabs, look, model, actions, words, clock, rowNow, stood)
-            if (look.backupCard && page.home && !picking && !reading.shown && !blank) item("backup", "notice") {
-                BackupCard(actions.backUp ?: {}, actions::hideBackup, settling().padding(horizontal = look.edge).padding(bottom = Gap))
+            if (look.backupCard && page.home && !reading.shown && !blank) item("backup", "notice") {
+                Aside(picking) { BackupCard(actions.backUp ?: {}, actions::hideBackup, Modifier.padding(horizontal = look.edge).padding(bottom = Gap)) }
             }
             if (pinned.isNotEmpty()) pinnedRows(pinned, null, look, model, actions, words, picks?.groups?.get(Picks.PINNED), rowNow)
             val named = sections.any { it is PinnedUi && it.title != null && (picking || it.size == SectionSize.MEDIUM) }
-            messages(items, look, model, actions, words, firstBand = !named, firstCard = !hasCard, picks?.groups, rowNow, nudges = page.home && atRest && !picking && active && !reading.shown && !blank)
+            if (known) messages(items, look, model, actions, words, firstBand = !named, firstCard = !hasCard, picks?.groups, rowNow, nudges = page.home && atRest && !picking && active && !reading.shown && !blank)
             when {
                 waiting && items.loadState.refresh !is LoadState.Error -> item("loading", "notice") { SkeletonCard(Modifier.padding(horizontal = look.edge)) }
                 blank -> item("blank", "blank") { Box(Modifier.padding(horizontal = look.edge).plate(AppTheme.shapes.card)) { Blank(tab, page.home, look.access, simName, busy, actions.request) } }
@@ -354,21 +369,74 @@ internal fun InboxPage(
 
 internal fun IndexState.busy() = phase == com.dhananjaytech.messages.model.IndexPhase.FIRST_READ || phase == com.dhananjaytech.messages.model.IndexPhase.REBUILDING
 
-/** A row or section that glides when its neighbours change. Nothing runs when nothing changes. While it [fades] in, everything outside its own place is cut off. */
+/**
+ * A row or section that glides when its neighbours change, and fades when it goes. Nothing runs when nothing changes.
+ * While it [fadesIn], everything outside its own place is cut off.
+ */
 @Composable
-internal fun LazyItemScope.settling(fades: Boolean = true, motion: AppMotion = AppTheme.motion): Modifier = when {
-    motion.off -> Modifier
-    motion.full -> Modifier.animateItem(if (fades) motion.fade() else null, motion.spring(Springs.Settle), if (fades) motion.fade(140) else null)
-    else -> if (fades) Modifier.animateItem(motion.fade(), null, motion.fade()) else Modifier
+internal fun LazyItemScope.settling(fadesIn: Boolean = true, motion: AppMotion = AppTheme.motion): Modifier =
+    if (motion.off) Modifier else Modifier.animateItem(if (fadesIn) motion.fade() else null, if (motion.full) motion.spring(Springs.Settle) else null, motion.fade(140))
+
+/** A part of Home that is no chat. While chats are picked it stays where it is, pale and out of reach. */
+@Composable
+private fun LazyItemScope.Aside(picking: Boolean, content: @Composable () -> Unit) {
+    val shown = animateFloatAsState(if (picking) 0.4f else 1f, AppTheme.motion.fade(), label = "aside")
+    Box(settling().graphicsLayer { alpha = shown.value }.then(if (picking) Modifier.clearAndSetSemantics { } else Modifier)) {
+        content()
+        // Over it, so the list still scrolls when the finger starts here.
+        if (picking) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
+    }
+}
+
+/**
+ * When the picking of chats begins or ends, rows come or go among the others: only then the chat of the ticket is a row
+ * of its own. One row keeps its place on the screen, the held one.
+ */
+private class SteadyRow(private val list: LazyListState) {
+    private var picking: Boolean? = null
+    private var rows: List<ListItem> = emptyList()
+    private var above = 0
+    private var row: LazyListItemInfo? = null
+    private var index = 0
+    private var order = 0
+    private var held: ConversationId? = null
+
+    private fun orderOf(key: Any): Int = rows.indexOfFirst { it.key == key }.let { if (it < 0) it else it + above }
+
+    /** The chat that is held or was held, or the last one on the screen. A pinned chat stands above everything that comes. */
+    fun choose(held: ConversationId?): LazyListItemInfo? {
+        val seen = list.layoutInfo.visibleItemsInfo.filter { chatOf(it.key) != null && orderOf(it.key) >= 0 }
+        return seen.firstOrNull { chatOf(it.key) == (held ?: this.held) } ?: if (held == null) seen.lastOrNull() else null
+    }
+
+    /** After each composition, before its layout. [above] = the places of the pinned chats, which change with the picking too. */
+    fun see(picking: Boolean, held: ConversationId?, rows: List<ListItem>, above: Int) {
+        val turned = this.picking != null && this.picking != picking
+        if (turned) row = choose(held)?.also { index = it.index; order = orderOf(it.key) }
+        this.picking = picking
+        this.held = if (picking) held ?: this.held else null
+        this.rows = rows
+        this.above = above
+        val row = row ?: return
+        val now = orderOf(row.key)
+        if (now < 0 || list.isScrollInProgress) return letGo()
+        // At the turn the bands above get another height too.
+        if (now == order && !turned) return
+        index += now - order
+        order = now
+        list.requestScrollToItem(index, -row.offset)
+    }
+
+    fun letGo() { row = null }
+}
+
+private fun List<SectionUi>.pinnedPlaces(picking: Boolean): Int {
+    val pinned = firstNotNullOfOrNull { it as? PinnedUi } ?: return 0
+    return if (picking || pinned.size == SectionSize.MEDIUM) pinned.rows.size + 1 else 1
 }
 
 private fun LazyListScope.sections(sections: List<SectionUi>, tabs: () -> List<TabUi>, look: PageLook, model: InboxModel, actions: PageActions, words: Words, clock: AppClock, now: RowsNow, stood: ConversationId?) {
     val picking = model.selection.on
-    if (picking) {
-        // Only chats can be picked, so the cards step aside and the code is a normal row again.
-        sections.forEach { if (it is PinnedUi) pinnedRows(it.rows, it.title, look, model, actions, words, null, now) }
-        return
-    }
     val first = sections.indexOfFirst { it is CardsUi || it is TicketUi || it is TripTicketUi }
     fun Modifier.firstCard(index: Int) = if (index == first) graphicsLayer { alpha = now.entrance() } else this
     var editShown = actions.editHome == null
@@ -400,40 +468,45 @@ private fun LazyListScope.sections(sections: List<SectionUi>, tabs: () -> List<T
             val edit = actions.editHome.takeIf { !editShown }
             editShown = true
             if (ticket != null) item("ticket", "ticket") {
-                Row(settling().firstCard(position).padding(bottom = Gap), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.padding(start = look.edge).width(TicketWidth)) { ticket(Modifier) }
-                    CardStrip(run, actions, look.edge, edit, look.byTime, Modifier.weight(1f))
+                Aside(picking) {
+                    Row(Modifier.firstCard(position).padding(bottom = Gap), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.padding(start = look.edge).width(TicketWidth)) { ticket(Modifier) }
+                        CardStrip(run, actions, look.edge, edit, look.byTime, Modifier.weight(1f))
+                    }
                 }
-            } else item("strip-${strips++}", "strip") { CardStrip(run, actions, look.edge, edit, look.byTime, settling().firstCard(position).padding(bottom = Gap)) }
+            } else item("strip-${strips++}", "strip") { Aside(picking) { CardStrip(run, actions, look.edge, edit, look.byTime, Modifier.firstCard(position).padding(bottom = Gap)) } }
             i += run.size + if (ticket != null) 1 else 0
             continue
         }
         i++
         when (section) {
             is TicketUi, is TripTicketUi -> item("ticket", "ticket") {
-                Box(settling().firstCard(position).padding(horizontal = look.edge).padding(bottom = Gap).then(if (look.low) Modifier.widthIn(max = TicketWidth) else Modifier)) { ticket?.invoke(Modifier) }
+                Aside(picking) { Box(Modifier.firstCard(position).padding(horizontal = look.edge).padding(bottom = Gap).then(if (look.low) Modifier.widthIn(max = TicketWidth) else Modifier)) { ticket?.invoke(Modifier) } }
             }
-            is CardsUi -> item("cards-" + section.kind, "cards") { CardStack(section, look.columns, actions, settling().firstCard(position).padding(horizontal = look.edge).padding(bottom = 2.dp)) }
-            is PinnedUi -> when (section.size) {
+            is CardsUi -> item("cards-" + section.kind, "cards") { Aside(picking) { CardStack(section, look.columns, actions, Modifier.firstCard(position).padding(horizontal = look.edge).padding(bottom = 2.dp)) } }
+            // Every pinned chat can be picked, so then each of them has a row.
+            is PinnedUi -> when (if (picking) SectionSize.MEDIUM else section.size) {
                 SectionSize.SMALL -> item("faces", "faces") { PinnedFaces(section.rows, look.edge, actions::open, { actions.hold(HomeSectionKind.PINNED) }, settling().padding(bottom = Gap)) }
                 SectionSize.MEDIUM -> pinnedRows(section.rows, section.title, look, model, actions, words, null, now)
                 SectionSize.LARGE -> item("pinned-cards", "faces") { PinnedCards(section.rows, look.edge, actions, settling().padding(bottom = Gap)) }
             }
             is UnreadUi -> if (section.size == SectionSize.SMALL) {
-                item("unread-chips", "faces") { UnreadChips(tabs().filter { it.unread > 0 }, look.edge, actions::openTab, settling().padding(bottom = Gap)) }
+                item("unread-chips", "faces") { Aside(picking) { UnreadChips(tabs().filter { it.unread > 0 }, look.edge, actions::openTab, Modifier.padding(bottom = Gap)) } }
             } else {
                 val rows = section.rows.take(if (section.size == SectionSize.MEDIUM) 3 else Int.MAX_VALUE)
                 item("unread", "cards") {
-                    AppCard(settling().padding(horizontal = look.edge).padding(bottom = Gap)) {
-                        SectionBand(
-                            (section.title ?: stringResource(DesignR.string.common_unread_messages)) + "  " + section.total, action = stringResource(DesignR.string.common_mark_all_read), onAction = { actions.shortcut(HomeShortcut.MARK_ALL_READ) },
-                        )
-                        rows.forEachIndexed { n, row -> ChatRow(row, actions, divider = n > 0, revealed = row.id in model.revealed, copied = row.isCopied(model.copied), bold = rememberBold(row, model, look), travels = false, sorts = true) }
+                    Aside(picking) {
+                        AppCard(Modifier.padding(horizontal = look.edge).padding(bottom = Gap)) {
+                            SectionBand(
+                                (section.title ?: stringResource(DesignR.string.common_unread_messages)) + "  " + section.total, action = stringResource(DesignR.string.common_mark_all_read), onAction = { actions.shortcut(HomeShortcut.MARK_ALL_READ) },
+                            )
+                            rows.forEachIndexed { n, row -> ChatRow(row, actions, divider = n > 0, revealed = row.id in model.revealed, copied = row.isCopied(model.copied), bold = rememberBold(row, model, look), travels = false, sorts = true) }
+                        }
                     }
                 }
             }
             is ShortcutsUi -> item("shortcuts", "cards") {
-                Shortcuts(section, actions.moving == HomeSectionKind.SHORTCUTS, actions::shortcut, { actions.hold(HomeSectionKind.SHORTCUTS) }, settling().padding(horizontal = look.edge).padding(bottom = Gap))
+                Aside(picking) { Shortcuts(section, actions.moving == HomeSectionKind.SHORTCUTS, actions::shortcut, { actions.hold(HomeSectionKind.SHORTCUTS) }, Modifier.padding(horizontal = look.edge).padding(bottom = Gap)) }
             }
         }
     }
@@ -486,7 +559,7 @@ private fun LazyListScope.messages(
         // The card ends where the next band starts.
         val next = if (n + 1 < items.itemCount) items.peek(n + 1) else null
         val last = n + 1 >= items.itemCount || next is ListItem.Band
-        val place = settling(fades = item !is ListItem.Row && now.arrival.previous.isNotEmpty()).padding(start = look.edge, end = look.edge, bottom = if (last) Gap else 0.dp)
+        val place = settling(fadesIn = item !is ListItem.Row && now.arrival.previous.isNotEmpty()).padding(start = look.edge, end = look.edge, bottom = if (last) Gap else 0.dp)
         when (item) {
             is ListItem.Band -> {
                 val selection = model.selection

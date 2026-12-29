@@ -258,13 +258,29 @@ class FullPhoneTest : Stage() {
         assertEquals(true, phone.last!!.asGroup)
     }
 
+    /** "Ask each time" asks for each message, not only for the first one of a chat. */
+    @Test fun askEachTimeAsksAgainForTheNextMessage() {
+        val phone = Phone(graph(SimChoice(SimRule.ASK).let { Proto.copy(sims = Proto.sims.copy(replyWith = it)) }), full = false)
+        chat("t2", phone)
+        await("Reach by 1")
+        repeat(2) { sent ->
+            type("On my way")
+            tap("Send", part = true)
+            await("Send with")
+            assertEquals(sent, phone.asked)
+            tap("Jio", part = true)
+            rule.waitUntil(10_000) { phone.sent == sent + 1 }
+            awaitGone("Send with")
+        }
+    }
+
     private val fixedSim = SimChoice(SimRule.FIXED, SimId(2)).let { Proto.copy(sims = Proto.sims.copy(replyWith = it, newMessagesWith = it)) }
 
     /** The way changes while "Schedule" is open: nothing goes out until the user has seen it, with and without the SIMs in between. */
     private fun changesBehindSchedule(phone: Phone, picksSim: Boolean) {
         await("One SMS to each")
         tap("Attach")
-        tap("Schedule")
+        tap("Schedule send")
         await("Previous month")
         runBlocking { phone.settings.update { it.copy(sending = it.sending.copy(groupAsMms = true)) } }
         rule.waitForIdle()
@@ -307,7 +323,7 @@ class FullPhoneTest : Stage() {
         val phone = groupChat(fixedSim)
         await("One SMS to each")
         tap("Attach")
-        tap("Schedule")
+        tap("Schedule send")
         await("Previous month")
         phone.stored.tryEmit(Draft("Dinner on Sunday?", simId = SimId(2)))
         rule.waitForIdle()

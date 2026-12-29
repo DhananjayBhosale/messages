@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.AlignmentLine
@@ -31,9 +32,9 @@ import androidx.compose.ui.unit.offset
 import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.text.LocalTimeText
 import com.dhananjaytech.messages.design.R as DesignR
-import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.RoundButton
 import com.dhananjaytech.messages.design.component.SelectCircle
+import com.dhananjaytech.messages.design.component.WholeWords
 import com.dhananjaytech.messages.design.component.capped
 import com.dhananjaytech.messages.design.component.tap
 import com.dhananjaytech.messages.design.glass.BarAction
@@ -42,13 +43,14 @@ import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.DeliveryState
 import com.dhananjaytech.messages.model.Message
+import kotlin.math.roundToInt
 
 /** A message that still waits to be sent has its own controls. */
 internal val Message.waits: Boolean get() = state == DeliveryState.SCHEDULED || state == DeliveryState.HELD || state == DeliveryState.SENDING
 
 /** While messages are being chosen, a tap anywhere on this one chooses it, and nothing in it can be opened. */
 @Composable
-internal fun Pickable(message: Message, ui: ChatUi, modifier: Modifier, content: @Composable () -> Unit) {
+internal fun Pickable(message: Message, ui: ChatUi, /** How far the messages have gone aside for the circles. */ aside: State<Float>, modifier: Modifier, content: @Composable () -> Unit) {
     val picked = ui.actions.picked()
     val on = picked != null && message.id in picked
     val choosing = if (picked == null) Modifier else {
@@ -73,6 +75,7 @@ internal fun Pickable(message: Message, ui: ChatUi, modifier: Modifier, content:
         },
         modifier.then(choosing),
     ) { parts, room ->
+        // The lines break anew only once. What is sent stands at the other side and does not go aside.
         val start = if (picked == null) 0 else 40.dp.roundToPx()
         val item = parts[0].measure(room.offset(horizontal = -start))
         val width = item.width + start
@@ -82,9 +85,9 @@ internal fun Pickable(message: Message, ui: ChatUi, modifier: Modifier, content:
         val top = (height - item.height) / 2
         val middle = item[PickLine].let { if (it == AlignmentLine.Unspecified) height / 2 else top + it }
         layout(width, height) {
-            item.placeRelative(start, top)
+            item.placeRelative(if (message.outgoing) start else (40.dp.toPx() * aside.value).roundToInt(), top)
             touch?.placeRelative(0, 0)
-            circle?.placeRelative(0, (middle - circle.height / 2).coerceIn(0, height - circle.height))
+            circle?.placeRelativeWithLayer(0, (middle - circle.height / 2).coerceIn(0, height - circle.height)) { alpha = aside.value }
         }
     }
 }
@@ -102,9 +105,10 @@ internal fun Modifier.pickedHere(): Modifier = layout { measurable, constraints 
 internal fun PickHeader(count: Int, onClose: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 2.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         RoundButton(LineIcons.Close, stringResource(DesignR.string.common_cancel), onClose)
-        AppText(
-            pluralStringResource(R.plurals.chat_selected, count, count), Modifier.weight(1f).semantics { heading(); liveRegion = LiveRegionMode.Polite },
-            AppTheme.type.detailTitle.capped(1.4f), maxLines = 1,
+        val colors = AppTheme.colors
+        WholeWords(
+            pluralStringResource(R.plurals.chat_selected, count, count), AppTheme.type.detailTitle.capped(1.4f), { colors.ink },
+            Modifier.weight(1f).semantics { heading(); liveRegion = LiveRegionMode.Polite },
         )
     }
 }

@@ -1,5 +1,11 @@
 package com.dhananjaytech.messages.plan
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
@@ -7,19 +13,25 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import com.dhananjaytech.messages.design.theme.DesignSpec
 import com.dhananjaytech.messages.fake.FakeAppGraph
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.model.AppGraph
+import com.dhananjaytech.messages.model.IgnoredRepository
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
+import com.dhananjaytech.messages.model.ReminderRepository
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockSettings
+import com.dhananjaytech.messages.plan.edit.EditSheet
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -160,13 +172,71 @@ class SourceTest : Stage() {
 
     @Test fun aLockedChatShowsNoWord() {
         val graph = locked(chat, LockScope.CHOSEN_CHATS)
-        page(graph = graph)
-        await("Locked")
+        show(waitFor = "Locked") { ReminderEditScreen(graph.withSource(wrongBill, listOf(voucher)), {}, reminderId = wrongBill.id) }
+        rule.onNodeWithText("Save").assertDoesNotExist()
         assertFalse("voucher" in spoken() || "SMPLMT" in spoken())
         graph.lock.unlock(LockScope.CHOSEN_CHATS)
         await(VOUCHER)
         graph.lock.lockNow()
         rule.waitUntil(10_000) { "voucher" !in spoken() }
+    }
+
+    @Test fun relockingTheSourceCoversTheWholeSheetUntilUnlock() {
+        val graph = locked(chat, LockScope.CHOSEN_CHATS)
+        graph.lock.unlock(LockScope.CHOSEN_CHATS)
+        val source = graph.withSource(wrongBill, listOf(voucher))
+        show(waitFor = "Save") {
+            EditSheet(source, wrongBill.id, null, "Private bill", {}, {})
+        }
+        rule.onNodeWithContentDescription("Title").performTextReplacement("Unsaved bill")
+        assertTrue("Unsaved bill" in spoken())
+        graph.lock.lockNow()
+        rule.waitForIdle()
+        shoot("relocked_bill")
+        val words = spoken()
+        assertFalse(listOf("Private bill", "Unsaved bill", "1000", "voucher", "SMPLMT", "Save", "Ignore").any { it in words })
+        await("Locked")
+        graph.lock.unlock(LockScope.CHOSEN_CHATS)
+        await("Save")
+        await(VOUCHER)
+        assertTrue("Unsaved bill" in spoken())
+    }
+
+    /** The user deletes the only SMS on its page and comes back. Then the lock closes. */
+    @Test fun theLockCoversTheFormAlsoWhenTheSmsIsGone() {
+        val base = locked(chat, LockScope.CHOSEN_CHATS)
+        base.lock.unlock(LockScope.CHOSEN_CHATS)
+        val texts = MutableStateFlow(listOf(voucher))
+        // As the real store: a reminder of a locked chat says only from whom it is and when.
+        val hidden = wrongBill.copy(title = "Sample Mart", amount = null, detail = null, sourceMessageId = null, covered = true)
+        val graph = object : AppGraph by base.withSource(wrongBill, listOf(voucher)) {
+            override val reminders = object : ReminderRepository by base.reminders {
+                override fun reminder(id: ReminderId) = base.lock.unlocked(LockScope.CHOSEN_CHATS).map { open -> if (open) wrongBill else hidden }
+            }
+            override val ignored = object : IgnoredRepository by base.ignored { override fun messages(id: ReminderId) = texts }
+        }
+        var page by mutableStateOf("sheet")
+        show(waitFor = "Save") {
+            val pages = rememberSaveableStateHolder()
+            pages.SaveableStateProvider(page) { if (page == "sheet") EditSheet(graph, wrongBill.id, null, "Private bill", { page = "message" }, {}) else Box(Modifier) }
+        }
+        rule.onNodeWithContentDescription("Title").performTextReplacement("Unsaved bill")
+        rule.onNodeWithText(VOUCHER).performClick()
+        rule.waitUntil(10_000) { page == "message" }
+        rule.waitForIdle()
+        texts.value = emptyList()
+        page = "sheet"
+        await("Unsaved bill")
+        assertFalse("the SMS is gone", "voucher" in spoken())
+        fun assertCovered() = assertEquals(emptyList<String>(), spoken().let { words -> listOf("Private bill", "Unsaved bill", "1000", "Save", "Ignore").filter { it in words } })
+        base.lock.lockNow()
+        rule.waitForIdle()
+        assertCovered()
+        await("Locked")
+        assertCovered()
+        base.lock.unlock(LockScope.CHOSEN_CHATS)
+        await("Save")
+        assertTrue("what was typed is still there", "Unsaved bill" in spoken())
     }
 
     @Test fun lockedMoneyShowsNoBill() {

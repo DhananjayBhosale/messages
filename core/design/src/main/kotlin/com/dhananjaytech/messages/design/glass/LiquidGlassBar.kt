@@ -387,14 +387,15 @@ internal fun Rail(backdrop: GlassBackdrop?, modifier: Modifier, content: @Compos
             .dropShadow(CircleShape) {
                 radius = 28.dp.toPx()
                 offset = Offset(0f, 10.dp.toPx())
-                color = if (colors.isDark) Color.Black.copy(alpha = 0.55f) else colors.shadow.copy(alpha = 0.16f)
+                color = colors.byNight(colors.shadow.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.55f))
             }
             .frosted(
                 backdrop, CircleShape,
                 // Clearer glass at full strength, never so clear that a label drops below 4.5 to 1.
                 tint = {
-                    (if (colors.isBlack) Color(0xFF14151C) else if (colors.isDark) Color(0xFF1B1D28) else colors.card)
-                        .copy(alpha = (if (colors.isDark) 0.66f else 0.62f) + 0.30f * (1f - strength))
+                    // By day it is the colour of a card. It darkens together with the page behind it.
+                    colors.byNight(colors.card, if (colors.isBlack) Color(0xFF14151C) else Color(0xFF1B1D28))
+                        .copy(alpha = 0.62f + 0.04f * colors.night + 0.30f * (1f - strength))
                 },
                 solid = { colors.card },
             )

@@ -146,9 +146,10 @@ internal fun AppSettings.simLook(id: SimId, edit: (SimLook) -> SimLook): AppSett
 private fun SimEditor(sim: Sim, index: Int, count: Int, editor: Editor) {
     val colors = AppTheme.colors
     val at = animateFloatAsState((index + 0.5f) / count, AppTheme.motion.spring(Springs.Indicator), label = "nub")
-    var name by remember { mutableStateOf(sim.label.orEmpty()) }
-    var letters by remember { mutableStateOf(editor.value.sims.looks[sim.id.value]?.shortName.orEmpty()) }
-    var number by remember { mutableStateOf(editor.value.sims.looks[sim.id.value]?.number.orEmpty()) }
+    val look = editor.value.sims.looks[sim.id.value]
+    var name by remember(look?.label) { mutableStateOf(look?.label.orEmpty()) }
+    var letters by remember(look?.shortName) { mutableStateOf(look?.shortName.orEmpty()) }
+    var number by remember(look?.number) { mutableStateOf(look?.number.orEmpty()) }
     val saved = remember { sim.colour }
     ControlCard(
         null,

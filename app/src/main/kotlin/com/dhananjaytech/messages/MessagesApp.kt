@@ -24,11 +24,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.LocalCodesHiddenWhenShared
 import com.dhananjaytech.messages.design.theme.LocalNight
@@ -49,8 +52,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.dhananjaytech.messages.start.StartScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 
@@ -82,12 +87,14 @@ fun MessagesApp(graph: AppGraph, link: DeepLink?, outside: Outside = remember { 
     val firstStart = remember { !settings.startDone }
     // Keeps the place (the pages, where each list stands) of a page that is covered for a moment.
     val pages = rememberSaveableStateHolder()
+    val models = viewModel { PageModels() }
 
     // One value for the whole app: previews and single chats read `LocalNight` and so mean the same by "Auto".
     val night = night(graph, settings.look)
     CompositionLocalProvider(LocalNight provides night, LocalCodesHiddenWhenShared provides settings.lock.hideCodesWhenSharing) {
     AppTheme(settings.look.toSpec(night, settings.screens.bottomBar.height)) {
         Window(settings, lockedPlace)
+        FontsAhead()
         InLanguage(settings.language.app) {
             Box(Modifier.fillMaxSize().background(AppTheme.colors.background)) {
                 // `unlocked` hears of a lock one frame after the lock closed. The lock itself is asked too, so no frame
@@ -105,9 +112,15 @@ fun MessagesApp(graph: AppGraph, link: DeepLink?, outside: Outside = remember { 
                     // Covered while the page is paused: the card in recent apps is this window, alive. A covered page is
                     // not there at all, so nothing of it can be drawn, read aloud or copied; only the background shows.
                     // `pages` brings it back as it was. A lock throws the place away, as before: Home comes after the unlock.
-                    LaunchedEffect(locked) { if (locked) pages.removeState(PAGES) }
+                    LaunchedEffect(locked) {
+                        if (!locked) return@LaunchedEffect
+                        pages.removeState(PAGES)
+                        models.clear()
+                    }
                     if (!locked && !covered) pages.SaveableStateProvider(PAGES) {
-                        AppNavigation(graph, settings, link, onLinkOpened, onLockedPlace = { lockedPlace = it }, updates = updates.takeUnless { firstStart })
+                        CompositionLocalProvider(LocalViewModelStoreOwner provides models) {
+                            AppNavigation(graph, settings, link, onLinkOpened, onLockedPlace = { lockedPlace = it }, updates = updates.takeUnless { firstStart })
+                        }
                     }
                     AnimatedVisibility(locked || cover, enter = EnterTransition.None, exit = fadeOut(AppTheme.motion.fade())) {
                         UnlockScreen(graph, Modifier.fillMaxSize().background(AppTheme.colors.background))
@@ -121,6 +134,17 @@ fun MessagesApp(graph: AppGraph, link: DeepLink?, outside: Outside = remember { 
 }
 
 private const val PAGES = "pages"
+
+/** The fonts of pages that were not open yet. Home comes first: it has the processor for itself. */
+@Composable
+private fun FontsAhead() {
+    val type = AppTheme.type
+    val resolver = LocalFontFamilyResolver.current
+    LaunchedEffect(type, resolver) {
+        delay(1_500)
+        withContext(Dispatchers.Default) { type.prepare(resolver) }
+    }
+}
 
 /** Keeps the window, the system bars, the start window and the launcher icon equal to the look. */
 @Composable

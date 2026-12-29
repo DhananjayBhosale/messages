@@ -68,6 +68,8 @@ enum class BackupError {
     SMS_ACCESS_OFF,
     /** Android stopped the backup; the next run goes on. */
     STOPPED,
+    /** The last backup is there and can be used, but some pictures could not be read, so they are not in it. */
+    INCOMPLETE,
     OTHER,
 }
 
@@ -88,9 +90,15 @@ data class RestorePreview(
     val picturesLeftOut: Boolean = false,
     /** Messages on this phone that lack a picture and get it from this file. */
     val picturesToAdd: Int = 0,
+    /** Its settings lock the app, Money or a chat. On a phone without a screen lock everybody can open them. */
+    val hasLock: Boolean = false,
+    /** Pictures that were cut short or could not be opened when the backup was made. */
+    val incompletePictures: Int = 0,
+    /** Message marks and app data that merge even when the look stays as it is. */
+    val hasAppData: Boolean = false,
 ) {
     /** False = a restore would change nothing here. */
-    fun brings(withSettings: Boolean) = new > 0 || picturesToAdd > 0 || withSettings
+    fun brings(withSettings: Boolean) = new > 0 || picturesToAdd > 0 || hasAppData || withSettings
 }
 
 /** One backup in the hidden Drive folder, of any phone. */
@@ -153,7 +161,7 @@ data class BackupState(
 data class BackupCheck(val target: BackupTarget, val checkedAt: Long, val madeAt: Long, val messages: Int, val pictures: Int, val error: BackupError? = null)
 
 /** [filled] = messages that were there and got their picture from the file. [total] = all messages of the file; 0 = not known. */
-data class ImportResult(val added: Int, val alreadyThere: Int, val failed: Int, val filled: Int = 0, val total: Int = 0)
+data class ImportResult(val added: Int, val alreadyThere: Int, val failed: Int, val filled: Int = 0, val total: Int = 0, val incompletePictures: Int = 0)
 
 enum class UndoKind { ARCHIVE, DELETE, SPAM, BLOCK, MOVE, MARK_READ, PIN, MUTE, SEND, REMINDER_DELETE, REMINDER_DONE, IGNORE, CATEGORY_DELETE, RULE_DELETE, CLEAN_UP, OTHER }
 

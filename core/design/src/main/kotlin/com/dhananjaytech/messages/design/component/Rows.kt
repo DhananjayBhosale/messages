@@ -110,7 +110,7 @@ fun MessageRow(
     /** Read out by TalkBack instead of the parts, for example "HDFC Bank, paid 1,856 rupees to DMart, 9:18 AM, unread". */
     spoken: String? = null,
     onLongClick: (() -> Unit)? = null,
-    /** For a name that travels to the next page: `Modifier.shared("name-$id", sameContent = false)`. */
+    /** For a name that travels to the next page: `Modifier.shared("name-$id", text = true)`. */
     titleModifier: Modifier = Modifier,
     /** Writes the whole name of the [sim]. Normally the row shows its small card and TalkBack says the name. */
     simName: Boolean = false,
@@ -307,7 +307,7 @@ fun SettingRow(
         } else {
             AppText(title, ink, Modifier.weight(1f), AppTheme.type.bodyMedium)
             if (value != null) {
-                AppText(value, soft, Modifier.widthIn(max = 190.dp), AppTheme.type.value, maxLines = 2, align = TextAlign.End)
+                AppText(value, soft, Modifier.widthIn(max = 190.dp), AppTheme.type.value, maxLines = 3, align = TextAlign.End)
             }
         }
         trailing?.invoke()

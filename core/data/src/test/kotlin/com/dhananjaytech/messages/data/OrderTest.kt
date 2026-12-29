@@ -462,6 +462,29 @@ class OrderTest : DataTest() {
         assertEquals(false, inEveryOrder(listOf(card(), paid("Rs.5,000 debited XX1234 to ICICI", NOW - 5 * DAY), thanks)).single().done)
     }
 
+    /** A bank can write twice about one payment. Two payments of the same sum have two references. */
+    @Test fun onePaymentThatTheBankTellsTwiceIsOnePartOfABill() = test(seconds = 120) {
+        fun bank(body: String, at: Long, reference: String): Text {
+            facts[body] = MessageKind.TRANSACTION to Detail.Transaction(Money(500_000), false, "ICICI", "6943", "UPI", null, null, "other", reference)
+            return paid(body, at)
+        }
+        val first = bank("5,000 went out", NOW - 5 * DAY, "416311002629")
+        val again = bank("5,000 went out, again", NOW - 5 * DAY + MIN, "416311002629")
+        val part = inEveryOrder(listOf(card(), first, again)).single()
+        assertEquals(false to first.body, part.done to body(part.maybePaidByMessageId))
+        val whole = inEveryOrder(listOf(card(), first, again, bank("5,000 more", NOW - 4 * DAY, "416311002777"))).single()
+        assertEquals(true to "5,000 more", whole.done to body(whole.paidByMessageId))
+        // Also when the user has already said that it paid another bill.
+        val two = listOf(card(5_000, 500), card(5_000, 500, "8888", "second card"))
+        empty()
+        (two + first).forEach { data.arrival(Ref(0, phone.sms(it.sender, it.body, it.at))) }
+        val asked = all().single { it.maybePaidByMessageId != null }
+        data.reminders.setDone(asked.id, true)
+        data.arrival(Ref(0, phone.sms(again.sender, again.body, again.at)))
+        val other = all().single { it.id != asked.id }
+        assertEquals(false to null, other.done to other.maybePaidByMessageId)
+    }
+
     /** 100 dollars are not 100 rupees. */
     @Test fun aPaymentInAnotherCurrencyPaysNoBill() = test {
         val list = inEveryOrder(listOf(
@@ -530,6 +553,27 @@ class OrderTest : DataTest() {
             assertEquals(listOf("Pune → Delhi" to day(28, 7)), all().legs())
             data.ignored.bringBack(data.messageId(here))
             assertEquals(listOf("Pune → Delhi" to day(28, 7), "Home" to day(30, 19)), all().legs())
+        }
+    }
+
+    /** The message of the journey was not in the file, or could not be stored: nothing says which journey of the booking it was. */
+    @Test fun anIgnoredJourneyWithoutItsMessageHidesNoOtherJourney() = test(seconds = 120) {
+        suspend fun insert(text: Text) = Ref(0, phone.sms(text.sender, text.body, text.at)).also { data.arrival(it) }
+        insert(back)
+        data.reminders.save(all().single().copy(title = "Home"))
+        data.ignored.ignore(all().single().id)
+        val saved = data.userData.reminders().single().let { it.copy(source = null, reminder = it.reminder.copy(detail = null, byApp = false)) }
+        for (messageFirst in listOf(true, false)) {
+            empty()
+            if (messageFirst) insert(out)
+            repeat(2) { data.userData.keepReminders(listOf(saved)) }
+            if (!messageFirst) insert(out)
+            assertEquals(listOf("Pune → Delhi" to day(28, 7)), all().legs(), "message first = $messageFirst")
+            data.rebuildIndex()
+            assertEquals(listOf("Pune → Delhi" to day(28, 7)), all().legs(), "message first = $messageFirst")
+            data.ignored.bringBack(data.ignored.ignored.first().single())
+            data.rebuildIndex()
+            assertEquals(listOf("Pune → Delhi" to day(28, 7), "Home" to day(30, 19)), all().legs(), "message first = $messageFirst")
         }
     }
 

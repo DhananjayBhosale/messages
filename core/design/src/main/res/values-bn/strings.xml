@@ -13,6 +13,7 @@
     <string name="common_allow_notifications">নোটিফিকেশনের অনুমতি দিন</string>
     <string name="common_already_here">আগে থেকেই আছে</string>
     <string name="common_also_restore_my_look_and_settings">আমার লুক ও সেটিংসও ফিরিয়ে আনুন</string>
+    <string name="common_locks_need_screen_lock">এই ফোনে স্ক্রিন লক নেই, তাই আপনি যা লক করেছেন তা যে কেউ খুলতে পারবে</string>
     <string name="common_always_for">%1$s হলে সবসময়</string>
     <string name="common_amount">পরিমাণ</string>
     <string name="common_amount_at">%2$s: %1$s</string>

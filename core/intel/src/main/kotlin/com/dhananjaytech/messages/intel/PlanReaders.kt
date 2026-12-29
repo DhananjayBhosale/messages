@@ -22,6 +22,7 @@ internal class EventReader {
     /** Words after "doctor" that are no name. */
     private val notDoctor = Rx("""^(?:your|from|to|appointment|appt|visit|consult[a-z]*|available|on call|की|के|का|से|को|ने|ची|चे|चा|शी|यांची|ની|ના|નો|ને|સાથે|এর|র|সঙ্গে|সাথে|ಅವರ|ಭೇಟಿ|ਦੀ|ਦੇ|ਦਾ|ਨਾਲ|ਨੂੰ|உடன்|சந்திப்பு)$|^(?:अप|भेट|मुला|એપ|મુલા|অ্যা|সাক্ষা|ಅಪಾ|അപ്പ|അപ്പോ|ਅਪਾ|ਮੁਲਾ|அப்|அப்பா|అపా)""", fold = true)
     private val bookingId = Rx("""(?:booking id|booking no|booking ref|booking reference|bkg id|ticket no|ticket id|reservation id|appointment id|token no|service request|sr no|request id|request no|ref no|order id|id)[ .:#-]{0,3}(?:is )?((?=[a-z]{0,8}\d)[a-z0-9-]{4,20})""")
+    fun bookingReference(m: Message) = bookingId.find(m.f)?.groups?.get(1)?.let { m.text.substring(it.range.first, it.range.last + 1).uppercase() }
     private val film = Rx("""(?:[Cc]onfirmed(?: for)?|[Tt]ickets? (?:for|to)|[Mm]ovie|[Ff]ilm|[Ww]atch|[Ee]njoy|[Ss]how|[Bb]ooked(?: for)?|for)[ :-]{1,3}"?([A-Z0-9][^,\n|;"]{1,40}?)"?(?=,| on | at |\n|\||;|"|\.(?: |$)| \d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)| (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day|sday|nesday|rsday|urday)?\b)""")
     private val quoted = Rx(""""([^"\n]{2,40})"""")
     private val screen = Rx("""\b(?:screen|audi|hall)\s?-?\s?\d{1,2}\b""")
@@ -46,7 +47,7 @@ internal class EventReader {
         val day = dates.firstOrNull { !it.relative } ?: dates.firstOrNull()
         val time = day?.let { m.time.timeFor(it) } ?: times.firstOrNull()
         val at = if (time == null) day?.let { m.time.dayOf(it.date) } else m.time.moment(day, time)
-        val reference = bookingId.find(m.f)?.groups?.get(1)?.let { m.text.substring(it.range.first, it.range.last + 1).uppercase() } ?: Near.reference(m, Tag.REF_WORD)?.let { Near.text(m, it) }
+        val reference = bookingReference(m) ?: Near.reference(m, Tag.REF_WORD)?.let { Near.text(m, it) }
         val local = m.low.any(::isIndic)
         val body = Near.beforeDate(m)
         val parts = body?.split(',', '!', '|')?.map(String::trim)?.filter { it.length > 1 } ?: emptyList()

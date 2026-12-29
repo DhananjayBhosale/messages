@@ -308,4 +308,6 @@
         <item quantity="one">%1$d ਚਾਲੂ</item>
         <item quantity="other">%1$d ਚਾਲੂ</item>
     </plurals>
+    <string name="look_expand">ਝਲਕ ਵੱਡੀ ਕਰੋ</string>
+    <string name="look_collapse">ਝਲਕ ਛੋਟੀ ਕਰੋ</string>
 </resources>

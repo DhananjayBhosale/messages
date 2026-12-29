@@ -75,7 +75,7 @@
     <string name="chat_attach">જોડો</string>
     <string name="chat_attach_camera">કૅમેરા</string>
     <string name="chat_attach_contact">સંપર્ક</string>
-    <string name="chat_attach_schedule">શેડ્યૂલ કરો</string>
+    <string name="chat_attach_schedule">મોકલવાનો સમય નક્કી કરો</string>
     <string name="chat_sending_with">%1$s થી મોકલાય છે</string>
     <string name="chat_change_sim">SIM બદલો</string>
     <string name="chat_send_with">કયા SIMથી મોકલવું</string>
@@ -94,6 +94,7 @@
     <string name="chat_change">બદલો</string>
     <string name="chat_change_time">સમય બદલો</string>
     <string name="chat_time_passed">તે સમય વીતી ગયો છે</string>
+    <string name="chat_country_needed">આ SIM બીજા દેશનું છે. નંબર + અને દેશના કોડ સાથે લખીને નવો મેસેજ મોકલો.</string>
     <string name="chat_send_now_instead">હમણાં જ મોકલો</string>
     <string name="chat_not_sent">મેસેજ મોકલાયો નથી</string>
     <string name="chat_not_sent_full">મોકલાયું નથી: ફોન ભરાઈ ગયો છે</string>

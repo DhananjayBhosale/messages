@@ -105,7 +105,7 @@ internal fun ParcelTop(ui: DetailUi, parcel: Detail.Parcel) {
     Facts(
         listOfNotNull(
             if (open) Fact(LineIcons.Check.ref, AppTheme.colors.moneyIn, stringResource(DesignR.string.common_mark_delivered)) { haptics.confirm(); ui.model.done(true) } else null,
-            if (delivered && ui.state.reminder?.done == true) Fact(LineIcons.Reset.ref, TileTint.Orange, stringResource(R.string.chat_not_delivered)) { ui.model.done(false) } else null,
+            if (delivered && ui.state.reminder?.settled == true) Fact(LineIcons.Reset.ref, TileTint.Orange, stringResource(R.string.chat_not_delivered)) { ui.model.done(false) } else null,
             parcel.orderId?.let { copyFact(ui, stringResource(R.string.chat_order_number), it, LineIcons.Bill) },
             parcel.trackingId?.let { copyFact(ui, stringResource(R.string.chat_tracking_number), it) },
             parcel.amount?.let { amountFact(ui, LineIcons.Rupee.ref, TileTint.Grey, stringResource(DesignR.string.common_amount), it) },

@@ -18,6 +18,7 @@ import com.dhananjaytech.messages.fake.FakeData
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.Detail.Transaction.Status
 import com.dhananjaytech.messages.intel.Money
+import com.dhananjaytech.messages.model.AccountId
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.Correction
 import com.dhananjaytech.messages.model.MessageId
@@ -271,6 +272,20 @@ class ReviewTest : Stage() {
         shoot("money_low")
         rule.onNodeWithText("EMI ₹8,450 tomorrow", substring = true).performClick()
         assertEquals(listOf<Any>(MessageId("emi")), opened)
+    }
+
+    /** The page shows twenty payments. The one that changed the balance can be further down. */
+    @Test fun aPaymentBelowTheEndOfThePageStillCounts() {
+        val others = List(25) { first.copy(messageId = MessageId("other$it"), accountId = AccountId("another"), at = dec(25, 9, it)) }
+        openMoney(graph().with(accounts = listOf(low), entries = others + emi), "EMI ₹8,450 tomorrow. HDFC Bank had ₹3,120 on 24 Dec.")
+        rule.onNodeWithText("EMI ₹8,450 tomorrow", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun aPaymentBelowTheEndOfThePageEndsTheWarning() {
+        val others = List(25) { first.copy(messageId = MessageId("other$it"), accountId = AccountId("another"), at = dec(25, 9, it)) }
+        openMoney(graph().with(accounts = listOf(low), entries = others + emi + first.copy(at = dec(24, 11))), "HDFC Bank")
+        rule.waitForIdle()
+        assertFalse("EMI ₹8,450 tomorrow" in spoken())
     }
 
     @Test fun warnsOnlyWhenBothNumbersAreCertain() {

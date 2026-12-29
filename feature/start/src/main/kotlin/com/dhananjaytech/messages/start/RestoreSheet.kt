@@ -34,6 +34,7 @@ import com.dhananjaytech.messages.design.component.AppToggle
 import com.dhananjaytech.messages.design.component.ButtonKind
 import com.dhananjaytech.messages.design.component.SettingRow
 import com.dhananjaytech.messages.design.text.rememberTimes
+import com.dhananjaytech.messages.design.phone.NoScreenLock
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.BackupError
@@ -119,6 +120,7 @@ internal fun RestoreSheet(graph: AppGraph, state: StartState, onClosed: () -> Un
                         if (file.new > 0) stringResource(R.string.start_restore_new, format.format(file.new)) else stringResource(R.string.start_restore_none_new),
                         style = AppTheme.type.bubble, color = colors.inkSoft,
                     )
+                    if (file.incompletePictures > 0) AppText(stringResource(R.string.start_restore_incomplete), style = AppTheme.type.bubble, color = colors.error)
                     // Not `ToggleRow`: that one is set in by 14 dp, and here the words must start where the lines above do.
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(withSettings, role = Role.Switch) {
@@ -130,6 +132,7 @@ internal fun RestoreSheet(graph: AppGraph, state: StartState, onClosed: () -> Un
                         AppText(stringResource(DesignR.string.common_also_restore_my_look_and_settings), Modifier.weight(1f), style = AppTheme.type.bubble)
                         AppToggle(withSettings, null)
                     }
+                    if (file.hasLock && withSettings) NoScreenLock()
                     AppButton(
                         stringResource(DesignR.string.common_restore),
                         {

@@ -80,7 +80,7 @@ class AccessTest : Stage() {
         chat("t2")
         await("Reach by 1")
         tap("Attach")
-        await("Schedule")
+        await("Schedule send")
         check("attach")
     }
 

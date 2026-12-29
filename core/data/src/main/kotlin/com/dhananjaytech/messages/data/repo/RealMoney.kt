@@ -12,6 +12,7 @@ import com.dhananjaytech.messages.data.db.AccountRow
 import com.dhananjaytech.messages.data.db.CorrectionRow
 import com.dhananjaytech.messages.data.db.MessageRow
 import com.dhananjaytech.messages.data.db.MoneyWithMessage
+import com.dhananjaytech.messages.data.db.NotPaid
 import com.dhananjaytech.messages.data.db.SavedCorrectionRow
 import com.dhananjaytech.messages.data.db.SimKey
 import com.dhananjaytech.messages.data.db.SumRow
@@ -71,7 +72,12 @@ class RealMoney(
     override val accounts: Flow<List<MoneyAccount>> = open(emptyList()) { chats ->
         // Which accounts come from a locked chat changes with the messages too.
         (if (chats.isEmpty()) dao.accounts() else combine(dao.accounts(), changes("message", "money_entry")) { list, _ -> list }).map { list -> val hidden = chats.flatMapTo(HashSet()) { dao.accountsOf(it) }; AccountFacts.groups(list.filter { it.id !in hidden }).map { it.model() } }
+            .combine(indexer.db.reminders().notPaid()) { list, bills -> list.map { it.asTheUserSays(bills) } }
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    /** "Not paid" in Reminders: the payment that the app had read for that bill does not count here either. Until the next statement, which is none of the messages of that bill. */
+    private fun MoneyAccount.asTheUserSays(bills: List<NotPaid>) =
+        if (paidAt != null && bills.any { owns(AccountId(it.account)) && it.toldAt >= (asOf ?: Long.MAX_VALUE) }) copy(paidAt = null) else this
 
     override fun entries(accountId: AccountId?): Flow<PagingData<MoneyEntry>> = open(noPages()) { chats ->
         val ids = if (accountId == null) flowOf(emptyList()) else dao.accounts().map { list -> rowsOf(list, accountId).map { it.id }.ifEmpty { listOf(accountId.value) } }.distinctUntilChanged()
@@ -85,6 +91,9 @@ class RealMoney(
 
     override fun recent(limit: Int, sim: SimFilter): Flow<List<MoneyEntry>> =
         open(emptyList<MoneyEntry>()) { chats -> dao.recent(limit, sim.key(), Cover.text(chats)).map { list -> list.map { it.model() } } }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    override fun since(from: Long): Flow<List<MoneyEntry>> =
+        open(emptyList<MoneyEntry>()) { chats -> dao.since(from, Cover.text(chats)).map { list -> list.map { it.model() } } }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     override fun forMessages(ids: Set<MessageId>): Flow<Map<MessageId, MoneyFacts>> = if (ids.isEmpty()) flowOf(emptyMap()) else
         combine(changes("money_entry", "correction", "message"), cover.chats, cover.money) { _, chats, locked ->
@@ -164,11 +173,12 @@ class RealMoney(
         val name = shown ?: seller ?: merged.counterparty
         val shop = ShopName.of(name)?.takeIf { correction.spendCategory != null }
         // An amount or a date belongs to one message only, and a name without a payee would name every such payment.
-        val habit = correction.over(was).copy(amount = null, at = null).let { if (seller == null) it.copy(counterparty = null) else it }.let { if (shop == null) it else it.copy(spendCategory = null) }
+        // A text that the engine could not read names no payee: what it says would then count for every such payment of the bank.
+        val habit = if (read == null) was ?: Correction() else correction.over(was).copy(amount = null, at = null).let { if (seller == null) it.copy(counterparty = null) else it }.let { if (shop == null) it else it.copy(spendCategory = null) }
         return buildList {
             if (habit != (was ?: Correction())) add(Learned(old, if (habit == Correction()) null else SavedCorrectionRow(senderId, row.chat, seller, correctionText(habit), clock.now())))
             if (shop != null) {
-                val id = ShopName.id(shop, merged.incoming ?: habit.incoming ?: read?.incoming ?: false)
+                val id = ShopName.id(shop, book.incoming(merged, habit, read))
                 add(Learned(saved[id], SavedCorrectionRow(id, row.chat, name, correctionText(Correction(spendCategory = correction.spendCategory)), clock.now())))
             }
         }.onEach { it.write(it.now) }
@@ -193,6 +203,11 @@ class RealMoney(
             back(counterparty, written.counterparty, old.counterparty), back(spendCategory, written.spendCategory, old.spendCategory), back(notMoney, written.notMoney, old.notMoney), back(ignored, written.ignored, old.ignored),
         )
     }
+
+    private fun Correction.filledFrom(saved: Correction) = copy(
+        amount = amount ?: saved.amount, incoming = incoming ?: saved.incoming, at = at ?: saved.at, accountId = accountId ?: saved.accountId,
+        counterparty = counterparty ?: saved.counterparty, spendCategory = spendCategory ?: saved.spendCategory,
+    )
 
     /** This correction on top of an earlier one. */
     private fun Correction.over(before: Correction?) = if (before == null) this else if (notMoney) copy(ignored = ignored || before.ignored) else Correction(
@@ -252,8 +267,15 @@ class RealMoney(
         for ((message, saved) in fixes) {
             // An earlier batch may already have hidden this message. Keep that Ignore and restore its own fields.
             val old = dao.correction(message)
-            if (old != null && decodeOrNull(CorrectionJson.serializer(), old.json)?.inheritedDuringRestore != true) continue
-            val fix = if (old == null) saved else saved.copy(notMoney = true, ignored = true)
+            val here = correctionOf(old?.json)
+            val fix = when {
+                here == null -> saved
+                decodeOrNull(CorrectionJson.serializer(), old?.json)?.inheritedDuringRestore == true -> saved.copy(notMoney = true, ignored = true)
+                // The user corrected it here, also while the restore was stopped. The backup only fills what they left open.
+                saved.notMoney && !here.notMoney -> continue
+                else -> here.filledFrom(saved)
+            }
+            if (fix == here) continue
             dao.put(CorrectionRow(message, correctionText(fix), clock.now()))
             fresh += message
         }

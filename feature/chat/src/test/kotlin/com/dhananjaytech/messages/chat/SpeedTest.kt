@@ -11,7 +11,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -30,6 +32,7 @@ import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.ContactRepository
 import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.ConversationRepository
@@ -41,6 +44,7 @@ import com.dhananjaytech.messages.model.MessageRepository
 import com.dhananjaytech.messages.model.MoneyEntry
 import com.dhananjaytech.messages.model.MoneyFacts
 import com.dhananjaytech.messages.model.MoneyRepository
+import com.dhananjaytech.messages.model.Participant
 import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
@@ -246,6 +250,20 @@ class SpeedTest : Stage() {
         await("News number 2504 ")
         rule.mainClock.advanceTimeBy(3_000)
         await("News number 2504 ")
+    }
+
+    /** 20 people and the groups are one card, but only the rows on the screen are made. */
+    @Test fun aNewMessageMakesOnlyThePeopleOnTheScreen() {
+        val fake = graph()
+        val people = List(20) { Participant("+91 90000 001%02d".format(it), "Person number $it") }
+        val many = object : AppGraph by fake {
+            override val contacts = object : ContactRepository by fake.contacts { override fun frequent(limit: Int): Flow<List<Participant>> = flowOf(people) }
+        }
+        measure("a new message opens") { show(Moving) { NewMessageScreen(many, freshNav) }; await("Person number 0") }
+        val rows = Regex("""PersonRow (\d+)""").find(log)?.groupValues?.get(1)?.toInt() ?: 0
+        write("new")
+        assertTrue("$rows of 20 people were made", rows in 5..14)
+        list().performScrollToNode(hasText("Book Club", substring = true))
     }
 
     @Test fun aSearchWhileMoneyIsLocked() {

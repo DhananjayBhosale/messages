@@ -107,7 +107,7 @@ fun billsToPay(open: List<Reminder>, done: List<Reminder>, now: Long): List<Remi
     return open.filter { bill ->
         val at = bill.at
         val nextRound = bill.sourceMessageId == null && bill.repeat != Repeat.NONE && bill.round() in rounds
-        bill.amount != null && (!nextRound || at == null || at - now < 7 * 86_400_000L)
+        bill.amount != null && (!nextRound || at == null || at - now <= 7 * 86_400_000L)
     }
 }
 

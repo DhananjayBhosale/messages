@@ -116,7 +116,7 @@
     <string name="plan_type_unknown">നിങ്ങളുടെ മെസേജുകളിൽ ഇല്ല</string>
     <string name="plan_recent">അടുത്തിടെയുള്ളവ</string>
     <string name="plan_show_more">കൂടുതൽ</string>
-    <string name="plan_no_money">ബാങ്ക് മെസേജുകളില്ല</string>
+    <string name="plan_no_money">പേയ്‌മെന്റുകളൊന്നും കണ്ടെത്തിയില്ല</string>
     <string name="plan_no_payments">പേയ്‌മെന്റുകളില്ല</string>
     <string name="plan_account_gone">ഈ അക്കൗണ്ട് ഇപ്പോഴില്ല</string>
     <string name="plan_rename">പേര് മാറ്റുക</string>
@@ -138,4 +138,6 @@
     <string name="plan_corrections">തിരുത്തൽ</string>
     <string name="plan_forget_named">%1$s: തിരുത്തൽ മറക്കുക</string>
     <string name="plan_all_recognised">എല്ലാം തിരിച്ചറിഞ്ഞു</string>
+    <string name="plan_track">ട്രാക്ക് ചെയ്യുക</string>
+    <string name="plan_review_messages">സന്ദേശങ്ങൾ പരിശോധിക്കുക</string>
 </resources>

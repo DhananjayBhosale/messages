@@ -80,6 +80,24 @@ class SimReader(private val context: Context) {
     fun ownNumber(sub: Int): String? =
         runCatching { phone?.createForSubscriptionId(sub)?.line1Number }.getOrNull()?.takeIf { number -> number.count { it.isDigit() } >= 7 }
 
+    /** Where the SIM is from, also while it is roaming: its network reads a number without a country that way. Null = Android does not say. */
+    fun country(sub: Int): String? = runCatching { phone?.createForSubscriptionId(sub)?.simCountryIso }.getOrNull()?.takeIf { it.length == 2 }
+
+    /** Of the SIM that Android itself would take. */
+    fun country(): String? = runCatching { phone?.simCountryIso }.getOrNull()?.takeIf { it.length == 2 }
+
+    /**
+     * The countries that a caller's number without "+" can be from. A network that the SIM visits may write it in its own way.
+     * [sub] null = nobody knows which SIM was called, so each one counts. Empty = Android does not say it of that SIM, or of
+     * one of them: the country of another SIM would be a guess.
+     */
+    fun callCountries(sub: Int?): Set<String> {
+        if (sub == null) return now().flatMap { callCountries(it.sub).ifEmpty { return emptySet() } }.toSet()
+        val own = country(sub) ?: return emptySet()
+        val visited = if (isRoaming(sub)) runCatching { phone?.createForSubscriptionId(sub)?.networkCountryIso }.getOrNull()?.takeIf { it.length == 2 } else null
+        return setOfNotNull(own, visited)
+    }
+
     fun isRoaming(sub: Int): Boolean = runCatching { phone?.createForSubscriptionId(sub)?.isNetworkRoaming }.getOrNull() == true
 
     /** Sends a new list when a SIM is put in, taken out, switched on or off. */

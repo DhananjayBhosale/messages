@@ -1,5 +1,7 @@
 package com.dhananjaytech.messages.backup.store
 
+import com.dhananjaytech.messages.backup.BackupException
+import java.io.IOException
 import java.io.InputStream
 
 data class StoredSms(val ref: MessageRef, val sms: SmsRecord)
@@ -26,8 +28,10 @@ interface MessageStore {
     fun mms(id: Long): MmsRecord?
     /** How many messages before this one have the same [MessageKey]. Almost always 0. */
     fun copyNumber(ref: MessageRef): Int
-    /** Null when Android cannot open the file of this part, or when it is empty: the picture is not on the phone. */
+    /** Null when the picture was never on the phone. An [IOException] when it was, and cannot be opened (now). */
     fun openPart(partId: Long): InputStream?
+    /** Null when it cannot be opened, whatever the reason. */
+    fun openPartOrNull(partId: Long): InputStream? = try { openPart(partId) } catch (e: BackupException) { throw e } catch (_: IOException) { null }
 
     fun canWrite(): Boolean
     /** Same order as [messages]; null = this one could not be saved. */

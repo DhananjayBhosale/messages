@@ -32,11 +32,18 @@ internal class Part(
     val late: Boolean = false,
     /** One cancellation can belong to several journeys. It carries facts, never another journey's Ignore. */
     val shared: Boolean = false,
+    /** The message says that a visit has another time now. */
+    val moved: Boolean = false,
+    /** It only reminds of the day of a visit, and books none. */
+    val reminds: Boolean = false,
 ) {
     val detail: Detail by lazy(LazyThreadSafetyMode.NONE) { facts.model() }
-    fun late(late: Boolean) = if (late == this.late) this else Part(at, by, kind, chat, name, facts, late, shared)
-    fun shared() = if (shared) this else Part(at, by, kind, chat, name, facts, late, shared = true)
+    fun late(late: Boolean) = if (late == this.late) this else Part(at, by, kind, chat, name, facts, late, shared, moved, reminds)
+    fun shared() = if (shared) this else Part(at, by, kind, chat, name, facts, late, shared = true, moved, reminds)
 }
+
+/** The message that booked it last. "See you on the 28th" books nothing, so it does not bring back what was cancelled before it. */
+internal fun List<Part>.booked(): Part? = lastOrNull { !it.reminds } ?: firstOrNull()
 
 internal val ORDER = compareBy<Part>({ it.at }, { it.by })
 
@@ -71,6 +78,8 @@ internal fun partOf(row: MessageRow, insight: SmsInsight? = insightOf(row.insigh
         is Detail.Bill -> when {
             d.spendCategory == "insurance" || SearchText.words(row.body).mapTo(HashSet()) { it.text }.let { "premium" in it && (d.spendCategory != "health" || "policy" in it || "insurance" in it) } -> ReminderKind.INSURANCE
             d.minimumDue != null -> ReminderKind.CARD
+            // "Policy 4128 lapses on 9 January. Renewal amount Rs 6,720", from the insurer.
+            insight.sender.sector == "insurance" && d.spendCategory != "emi/loan" -> ReminderKind.INSURANCE
             else -> ReminderKind.BILL
         }
         is Detail.Trip -> when (d.mode) {
@@ -91,8 +100,30 @@ internal fun partOf(row: MessageRow, insight: SmsInsight? = insightOf(row.insigh
         is Detail.Parcel -> ReminderKind.PARCEL
         else -> return null
     }
-    return Part(row.at, row.fingerprint, kind, row.chat, insight.sender.name ?: row.address, insight.detail!!.json())
+    return Part(row.at, row.fingerprint, kind, row.chat, insight.sender.name ?: row.address, insight.detail!!.json(), moved = insight.detail is Detail.Event && isMoved(row.body),
+        reminds = insight.detail.let { it is Detail.Event && it.dayOnly && !it.cancelled } && onlyReminds(row.body))
 }
+
+/** "Reminder for your visit on the 28th", "Dear Asha, this is a reminder", "See you on the 28th". But "Your visit is booked. We will send you a reminder" books one. With a time it always counts: a card too many is better than a visit that is gone. */
+internal fun onlyReminds(body: String): Boolean = !isMoved(body) && (REMINDER.containsMatchIn(body) || !BOOKS.containsMatchIn(REMINDED.replace(body, " ")) && body.split('.', '!', '?', '\n', '।').any { REMINDS.containsMatchIn(it) && !LATER.containsMatchIn(it) })
+
+private val REMINDER = Regex("""^\W*(?:(?:(?!book|confirm|schedul|fixed|moved)[^.!?,:;\n]){1,40}[.!?,:;\n-]\W*){0,2}(?:(?:this is )?an? )?(?:gentle |friendly |kind |quick )?reminder\b(?! (?:will|shall|follows)\b)""", RegexOption.IGNORE_CASE)
+/** "We remind you that your appointment is scheduled for the 28th" books nothing: what stands behind "remind you" is known already. */
+private val REMINDED = Regex("""\bremind(?:ing)? (?:you|u) (?:that|of|about|abt|for|regarding)\b(?:(?<=\b(?:[a-z]|dr|mr|ms|mrs|smt|shri|prof))\.|[^.!?\n।])*""", RegexOption.IGNORE_CASE)
+private val LATER = Regex("""\b(?:will|shall)\b|['’]ll\b""", RegexOption.IGNORE_CASE)
+private val BOOKS = Regex("""\b(?:re-?)?(?:book(?:ed|ing)|confirm(?:ed|ation)|scheduled(?! (?:appointment|visit|consultation|session|check))|fixed)\b|बुक|कन्फर्म|બુક|ਬੁੱਕ|ಬುಕ್|বুক|பதிவு|బుక్|ബുക്ക""", RegexOption.IGNORE_CASE)
+private val REMINDS = Regex("""\bremind|\bsee you\b|\bdon['’]?t forget\b|याद|आठवण|स्मरण|યાદ|ਯਾਦ|ನೆನಪ|মনে|நினைவ|గుర్తు|ഓർമ""", RegexOption.IGNORE_CASE)
+
+/** The message says that this visit has another time. "Appointments cannot be rescheduled" and "To book a new slot, call us" move nothing. */
+internal fun isMoved(body: String): Boolean = MOVED.findAll(body).any { found ->
+    val before = body.substring(0, found.range.first).takeLastWhile { it !in ".!?\n।" }
+    val after = body.substring(found.range.last + 1).takeWhile { it !in ".!?\n।" }
+    !MAY_MOVE.containsMatchIn(before) && !NOT_MOVED.containsMatchIn(after)
+}
+private val MAY_MOVE = Regex("""(?:\b(?:can|could|may|might|must|cannot|not|never)|n['’]t) (?:(?:neither|either|not|no longer|only|also|still) )?(?:(?:be|been|get) (?:(?:either |neither )?[a-z]+(?:,? (?:or|and|nor)(?: be)? |, ?| ?/ ?)){0,4})?(?:[a-z]+ly )?$|\bto (?:be|get|have) (?:\w+ ){0,2}$|\b(?:if|unless) (?:\w+ ){0,4}$|\b(?:book|choose|pick|select|request|need|want|any) (?:(?:an?|your|the|another) )?$""", RegexOption.IGNORE_CASE)
+/** "It cannot be changed" in the languages where the "not" comes behind. */
+private val NOT_MOVED = Regex("नहीं|नाही|નહીં|નહિ|નથી|ਨਹੀਂ|ಇಲ್ಲ|ಸಾಧ್ಯವಿಲ್ಲ| না(?:\\s|$)| নয়|முடியாது|இல்லை|లేదు|కాదు|కుదరదు|ഇല്ല|കഴിയില്ല|സാധിക്കില്ല")
+private val MOVED = Regex("""\b(?:re-?scheduled|postponed|preponed|shifted|moved|changed|revised|delayed)\b|\bnew (?:time|slot)\b|\bnow (?:at|on)\b|बदल|બદલ|ਬਦਲ|ಬದಲ|পরিবর্ত|மாற்ற|మార్చ|മാറ്റ""", RegexOption.IGNORE_CASE)
 
 /** The facts of all [parts] together; they must be in [ORDER]. */
 internal fun factsOf(parts: List<Part>, zone: ZoneId): Detail = parts.drop(1).fold(parts.first().detail) { all, part -> joined(part.detail, all, zone) }
@@ -113,6 +144,50 @@ internal class Group(val row: ReminderRow?, val parts: MutableList<Part>) {
     /** The user ignored one of its messages. */
     fun isIn(ignored: Set<Long>) = ignored.isNotEmpty() && parts.any { it.by in ignored }
 }
+
+// ---- Visits
+
+/**
+ * The visits to one doctor on one day. Two times are two visits, for example of two people of a family, unless a message says
+ * that the time has changed. A message that names only the day belongs to a visit that is there already, not to one that was called off. [off] = the cancellations.
+ */
+internal fun groupVisits(groups: List<Group>, free: List<Part>, off: List<Part>, zone: ZoneId): List<Group> {
+    val all = groups.toMutableList()
+    val rest = free.toMutableList()
+    // The user changed a visit that was moved, and the messages before the move are read only now: they belong to it as if they had been read first.
+    for (g in groups) {
+        val first = g.parts.first()
+        if (!first.moved && (first.detail as Detail.Event).run { movedFrom == null && !dayGuessed }) continue
+        val before = groupVisits(emptyList(), (all.flatMap { it.parts } + rest).filter { it.at < first.at } + first, off, zone).first { first in it.parts }.parts.filter { it in rest }
+        g.parts.addAll(0, before)
+        rest -= before
+    }
+    for (part in rest.sortedWith(ORDER)) {
+        val visit = part.detail as Detail.Event
+        fun Group.facts() = factsOf(parts.filter { it.at <= part.at }.ifEmpty { parts.take(1) }, zone) as Detail.Event
+        fun at(time: Long?) = all.firstOrNull { g -> g.facts().let { !it.dayOnly && it.at == time } }
+        // A visit that was booked again after its cancellation is not off.
+        fun Group.isOff() = facts().let { now -> off.any { it.at <= part.at && (parts.filter { p -> p.at <= part.at }.booked() ?: parts.first()).at <= it.at && !(it.detail as Detail.Event).dayOnly && isCalledOff(it.detail as Detail.Event, now, zone) { emptyList() } } }
+        val home = if (visit.dayOnly) all.filter { it.parts.first().at <= part.at }.let { known -> known.lastOrNull { !it.isOff() } ?: known.lastOrNull() } ?: all.firstOrNull() else {
+            at(visit.at) ?: all.firstOrNull { it.facts().dayOnly } ?: if (visit.movedFrom != null) at(visit.movedFrom) else if (!part.moved && !visit.dayGuessed) null else
+                all.singleOrNull { !it.isOff() }
+        }
+        if (home == null) all += Group(null, mutableListOf(part)) else { home.parts += part; home.parts.sortWith(ORDER) }
+    }
+    return all
+}
+
+/** The visit that the reminder of [group] shows, without the other visits that an older version had put into it. Only what the messages say [now] tells it. */
+internal fun unmixed(group: Group, off: List<Part>, now: Set<Long>, zone: ZoneId): Group {
+    val visits = groupVisits(emptyList(), group.parts, off, zone)
+    if (visits.size < 2) return group
+    // The user can have given it the time of the other one.
+    val own = listOf(group.row?.at, (factsOf(group.parts, zone) as Detail.Event).at).firstNotNullOfOrNull { shown -> visits.lastOrNull { (factsOf(it.parts, zone) as Detail.Event).at == shown } } ?: visits.last()
+    return Group(group.row, group.parts.filterNotTo(ArrayList()) { part -> visits.any { it !== own && part in it.parts && it.parts.all { one -> one.by in now } } })
+}
+
+/** Without a number of the booking only the time tells one visit from another. */
+internal val Detail.Event.isWithDoctor: Boolean get() = type == Detail.Event.Type.DOCTOR && reference == null && at != null
 
 // ---- Parcels
 
@@ -158,13 +233,17 @@ private fun pair(order: String?, tracking: String?) = if (order == null || track
  * Which messages of one booking are about the same journey ([sameJourney]). A message that fits several equally well is about the one
  * that was still to come. When that is not one either, a cancellation is for all of them, and anything else says nothing.
  * [groups] = the journeys that the user touched; their parts stay with them. [all] = every message, also theirs.
+ * One from a backup whose messages are not here has no facts, only its day. When the user removed it, it takes nothing but what they [ignored].
  */
-internal fun groupJourneys(groups: List<Group>, all: Collection<Part>, zone: ZoneId): List<Group> {
+internal fun groupJourneys(groups: List<Group>, all: Collection<Part>, zone: ZoneId, ignored: Set<Long> = emptySet()): List<Group> {
     val journeys = groups.toMutableList()
     val kept = groups.flatMapTo(HashSet()) { g -> g.parts.map { it.by } }
     for (part in all.sortedWith(ORDER)) {
         fun Group.facts() = (if (parts.isEmpty()) detailOf(row?.detail) else factsOf(parts.filter { it.at <= part.at }.ifEmpty { parts }, zone)) as? Detail.Trip
-        val fits = journeys.map { Triple(it, it.facts(), sameJourney(part.detail as Detail.Trip, it.facts(), zone)) }
+        fun Group.mayBe(trip: Detail.Trip) = parts.isNotEmpty() || row?.detail != null || if (row?.deleted == true) part.by in ignored else
+            row?.at == null || trip.departsAt == null || day(row.at, zone) == day(trip.departsAt!!, zone)
+        val trip = part.detail as Detail.Trip
+        val fits = journeys.map { Triple(it, it.facts(), if (it.mayBe(trip)) sameJourney(trip, it.facts(), zone) else 0) }
         val best = fits.maxOfOrNull { it.third } ?: 0
         val home = if (best == 0) emptyList() else fits.filter { it.third == best }
             .let { list -> list.filter { (_, facts) -> facts?.departsAt.let { it == null || day(it, zone) >= day(part.at, zone) } }.ifEmpty { list } }.map { it.first }

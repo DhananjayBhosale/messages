@@ -100,6 +100,22 @@ class OneQuestionTest : DataTest() {
         assertEquals(emptyList(), data.money.recent(20, SimFilter.One(SimId(2))).first())
     }
 
+    /** A bank writes the number of one account shorter or longer. */
+    @Test fun aHiddenAccountStaysHiddenUnderAShorterNumber() = test {
+        intel.names = { it.copy(accountEnding = if (it.amount.minor == 200_00L) "318" else "4318") }
+        phone.sms("VM-HDFCBK-S", "Rs.100 debited to Ravi. Balance Rs.900", NOW - DAY)
+        data.syncer.sync()
+        data.money.setHidden(AccountId("hdr:HDFCBK:4318"), true)
+        phone.sms("VM-HDFCBK-S", "Rs.200 debited to Ravi", NOW)
+        data.syncer.sync()
+        assertTrue(data.money.accounts.first().single().hidden)
+        assertEquals(emptyList(), data.money.recent(9, SimFilter.All).first())
+        data.rebuildIndex()
+        assertEquals(emptyList(), data.money.recent(9, SimFilter.All).first())
+        data.money.setHidden(AccountId("hdr:HDFCBK:4318"), false)
+        assertEquals(listOf(200_00L, 100_00L), data.money.recent(9, SimFilter.All).first().map { it.amount.minor })
+    }
+
     @Test fun aHitByItsPlaceAndWithoutPayments() = test {
         ready()
         val query = SearchQuery("text")

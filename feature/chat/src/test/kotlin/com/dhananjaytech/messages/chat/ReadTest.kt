@@ -10,6 +10,7 @@ import androidx.paging.PagingData
 import com.dhananjaytech.messages.chat.detail.DetailModel
 import com.dhananjaytech.messages.chat.talk.ChatModel
 import com.dhananjaytech.messages.fake.FakeAppGraph
+import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.ConversationId
@@ -19,17 +20,21 @@ import com.dhananjaytech.messages.model.MessageAction
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.MessageRepository
 import com.dhananjaytech.messages.model.MmsWaiting
+import com.dhananjaytech.messages.model.ReminderFilter
+import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.SimId
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -167,6 +172,39 @@ class ReadTest : Stage() {
             model.read(); settle()
             assertTrue(store.isRead(0))
         }
+    }
+
+    /** "Correct the details" of a visit that had only a day. */
+    @Test fun aDayGetsTheTimeThatTheUserChooses() {
+        val graph = FakeAppGraph()
+        val visit = runBlocking { graph.reminders.reminders(ReminderFilter.ALL).first() }.first { it.kind == ReminderKind.DOCTOR && it.sourceMessageId != null }
+        val event = (visit.detail ?: runBlocking { graph.messages.message(visit.sourceMessageId!!).first()!!.insight!!.detail }) as Detail.Event
+        runBlocking { graph.reminders.save(visit.copy(title = "Mother", allDay = true, detail = event.copy(dayOnly = true))) }
+        val model = DetailModel(graph, visit.sourceMessageId!!)
+        val scope = CoroutineScope(Dispatchers.Main.immediate)
+        scope.launch { model.state.collect { } }
+        settle()
+        model.facts(event.copy(at = event.at!! + 3_600_000, dayOnly = false)); settle()
+        val now = runBlocking { graph.reminders.reminder(visit.id).first()!! }
+        assertEquals(event.at!! + 3_600_000 to false, now.at to now.allDay)
+        assertEquals("the user's own title stays", "Mother", now.title)
+        model.facts(event.copy(at = event.at!! + 3_600_000, dayOnly = false, title = "Dr Asha")); settle()
+        assertEquals("Dr Asha", runBlocking { graph.reminders.reminder(visit.id).first()!!.title })
+        scope.cancel()
+    }
+
+    /** The steps begin at 9 AM. When that is the time of the visit, nothing has to be changed. */
+    @Test fun nineCanBeTheTimeToo() {
+        val graph = FakeAppGraph()
+        val visit = runBlocking { graph.reminders.reminders(ReminderFilter.ALL).first() }.first { it.kind == ReminderKind.DOCTOR && it.sourceMessageId != null }
+        val event = (visit.detail ?: runBlocking { graph.messages.message(visit.sourceMessageId!!).first()!!.insight!!.detail }) as Detail.Event
+        val nine = java.time.Instant.ofEpochMilli(event.at!!).atZone(java.time.ZoneId.of(graph.clock.zone)).toLocalDate().atTime(9, 0).atZone(java.time.ZoneId.of(graph.clock.zone)).toInstant().toEpochMilli()
+        runBlocking { graph.reminders.save(visit.copy(at = nine, allDay = true, detail = event.copy(at = nine, dayOnly = true))) }
+        detail(visit.sourceMessageId!!.value, graph)
+        await("Correct the details"); tap("Correct the details")
+        await("Save"); tap("Time", part = true); tap("Save")
+        rule.waitUntil(10_000) { !runBlocking { graph.reminders.reminder(visit.id).first()!!.allDay } }
+        assertEquals(nine, runBlocking { graph.reminders.reminder(visit.id).first()!!.at })
     }
 
     // ---------- a picture message that waits for its download ----------

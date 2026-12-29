@@ -67,21 +67,37 @@ class ChatShots : Stage() {
         shoot("hold_big")
     }
 
-    @Test fun attach() {
-        chat("t2")
+    private fun prepare(name: String, spec: DesignSpec) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val one = WithSims(graph(Proto.copy(sims = simLooks(SimLook("Personal", FakeData.sims.first().colour)))), 1)
+        chat("t2", one, spec)
         await("Reach by 1")
-        tap("Attach")
-        await("Schedule")
-        shoot("attach")
+        tap(context.getString(R.string.chat_attach))
+        val schedule = context.getString(R.string.chat_attach_schedule)
+        await(schedule)
+        shoot("attach$name")
+        tap(schedule)
+        await(context.getString(R.string.chat_use_time))
+        await("Personal")
+        shoot("schedule_picker$name")
+        tap(context.getString(R.string.chat_use_time))
+        await(context.getString(R.string.chat_send_now_instead))
+        await("Personal")
+        shoot("prepared$name")
     }
+
+    @Test fun attach() = prepare("", Light)
+    @Test fun attachDark() = prepare("_dark", Dark)
+    @Test fun attachBig() = prepare("_big", Big)
+    @Test @Config(qualifiers = "hi-rIN-w390dp-h844dp-xhdpi") fun attachHindi() = prepare("_hindi", Light)
 
     @Test fun schedule() {
         chat("t2")
         await("Reach by 1")
         type("Happy birthday!")
         tap("Attach")
-        await("Schedule")
-        tap("Schedule")
+        await("Schedule send")
+        tap("Schedule send")
         await("Previous month")
         shoot("later")
     }

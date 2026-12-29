@@ -82,6 +82,7 @@
     <string name="start_restore_found">%2$s నుండి %1$s SMSలు, %3$s</string>
     <string name="start_restore_new">%1$s ఇంకా ఈ ఫోన్‌లో లేవు</string>
     <string name="start_restore_none_new">ఇవన్నీ ఇప్పటికే ఈ ఫోన్‌లో ఉన్నాయి</string>
+    <string name="start_restore_incomplete">కొన్ని ఫోటోలను చదవలేకపోయాం</string>
     <string name="start_restore_other">వేరే ఫైల్ ఎంచుకోండి</string>
     <string name="start_restore_wrong">దానితో బ్యాకప్ తెరుచుకోలేదు</string>
     <string name="start_restore_bad">ఈ ఫైల్ ఈ యాప్ బ్యాకప్ కాదు</string>

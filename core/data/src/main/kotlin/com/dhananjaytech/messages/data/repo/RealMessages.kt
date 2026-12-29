@@ -25,10 +25,12 @@ import com.dhananjaytech.messages.model.SimId
 import com.dhananjaytech.messages.model.UndoKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -82,7 +84,12 @@ class RealMessages(private val indexer: Indexer, private val mapper: Mapper, pri
         return if (sent.isEmpty()) rows else (rows + sent.flatMap { m -> indexer.sameSending(m).map { it.row } }).distinct()
     }
 
-    override fun isSending(): Flow<Boolean> = dao.isSending(indexer.clock.now() - 10 * 60_000L).distinctUntilChanged()
+    /** In milliseconds. Shorter in a test. */
+    @Volatile internal var lookAgain = 60_000L
+
+    /** The ten minutes go on while somebody waits for the answer, so an old message that stays "sending" does not hold it up. */
+    override fun isSending(): Flow<Boolean> = flow { while (true) { emit(indexer.clock.now()); delay(lookAgain) } }
+        .flatMapLatest { now -> dao.isSending(now - 10 * 60_000L) }.distinctUntilChanged()
 
     override suspend fun download(id: MessageId) { rowNow(id)?.let { downloads.start(it) } }
 
@@ -94,6 +101,9 @@ class Drafts(private val indexer: Indexer, private val clock: AppClock) {
     private val user = indexer.db.user()
 
     fun draft(id: ConversationId): Flow<Draft?> = user.watchDraft(id.value).map { row -> row?.let { Draft(it.body, filesOf(it.attachments), it.sim?.let(::SimId)) } }.distinctUntilChanged()
+
+    /** Addresses of the files in all drafts. */
+    suspend fun files(): Set<String> = user.allDrafts().flatMapTo(HashSet()) { row -> filesOf(row.attachments).map { it.uri } }
 
     suspend fun save(id: ConversationId, draft: Draft?) = indexer.change {
         if (draft == null || (draft.body.isBlank() && draft.attachments.isEmpty())) user.removeDraft(id.value)

@@ -34,6 +34,7 @@ import com.dhananjaytech.messages.backup.format.hex
 import com.dhananjaytech.messages.backup.format.jsonBytes
 import com.dhananjaytech.messages.backup.format.readLimited
 import com.dhananjaytech.messages.backup.local.BackupFiles
+import com.dhananjaytech.messages.backup.local.BackupHistory
 import com.dhananjaytech.messages.backup.local.BackupFolder
 import com.dhananjaytech.messages.backup.restore.RestoreProgress
 import com.dhananjaytech.messages.backup.restore.Restorer
@@ -44,6 +45,7 @@ import com.dhananjaytech.messages.model.BackupProgress
 import com.dhananjaytech.messages.model.BackupRepository
 import com.dhananjaytech.messages.model.BackupState
 import com.dhananjaytech.messages.model.BackupTarget
+import com.dhananjaytech.messages.model.SettingsImport
 import com.dhananjaytech.messages.model.DriveCopy
 import com.dhananjaytech.messages.model.ImportResult
 import com.dhananjaytech.messages.model.PasswordResult
@@ -57,6 +59,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -110,6 +113,8 @@ internal data class EngineMemory(
     val halfFiles: Map<String, String> = emptyMap(),
     val finished: Map<BackupTarget, Finished> = emptyMap(),
     val kept: Map<BackupTarget, KeptBackups> = emptyMap(),
+    /** Separate histories even when two destinations use the same backup name. */
+    val history: Map<String, BackupHistory> = emptyMap(),
     val check: SavedCheck? = null,
 ) {
     fun errors() = buildMap {
@@ -140,6 +145,7 @@ internal data class RestoreJob(
     val progress: RestoreProgress = RestoreProgress(),
     /** Of the file when it was checked. Null = unknown, so it is checked again before the first message is written. */
     val stamp: FileStamp? = null,
+    val incompletePictures: Int = 0,
 )
 
 /**
@@ -198,7 +204,7 @@ class BackupEngine internal constructor(
     /** Not null while a restore that the user has started runs, or after it was stopped: offer "Continue". */
     override val openRestore: StateFlow<ImportResult?> get() = _openRestore.asStateFlow()
     private val _openRestore = MutableStateFlow(restoreFile.read()?.let { job ->
-        if (job.asked || job.begun) job.progress.toResult(job.total)
+        if (job.asked || job.begun) job.result()
         else { restoreFile.delete(); downloadData.delete(); null } // the app was closed while the user only looked at the file
     })
 
@@ -246,6 +252,7 @@ class BackupEngine internal constructor(
             combine(settings.settings.map { it.backup }, memory.map { known.driveAccount != null }) { backup, signedIn -> backup to signedIn }
                 .distinctUntilChanged()
                 .collect { (backup, signedIn) ->
+                    if (!backup.toDrive) running?.takeIf { it.about == About.DRIVE }?.stop()
                     try {
                         backup.localFolder?.let(documents::keepGrant)
                         jobs.schedule(backup.withPlace(), signedIn)
@@ -254,7 +261,6 @@ class BackupEngine internal constructor(
                     } catch (e: Exception) { // WorkManager has a database, and the disk can be full
                         report(e.toProblem())
                     }
-                    if (!backup.toDrive) running?.takeIf { it.about == About.DRIVE }?.stop() // switched off in the middle of an upload
                     withContext(Dispatchers.IO) { removeLeftoversWhenIdle() }
                     showWaiting() // a draft without pictures is of no use after they were switched on
                 }
@@ -349,6 +355,12 @@ class BackupEngine internal constructor(
             settings.save { it.copy(backup = it.backup.copy(encrypt = true)) }
         }
         dropWaiting() // those copies may have no password
+        remember { saved ->
+            saved.copy(
+                localProblem = saved.localProblem?.takeUnless { it == BackupProblem.PASSWORD_NEEDED },
+                driveProblem = saved.driveProblem?.takeUnless { it == BackupProblem.PASSWORD_NEEDED },
+            )
+        }
     }
 
     /** Drive never gets an open file, whatever the settings say. */
@@ -367,7 +379,11 @@ class BackupEngine internal constructor(
     override suspend fun backUp(target: BackupTarget) {
         try {
             // The job itself would wait for the network in silence.
-            if (target == BackupTarget.GOOGLE_DRIVE) { readyDrive(); lockForDrive() }
+            if (target == BackupTarget.GOOGLE_DRIVE) {
+                if (!choice().toDrive) return
+                readyDrive()
+                lockForDrive()
+            }
             jobs.backUpNow(target, settings.settings.value.backup)
         } catch (e: CancellationException) {
             throw e
@@ -418,7 +434,8 @@ class BackupEngine internal constructor(
         val choice = choice()
         val place = if (target == BackupTarget.LOCAL_FILE) choice.localFolder else known.driveAccount.takeIf { choice.toDrive }
         return draft(target).read()?.takeIf {
-            it.written != null && it.place == place && it.lock == lockId(choice) && it.pictures == choice.includePictures && now() - it.madeAt in 0..DRAFT_KEEPS &&
+            it.writer == DRAFT_WRITER && it.written != null && it.place == place && it.lock == lockId(choice) &&
+                it.pictures == choice.includePictures && now() - it.madeAt in 0..DRAFT_KEEPS &&
                 (target == BackupTarget.LOCAL_FILE || it.lock != null && uploadData.length() == it.written.size)
         }
     }
@@ -451,7 +468,7 @@ class BackupEngine internal constructor(
             // Two backups can start in one second. A name that is in use belongs to a good copy.
             val taken = folder.list().mapTo(mutableSetOf()) { it.name } + memory.value.halfFiles.keys
             val name = generateSequence(madeAt) { it + 1000 }.map { BackupFiles.name(it, phone, lock != null) }.first { it !in taken }
-            var new = Draft(madeAt, name, place, lockId, choice.includePictures)
+            var new = Draft(madeAt, name, place, lockId, choice.includePictures, writer = DRAFT_WRITER)
             localDraft.write(new)
             try {
                 // "application/octet-stream" for the first name: other types make Android add their own ending.
@@ -471,19 +488,42 @@ class BackupEngine internal constructor(
 
         val file = folder.fileOf(draft) ?: throw BackupException(BackupProblem.FOLDER_LOST)
         compare(draft.written!!, { folder.openIn(file) }, { dropLocalDraft() })
+        notePartial(draft)
         if (file.name != draft.name) folder.rename(file, draft.name)
         remember { it.copy(lastLocalAt = draft.madeAt, lastSizeBytes = draft.written.size).with(BackupTarget.LOCAL_FILE, draft) }
         localDraft.delete()
         // Only now there is a new good copy.
         dropHalfFiles(folder, place)
         val whole = folder.list().filterNot { it.name in memory.value.halfFiles }
-        BackupFiles.old(whole, phone, choice.keepFiles, just = draft.name) { it.name }.forEach { runCatching { folder.delete(it) } }
+        // The picker, the folder and MediaStore can give the same file different URIs.
+        val source = restoreFile.read()?.uri
+        val protectedName = source?.let(documents::name)
+        if (source == null || protectedName != null) {
+            val old = BackupFiles.old(whole, phone, choice.keepFiles, draft.name, memory.value.history.getValue(draft.placeId)) { it.name }
+            old.filterNot { it.id == source || it.name == protectedName }.forEach { runCatching { folder.delete(it) } }
+        }
         countLocal(folder)
         return draft.madeAt
     }
 
+    // Do not retain folder addresses or email addresses after the user changes destinations.
+    private val Draft.placeId get() = MessageDigest.getInstance("SHA-256").digest(place.toByteArray()).hex()
+
+    /** A crash after rename or upload can leave the final file there long after its draft expires. */
+    private fun notePartial(draft: Draft) {
+        if (draft.written!!.manifest.isWhole) return
+        val key = draft.placeId
+        val saved = remember {
+            val previous = it.history[key] ?: BackupHistory()
+            val partial = (previous.partial - draft.name + draft.name).toList().takeLast(PARTIAL_NAMES).toSet()
+            it.copy(history = it.history + (key to previous.copy(partial = partial)))
+        }
+        if (!saved) throw BackupException(BackupProblem.OTHER)
+    }
+
     private fun EngineMemory.with(target: BackupTarget, done: Draft) = copy(
         finished = finished + (target to Finished(done.name, done.place, done.madeAt, done.written!!)),
+        history = if (done.written.manifest.isWhole) history + (done.placeId to BackupHistory(whole = done.name)) else history,
         check = check?.takeUnless { it.target == target && it.problem != null },
     )
 
@@ -630,7 +670,7 @@ class BackupEngine internal constructor(
         } catch (e: Exception) {
             e.toProblem()
         }
-        val result = SavedCheck(target, now(), backup.madeAt, written.manifest.messages, written.manifest.pictures, problem)
+        val result = SavedCheck(target, now(), backup.madeAt, written.manifest.messages, written.manifest.wholePictures, problem)
         if (result.counts) remember { it.copy(check = result) }
         return result.toModel()
     }
@@ -645,19 +685,25 @@ class BackupEngine internal constructor(
         override fun markSupported() = false
     }
 
+    private fun requireUpload() {
+        if (!settings.settings.value.backup.toDrive) throw CancellationException("Drive backup is off")
+    }
+
     /** Returns the time up to which messages are in the backup. */
     private suspend fun backUpToDrive(): Long {
+        requireUpload()
         usable(BackupTarget.GOOGLE_DRIVE)?.let { driveDraft.write(it.copy(stalled = it.stalled + 1)) }
-        val drive = readyDrive()
+        val drive = readyDrive(upload = true)
         val account = memory.value.driveAccount!!
         val choice = settings.settings.value.backup
         val lockId = lockId(choice)
         val lock = lockForDrive()
         var draft = usable(BackupTarget.GOOGLE_DRIVE) ?: run {
+            requireUpload()
             forgetUpload()
             files.mkdirs()
             val madeAt = now()
-            val new = Draft(madeAt, BackupFiles.name(madeAt, memory.value.phone, locked = true), account, lockId, choice.includePictures)
+            val new = Draft(madeAt, BackupFiles.name(madeAt, memory.value.phone, locked = true), account, lockId, choice.includePictures, writer = DRAFT_WRITER)
             try {
                 new.copy(written = write(BackupTarget.GOOGLE_DRIVE, choice, lock, madeAt) { SyncedFileOutputStream(uploadData) }).also(driveDraft::write)
             } catch (e: Exception) {
@@ -672,6 +718,8 @@ class BackupEngine internal constructor(
             save(draft.copy(checked = true))
         }
         val job = UploadJob(draft.name, BackupFiles.mime(locked = true), written.size, written.sha256, draft.session, device)
+        requireUpload()
+        notePartial(draft)
         try {
             drive.upload(uploadData, job, save = { save(draft.copy(session = it.session)) }) {
                 if (it != draft.sent) save(draft.copy(sent = it))
@@ -689,7 +737,7 @@ class BackupEngine internal constructor(
         try {
             val all = drive.list()
             countDrive(all)
-            val old = BackupFiles.old(all, memory.value.phone, choice.keepFiles, just = job.name, DriveFile::name)
+            val old = BackupFiles.old(all, memory.value.phone, choice.keepFiles, job.name, memory.value.history.getValue(draft.placeId), DriveFile::name)
             old.forEach { drive.delete(it.id) }
             countDrive(all - old.toSet())
         } catch (_: BackupException) {
@@ -698,14 +746,18 @@ class BackupEngine internal constructor(
     }
 
     /** [large] = messages are sent or loaded, so "only on Wi-Fi" counts. */
-    private fun readyDrive(large: Boolean = true): DriveClient {
+    private fun readyDrive(large: Boolean = true, upload: Boolean = false): DriveClient {
         val google = google ?: throw BackupException(BackupProblem.DRIVE_NOT_SET_UP)
         val account = memory.value.driveAccount ?: throw BackupException(BackupProblem.SIGN_IN_NEEDED)
         networkFor(large)
         val access = google.forAccount(account)
         return driveFor(object : DriveAccess {
             // Every request needs a key, so the account and the network are right for each piece, not only for the first.
-            override suspend fun token(): String { mustBe(account); networkFor(large); return access.token() }
+            override suspend fun token(): String {
+                mustBe(account)
+                networkFor(large)
+                return access.token().also { if (upload) requireUpload() }
+            }
             override suspend fun forget(token: String) = access.forget(token)
         })
     }
@@ -778,10 +830,15 @@ class BackupEngine internal constructor(
                 manifest = reader.read(CollectingVisitor(AppContent.NAMES, parts, visitor))
                 info = reader.info
             }
-            content.check(parts)
+            val hasAppData = content.check(parts)
             if (count.pictureBytes + count.new * 1024L > freeBytes()) throw BackupException(BackupProblem.NO_SPACE)
-            restoreFile.write(RestoreJob(uri, fileKey?.let { sealer.seal(it).base64() }, manifest.sha256, manifest.messages, stamp = stamp))
-            onReady(RestorePreview(manifest.createdAt, info.device, count.messages, count.new, count.firstDate, count.lastDate, manifest.pictures, fileKey != null, picturesLeftOut = !info.pictures && manifest.mms > 0, picturesToAdd = count.fillable))
+            val incomplete = manifest.cut + manifest.missing
+            restoreFile.write(RestoreJob(uri, fileKey?.let { sealer.seal(it).base64() }, manifest.sha256, manifest.messages, stamp = stamp, incompletePictures = incomplete))
+            onReady(RestorePreview(
+                manifest.createdAt, info.device, count.messages, count.new, count.firstDate, count.lastDate, manifest.wholePictures, fileKey != null,
+                picturesLeftOut = !info.pictures && manifest.mms > 0, picturesToAdd = count.fillable, hasLock = content.hasLock(parts),
+                incompletePictures = incomplete, hasAppData = count.hasMarks || hasAppData,
+            ))
         } }
     }
 
@@ -791,7 +848,7 @@ class BackupEngine internal constructor(
             val job = withContext(Dispatchers.IO) {
                 restoreFile.update { if (it.begun) it else it.copy(asked = true, withSettings = withSettings ?: it.withSettings) }
             } ?: return report(BackupProblem.OTHER) // gone or unreadable: the job would end without a word
-            _openRestore.value = job.progress.toResult(job.total)
+            _openRestore.value = job.result()
             jobs.restore()
         } catch (e: CancellationException) {
             throw e
@@ -833,12 +890,12 @@ class BackupEngine internal constructor(
             val (progress, known) = Restorer(store, content::mergeMarks).restore({ sameFile(BackupReader(open()).read(CollectingVisitor(AppContent.NAMES, parts, it))) }, job.progress) {
                 job = job.copy(progress = it)
                 restoreFile.write(job)
-                _openRestore.value = it.toResult(job.total)
+                _openRestore.value = job.result()
                 progress(true, target, it.position, job.total)
             }
             content.merge(parts, known, job.withSettings)
             forgetRestore()
-            _lastResult.value = progress.toResult(job.total)
+            _lastResult.value = job.result(progress)
         }
     }
 
@@ -903,28 +960,32 @@ class BackupEngine internal constructor(
 
     // ---- Other files ----
 
+    /** Unlike join(), await() tells the caller when cancel() stopped a queued or running file job. */
+    private suspend fun fileJob(restoring: Boolean, work: suspend (BackupTarget) -> Unit) {
+        val outcome = scope.async(inApp) { run(BackupTarget.LOCAL_FILE, restoring, work = work) }.await()
+        if (outcome == Outcome.CANCELLED) throw CancellationException("File job cancelled")
+    }
+
     /** [ImportResult.failed] also counts rows that cannot be restored, such as drafts. */
     override suspend fun importFile(uri: String): ImportResult {
         var result = ImportResult(0, 0, 0)
-        inApp {
-            run(BackupTarget.LOCAL_FILE, restoring = true) { target ->
-                files.mkdirs()
-                importMark.createNewFile() // tells the next start that an import was killed
-                importParts.mkdirs()
-                try {
-                    val feed: MessageFeed = importFeed(importParts) { documents.openIn(uri) }
-                    val restorer = Restorer(store, content::mergeMarks)
-                    // Reads the file to its end first, so that a cut-off file adds nothing.
-                    val count = restorer.preview(feed)
-                    val (done, _) = restorer.restore(feed) {
-                        result = ImportResult(it.added, it.alreadyThere, it.failed + count.skipped, it.filled, count.messages + count.skipped)
-                        progress(true, target, it.position, count.messages)
-                    }
-                    result = ImportResult(done.added, done.alreadyThere, done.failed + count.skipped, done.filled, count.messages + count.skipped)
-                    _lastResult.value = result
-                } finally {
-                    cleanAfterImport()
+        fileJob(restoring = true) { target ->
+            files.mkdirs()
+            importMark.createNewFile() // tells the next start that an import was killed
+            importParts.mkdirs()
+            try {
+                val feed: MessageFeed = importFeed(importParts) { documents.openIn(uri) }
+                val restorer = Restorer(store, content::mergeMarks)
+                // Reads the file to its end first, so that a cut-off file adds nothing.
+                val count = restorer.preview(feed)
+                val (done, _) = restorer.restore(feed) {
+                    progress(true, target, it.position, count.messages)
                 }
+                currentCoroutineContext().ensureActive()
+                result = ImportResult(done.added, done.alreadyThere, done.failed + count.skipped, done.filled, count.messages + count.skipped)
+                _lastResult.value = result
+            } finally {
+                cleanAfterImport()
             }
         }
         return result
@@ -942,37 +1003,40 @@ class BackupEngine internal constructor(
         CsvExport(store, zone()) { progress(false, BackupTarget.LOCAL_FILE, it, total) }.write(out)
     }
 
-    private suspend fun export(uri: String, write: suspend (OutputStream, Int) -> Unit) = inApp {
-        run(BackupTarget.LOCAL_FILE, restoring = false) {
-            try {
-                val total = store.counts().total
-                documents.openOut(uri).let { write(it, total) }
-            } catch (e: Throwable) {
-                runCatching { documents.deleteUnfinished(uri) }
-                throw e
-            }
+    private suspend fun export(uri: String, write: suspend (OutputStream, Int) -> Unit) = fileJob(restoring = false) {
+        try {
+            val total = store.counts().total
+            documents.openOut(uri).let { write(it, total) }
+            currentCoroutineContext().ensureActive()
+        } catch (e: Throwable) {
+            runCatching { documents.deleteUnfinished(uri) }
+            throw e
         }
-        Unit
     }
 
     /** Settings, tabs, rules and the block list in one file. It can hold phone numbers. */
-    override suspend fun exportSettings(uri: String) = inApp {
-        run(BackupTarget.LOCAL_FILE, restoring = false) {
-            val parts = content.readSettings()
-            documents.openOut(uri).use { it.write(SettingsFile.encode(parts).jsonBytes()) }
-        }
-        Unit
+    override suspend fun exportSettings(uri: String) = fileJob(restoring = false) {
+        val parts = content.readSettings()
+        documents.openOut(uri).use { it.write(SettingsFile.encode(parts).jsonBytes()) }
     }
 
-    /** False = not a settings file; nothing changed. */
-    override suspend fun importSettings(uri: String): Boolean = run(BackupTarget.LOCAL_FILE, restoring = true) {
-        val text = documents.openIn(uri).use { String(it.readLimited(SettingsFile.MAX_SIZE)) }
-        val parts = SettingsFile.decode(text)?.filterKeys { it in SETTINGS_PARTS } ?: badFile("Not a settings file")
-        content.check(parts)
-        if (!content.hasReadableSettings(parts)) badFile("The settings cannot be read")
-        content.mergeRules(parts)
-        content.mergeSettings(parts)
-    } == Outcome.DONE
+    override suspend fun importSettings(uri: String, allowLock: Boolean): SettingsImport {
+        var result = SettingsImport.FAILED
+        run(BackupTarget.LOCAL_FILE, restoring = true) {
+            val text = documents.openIn(uri).use { String(it.readLimited(SettingsFile.MAX_SIZE)) }
+            val parts = SettingsFile.decode(text)?.filterKeys { it in SETTINGS_PARTS } ?: badFile("Not a settings file")
+            content.check(parts)
+            if (!content.hasReadableSettings(parts)) badFile("The settings cannot be read")
+            if (!allowLock && content.hasLock(parts)) {
+                result = SettingsImport.CONFIRM_LOCK
+                return@run
+            }
+            content.mergeRules(parts)
+            content.mergeSettings(parts)
+            result = SettingsImport.IMPORTED
+        }
+        return result
+    }
 
     /** For the Backup screen: finds out now that the folder is gone, not at the next backup. Also counts the backups in it. */
     override suspend fun checkFolder() {
@@ -1073,11 +1137,11 @@ class BackupEngine internal constructor(
                     settingsRead()
                     work(target)
                 }
-                report(null, about)
+                report(BackupProblem.INCOMPLETE.takeIf { about != About.OTHER && memory.value.finished[target]?.written?.manifest?.isWhole == false }, about)
                 ended()
                 Outcome.DONE
             } catch (e: Exception) {
-                val byUser = own?.byUser == true || about == About.DRIVE && memory.value.driveAccount != account
+                val byUser = own?.byUser == true || about == About.DRIVE && (memory.value.driveAccount != account || e is CancellationException && !choice().toDrive)
                 val problem = if (byUser) null else if (e is CancellationException) whyStopped() else e.toProblem()
                 if (problem != null) report(problem, about)
                 ended()
@@ -1128,7 +1192,7 @@ class BackupEngine internal constructor(
     }
 
     private fun EngineMemory.toState(running: BackupProgress?, waiting: List<WaitingBackup>) = BackupState(driveAccount, lastLocalAt, lastDriveAt, lastSizeBytes, running, shownProblem()?.shown, waiting, errors(), otherProblem?.shown, kept.values.sumOf { it.bytes }.takeIf { kept.isNotEmpty() }, kept.mapValues { it.value.files })
-    private fun RestoreProgress.toResult(total: Int) = ImportResult(added, alreadyThere, failed, filled, total)
+    private fun RestoreJob.result(done: RestoreProgress = progress) = ImportResult(done.added, done.alreadyThere, done.failed, done.filled, total, incompletePictures)
     private fun percent(done: Long, size: Long) = if (size <= 0) 100 else (done * 100 / size).toInt()
 
     private fun sha256(file: File): String {
@@ -1153,6 +1217,8 @@ class BackupEngine internal constructor(
 
     companion object {
         const val MIN_PASSWORD = 8
+        /** More than anybody keeps. */
+        private const val PARTIAL_NAMES = 200
         private val keysJson = Json { encodeDefaults = true }
         /** As long as Google keeps an upload. After that a new backup is better than an old one. */
         private const val READ_AGAIN = 30_000L

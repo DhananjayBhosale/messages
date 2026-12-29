@@ -53,6 +53,7 @@ import com.dhananjaytech.messages.chat.text.LocalTimeText
 import com.dhananjaytech.messages.chat.text.rememberTimeText
 import com.dhananjaytech.messages.chat.text.trusted
 import com.dhananjaytech.messages.chat.text.withCoveredAmounts
+import com.dhananjaytech.messages.chat.write.SharedFiles
 import com.dhananjaytech.messages.chat.write.styleOf
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppButton
@@ -87,7 +88,8 @@ import com.dhananjaytech.messages.model.hasCode
 
 @Composable
 internal fun MessageDetail(graph: AppGraph, id: MessageId, nav: DetailNav, modifier: Modifier) {
-    val model = viewModel(key = "detail-${id.value}") { DetailModel(graph, id) }
+    val context = LocalContext.current
+    val model = viewModel(key = "detail-${id.value}") { DetailModel(graph, id, SharedFiles(context)) }
     val loaded by model.state.collectAsStateWithLifecycle()
     val unlock = rememberKey(graph)
     var last by remember { mutableStateOf<DetailState?>(null) }

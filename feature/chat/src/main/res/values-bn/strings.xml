@@ -75,7 +75,7 @@
     <string name="chat_attach">যোগ করুন</string>
     <string name="chat_attach_camera">ক্যামেরা</string>
     <string name="chat_attach_contact">কন্টাক্ট</string>
-    <string name="chat_attach_schedule">শিডিউল</string>
+    <string name="chat_attach_schedule">পাঠানোর সময় ঠিক করুন</string>
     <string name="chat_sending_with">%1$s দিয়ে পাঠানো হচ্ছে</string>
     <string name="chat_change_sim">SIM বদলান</string>
     <string name="chat_send_with">কোনটি দিয়ে পাঠাবেন</string>
@@ -94,6 +94,7 @@
     <string name="chat_change">বদলান</string>
     <string name="chat_change_time">সময় বদলান</string>
     <string name="chat_time_passed">সেই সময় পেরিয়ে গেছে</string>
+    <string name="chat_country_needed">এই SIM অন্য দেশের। নম্বরটি + ও দেশের কোডসহ লিখে নতুন মেসেজ পাঠান।</string>
     <string name="chat_send_now_instead">এখনই পাঠিয়ে দিন</string>
     <string name="chat_not_sent">মেসেজটি পাঠানো যায়নি</string>
     <string name="chat_not_sent_full">পাঠানো যায়নি: ফোনে জায়গা নেই</string>

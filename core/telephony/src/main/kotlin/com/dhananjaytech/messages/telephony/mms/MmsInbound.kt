@@ -46,12 +46,14 @@ class MmsInbound(
     /** False = the picture waits for a tap: while roaming, or because the user wants it so. */
     private val mayDownload: suspend (sub: Int) -> Boolean?,
     private val ownNumber: suspend (sub: Int) -> String?,
-    private val sameNumber: (String, String) -> Boolean,
+    private val sameNumber: (String, String, Int) -> Boolean,
     private val recovery: Recovery,
     private val scope: CoroutineScope,
     private val now: () -> Long,
     private val bootCount: () -> Int,
     private val isRoaming: (sub: Int) -> Boolean = { false },
+    /** In the bin now. Null = nobody knows. */
+    private val isBinned: suspend (StoredRef) -> Boolean? = { false },
 ) {
     private val lock = Mutex()
     private val showing = ConcurrentHashMap.newKeySet<Long>()
@@ -99,9 +101,46 @@ class MmsInbound(
         notifier.lost()
     }
 
+    /** Only an announcement that still belongs to this row can get its Download button back. */
+    internal suspend fun restoreWaiting(storeId: Long, show: suspend (Entry) -> Unit) = lock.withLock {
+        val entry = journal.byStoreId(IncomingKind.MMS, storeId) ?: return@withLock
+        if (entry.step != Step.ON_DEMAND && entry.step != Step.SETTINGS && entry.step != Step.LOCAL) return@withLock
+        if (journal.isDeleted(entry.id) || store.isRead(storeId) != false) return@withLock
+        val note = note(entry) ?: return@withLock
+        if (isWaiting(entry, note)) show(entry)
+    }
+
     /** A local retry can finish synchronously. Only a running network request needs a progress label. */
     suspend fun downloadFromNotification(storeId: Long): Boolean =
         download(storeId) && journal.byStoreId(IncomingKind.MMS, storeId)?.step == Step.DOWNLOADING
+
+    /** The user deleted these. It is noted on disk, because the end of a download may come much later. */
+    suspend fun deleted(refs: List<StoredRef>) = note(refs) { if (isBinned(it) != false) true else null }
+
+    /** Taken out of the bin again: when its row goes now, the message must come back. */
+    suspend fun restored(refs: List<StoredRef>) = note(refs) { if (isBinned(it) != true) false else null }
+
+    /** [isDeleted] looks at the bin of this moment, because the news of "Delete" and "Undo" can overtake each other. Null = no change. */
+    private suspend fun note(refs: List<StoredRef>, isDeleted: suspend (StoredRef) -> Boolean?) {
+        val rows = refs.filter { it.store == Store.MMS }.mapTo(HashSet()) { it.id }
+        if (rows.isNotEmpty()) detached {
+            lock.withLock {
+                for (entry in journal.open()) if (entry.kind == IncomingKind.MMS && entry.storeId in rows) isDeleted(StoredRef(Store.MMS, entry.storeId!!))?.let { journal.setDeleted(entry.id, it) }
+            }
+        }
+    }
+
+    /**
+     * The user deleted it, and its row is gone. Without the note the row went for another reason, and the message must come back.
+     * [message] = the whole one is here: the message centre may forget it.
+     */
+    private fun isErased(entry: Entry, note: NotificationInd, message: RetrieveConf?): Boolean {
+        if (entry.storeId == null || !journal.isDeleted(entry.id) || isWaiting(entry, note, message?.from ?: entry.sms.address)) return false
+        if (message != null) conclude(entry, note, message) else files.file(name(entry)).delete()
+        journal.done(entry.id)
+        journal.setDeleted(entry.id, false)
+        return true
+    }
 
     /** The user tapped "Download". */
     suspend fun download(storeId: Long): Boolean = detached {
@@ -152,11 +191,12 @@ class MmsInbound(
             entry.push?.let { report(it, entry.sms.sub) }
             return journal.done(id).let { }
         }
+        if (entry.step == Step.RECEIVED || entry.step == Step.SETTINGS || entry.step == Step.ON_DEMAND) if (runCatching { isErased(entry, note, null) }.getOrDefault(false)) return
         when (entry.step) {
             Step.RECEIVED -> {
                 if (entry.storeId == null && isKnown(entry, note)) return journal.done(id).let { }
                 val storeId = entry.storeId ?: runCatching {
-                    (if (fresh) null else store.findWaiting(note, entry.sms.sub, entry.receivedAt, entry.sms.address)) ?: store.insertWaiting(note, entry.sms.address, entry.receivedAt, entry.sms.sub)
+                    (if (fresh) null else store.findWaiting(note, entry.sms.sub, entry.receivedAt, entry.sms.address, isTaken = othersThan(entry))) ?: store.insertWaiting(note, entry.sms.address, entry.receivedAt, entry.sms.sub)
                 }.getOrNull()
                 storeId?.let { journal.setStoreId(id, it) }
                 if (!entry.shown && runCatching { notifier.plain(storeId?.let(entry::storedAs) ?: entry) }.getOrDefault(false)) {
@@ -229,7 +269,7 @@ class MmsInbound(
         // Nobody knows about this message yet, so it must not go to rest: the alarm comes back to it.
         if (!told) { journal.setStep(entry.id, Step.RECEIVED); journal.attempt(entry.id); return }
         journal.setStep(entry.id, Step.ON_DEMAND)
-        if (note != null) entry.storeId?.let { runCatching { if (isWaiting(entry, note)) store.setStatus(it, STATUS_DEFERRED) } }
+        if (note != null) entry.storeId?.let { runCatching { if (isWaiting(entry, note)) store.setStatus(it, note, STATUS_DEFERRED) } }
         // Else the message centre announces it again and again. Not while roaming: the answer costs data too.
         if (note != null && entry.attempts <= DOWNLOAD_ATTEMPTS && !isRoaming(entry.sms.sub)) runCatching { answer(entry, PduWriter.received(note.transactionId, deferred = true)) }
     }
@@ -251,11 +291,18 @@ class MmsInbound(
         val subject = message.subject ?: note.subject
         val from = message.from ?: entry.sms.address
         var row = original
+        if (runCatching { !store.isFinished(original, note, entry.sms.sub, entry.receivedAt, message, from, subject) && isErased(entry, note, message.takeIf { !partial }) }.getOrDefault(false)) return true
+        // It is in the bin and can still come out of it, so the file stays with us. In the bin it would become another message, which nobody deleted.
+        if (journal.isDeleted(entry.id) && isBinned(StoredRef(Store.MMS, original)) == true) {
+            journal.setStep(entry.id, Step.LOCAL)
+            journal.attempt(entry.id)
+            return true
+        }
         runCatching {
             if (!partial && store.isFinished(original, note, entry.sms.sub, entry.receivedAt, message, from, subject)) {
                 check(journal.stored(entry.id, original))
             } else if (!partial && store.isRepeat(message, original, entry.sms.sub, subject)) {
-                if (isWaiting(entry, note, from)) check(store.delete(original) || store.isRead(original) == null)
+                if (isWaiting(entry, note, from)) check(store.deleteWaiting(original, note) || !isWaiting(entry, note, from))
                 journal.done(entry.id)
                 runCatching { notifier.repeated(entry) }
             } else {
@@ -263,11 +310,11 @@ class MmsInbound(
                 val thread = store.threadId(setOf(from) + others)
                 if (!isWaiting(entry, note, from)) {
                     // Android can give our old row number to a different message while the download runs.
-                    row = store.findWaiting(note, entry.sms.sub, entry.receivedAt, entry.sms.address, from)
+                    row = store.findWaiting(note, entry.sms.sub, entry.receivedAt, entry.sms.address, from, isTaken = othersThan(entry))
                         ?: store.insertWaiting(note, entry.sms.address, entry.receivedAt, entry.sms.sub)
                     check(journal.setStoreId(entry.id, row, previous = original))
                 }
-                store.complete(row, message, from, others, thread, partial, subject)
+                store.complete(row, note, message, from, others, thread, partial, subject)
                 if (partial) {
                     wait(entry.storedAs(row), null)
                     tell(row)
@@ -278,6 +325,12 @@ class MmsInbound(
         }.onFailure { if (partial) wait(entry.storedAs(row), null) else later(entry); return true }
         conclude(entry, note, message)
         return true
+    }
+
+    /** The rows of the other announcements that are still open. */
+    private fun othersThan(entry: Entry): (Long) -> Boolean {
+        val taken = journal.open().mapNotNullTo(HashSet()) { other -> other.storeId.takeIf { other.kind == IncomingKind.MMS && other.id != entry.id } }
+        return taken::contains
     }
 
     private fun isWaiting(entry: Entry, note: NotificationInd, downloaded: String? = null) =
@@ -296,6 +349,7 @@ class MmsInbound(
     private fun conclude(entry: Entry, note: NotificationInd, message: RetrieveConf?) {
         runCatching { answer(entry, if (entry.attempts <= 1) PduWriter.received(note.transactionId) else PduWriter.acknowledged(message?.transactionId ?: note.transactionId)) }
         files.file(name(entry)).delete()
+        if (journal.isDeleted(entry.id)) journal.setDeleted(entry.id, false)
         journal.sortFresh(entry.id)
     }
 
@@ -326,7 +380,7 @@ class MmsInbound(
         val all = (message.to + message.cc).distinct()
         if (all.size <= 1) return emptyList()
         val own = ownNumber(sub)
-        return all.filter { (own == null || !sameNumber(it, own)) && (message.from == null || !sameNumber(it, message.from)) }
+        return all.filter { (own == null || !sameNumber(it, own, sub)) && (message.from == null || !sameNumber(it, message.from, sub)) }
     }
 
     private fun answer(entry: Entry, pdu: ByteArray) = if (!store.isOurs()) Unit else radio.sendMmsAnswer(entry.sms.sub, files.uri(files.write("answer-${entry.id}-${now()}.pdu", pdu)))

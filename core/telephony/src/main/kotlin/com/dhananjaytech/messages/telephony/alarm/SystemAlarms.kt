@@ -40,10 +40,8 @@ class SystemAlarms(private val context: Context, private val now: () -> Long = S
 
     val outbox = object : OutboxAlarm {
         override fun set(at: Long, failures: Int, scheduled: Boolean) {
-            // Revoking exact alarms ends the process. Arm the fallback first, even for a shorter intervening job.
-            if (Build.VERSION.SDK_INT >= 31 && canBeExact() && (scheduled || at - now() > BACKUP_AFTER)) {
-                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at + BACKUP_AFTER, intent(OUTBOX_BACKUP, failures))
-            } else manager.cancel(intent(OUTBOX_BACKUP))
+            // Also for a shorter job in between.
+            if (scheduled || at - now() > BACKUP_AFTER) backup(OUTBOX_BACKUP, at, failures) else manager.cancel(intent(OUTBOX_BACKUP))
             inSteps(OUTBOX, at, failures)
         }
         override fun cancel() {
@@ -53,8 +51,23 @@ class SystemAlarms(private val context: Context, private val now: () -> Long = S
     }
 
     val reminders = object : ReminderAlarm {
-        override fun set(at: Long, failures: Int) = inSteps(REMINDERS, at, failures)
-        override fun cancel() = manager.cancel(intent(REMINDERS))
+        override fun set(at: Long, failures: Int) {
+            backup(REMINDERS_BACKUP, at, failures)
+            inSteps(REMINDERS, at, failures)
+        }
+        override fun cancel() {
+            manager.cancel(intent(REMINDERS))
+            manager.cancel(intent(REMINDERS_BACKUP))
+        }
+    }
+
+    /**
+     * When the user takes the right to exact alarms away, Android ends the process and deletes them without a word. This second
+     * one needs no right and stays. Armed first.
+     */
+    private fun backup(action: String, at: Long, failures: Int) {
+        if (Build.VERSION.SDK_INT >= 31 && canBeExact()) manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at + BACKUP_AFTER, intent(action, failures))
+        else manager.cancel(intent(action))
     }
 
     /**
@@ -84,6 +97,7 @@ class SystemAlarms(private val context: Context, private val now: () -> Long = S
         const val OUTBOX = "com.dhananjaytech.messages.telephony.OUTBOX"
         const val OUTBOX_BACKUP = "com.dhananjaytech.messages.telephony.OUTBOX_BACKUP"
         const val REMINDERS = "com.dhananjaytech.messages.telephony.REMINDERS"
+        const val REMINDERS_BACKUP = "com.dhananjaytech.messages.telephony.REMINDERS_BACKUP"
         const val FAILURES = "failures"
         /** So near, one alarm is enough: at most 22 seconds late. */
         private const val LAST_STEP = 30_000L
@@ -102,14 +116,14 @@ class AlarmReceiver : BroadcastReceiver() {
         when (intent.action) {
             SystemAlarms.RECOVER -> alarms.recovery.arm(pause, failures + 1)
             SystemAlarms.OUTBOX, SystemAlarms.OUTBOX_BACKUP -> alarms.outbox.set(System.currentTimeMillis() + pause, failures + 1)
-            SystemAlarms.REMINDERS -> alarms.reminders.set(System.currentTimeMillis() + pause, failures + 1)
+            SystemAlarms.REMINDERS, SystemAlarms.REMINDERS_BACKUP -> alarms.reminders.set(System.currentTimeMillis() + pause, failures + 1)
         }
         inBackground {
             val telephony = TelephonyHost.of(context)
             when (intent.action) {
                 SystemAlarms.RECOVER -> telephony.resume(failures)
                 SystemAlarms.OUTBOX, SystemAlarms.OUTBOX_BACKUP -> telephony.outbox.tick(failures)
-                SystemAlarms.REMINDERS -> telephony.reminders.tick(failures)
+                SystemAlarms.REMINDERS, SystemAlarms.REMINDERS_BACKUP -> telephony.reminders.tick(failures)
             }
         }
     }
@@ -130,6 +144,8 @@ class RoleReceiver : BroadcastReceiver() {
 class SystemEventsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in ACTIONS || BeforeUnlock.isLocked(context)) return
+        // The messages come first and can take all the time of a receiver. The outbox arms its alarm by itself.
+        SystemAlarms(context).reminders.set(System.currentTimeMillis() + pauseAfter(0))
         inBackground { TelephonyHost.of(context).onSystemEvent() }
     }
 

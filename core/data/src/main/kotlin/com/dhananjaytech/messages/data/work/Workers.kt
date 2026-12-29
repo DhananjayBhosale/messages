@@ -62,9 +62,10 @@ class ModelWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val data = applicationContext.data ?: return Result.failure()
         // Without a model in the app nothing is left to do. A build before may have planned this.
         val model = data.modelRead ?: return Result.success()
+        if (!data.canRead) return Result.success()
         data.settings.loaded()
         data.syncer.sync(onlyIfChanged = true)
-        return if (model.inBackground(LIMIT)) Result.success() else Result.retry()
+        return if (!data.canRead || model.inBackground(LIMIT)) Result.success() else Result.retry()
     }
 
     /** Android ends a job after ten minutes. */

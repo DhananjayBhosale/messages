@@ -79,6 +79,7 @@ internal fun <T : Enum<T>> LookFrame(
     onTab: (T) -> Unit,
     modifier: Modifier,
     actions: @Composable RowScope.() -> Unit,
+    compact: Boolean = false,
     preview: @Composable (Modifier, typing: Boolean) -> Unit,
     controls: @Composable ColumnScope.(T) -> Unit,
 ) = Page(modifier) {
@@ -102,7 +103,8 @@ internal fun <T : Enum<T>> LookFrame(
             val open = (keyboard.getBottom(this) / 200.dp.toPx()).coerceIn(0f, 1f)
             val gap = 10.dp.roundToPx()
             val free = (room.maxHeight - gap).coerceAtLeast(0)
-            val high = (free * lerp(0.56f, 0.3f, open)).roundToInt()
+            val high = if (compact) minOf(160.dp.roundToPx(), (free * 0.30f).roundToInt())
+                else (free * lerp(0.56f, 0.3f, open)).roundToInt()
             val first = above.measure(Constraints.fixed(room.maxWidth, high))
             val second = below.measure(Constraints.fixed(room.maxWidth, free - high))
             layout(room.maxWidth, room.maxHeight) {
@@ -157,7 +159,7 @@ private fun PanelTab(@StringRes label: Int, selected: Boolean, modifier: Modifie
                 val high = 3.dp.toPx()
                 drawRoundRect(colors.accent, Offset((size.width - wide) / 2, size.height - 6.dp.toPx()), Size(wide, high), CornerRadius(high))
             }
-            .heightIn(min = 48.dp).padding(horizontal = 12.dp),
+            .widthIn(min = 48.dp).heightIn(min = 48.dp).padding(horizontal = 12.dp),
         Alignment.Center,
     ) {
         AppText(stringResource(label), style = if (selected) AppTheme.type.tabSelected else AppTheme.type.tab, color = if (selected) colors.ink else colors.inkSoft, maxLines = 1)

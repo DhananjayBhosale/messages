@@ -451,6 +451,7 @@ class DatabaseReviewTest : DataTest() {
         val picture = data.conversations.findOrCreate(listOf("+919876500006"))
         data.drafts.save(words, Draft("not sent yet"))
         data.drafts.save(picture, Draft("", listOf(com.dhananjaytech.messages.model.Attachment("content://picture", "image/jpeg"))))
+        assertEquals(setOf("content://picture"), data.drafts.files())
         val before = inbox().map { it.id }.toSet()
         assertEquals(3, before.size)
         data.rebuildIndex()

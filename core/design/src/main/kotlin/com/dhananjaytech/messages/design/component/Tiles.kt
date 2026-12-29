@@ -38,6 +38,7 @@ import com.dhananjaytech.messages.design.icon.CategoryIcon
 import com.dhananjaytech.messages.design.icon.IconArt
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.icon.line
+import com.dhananjaytech.messages.design.icon.picture
 import com.dhananjaytech.messages.design.text.asTextSize
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.AvatarShape
@@ -94,9 +95,9 @@ private fun CategoryTile(category: CategoryIcon, modifier: Modifier, size: Dp, c
     val one = AppTheme.spec.iconStyle == IconStyle.OneColour
     val base = if (color == Color.Unspecified) category.color else color
     // The picture's own ground, or a tint of the colour that the user chose for this category.
-    val fill = { if (one) colors.tones(colors.accentTone).soft else if (base != category.color) colors.tones(base).soft else if (colors.isDark) category.darkTile else category.lightTile }
+    val fill = { if (one) colors.tones(colors.accentTone).soft else if (base != category.color) colors.tones(base).soft else colors.byNight(category.lightTile, category.darkTile) }
     Box(modifier.size(size).tileSurface(AppTheme.shapes.picture(size, person = false), fill) { colors.tones(if (one) colors.accentTone else base).line }, Alignment.Center) {
-        Image(painterResource(category.image), null, Modifier.inAccent(one).size(size * if (AppTheme.spec.avatarShape == AvatarShape.Mixed || AppTheme.spec.avatarShape == AvatarShape.Rounded) 0.82f else 0.72f), contentScale = ContentScale.Fit)
+        Image(picture(category), null, Modifier.inAccent(one).size(size * if (AppTheme.spec.avatarShape == AvatarShape.Mixed || AppTheme.spec.avatarShape == AvatarShape.Rounded) 0.82f else 0.72f), contentScale = ContentScale.Fit)
     }
 }
 

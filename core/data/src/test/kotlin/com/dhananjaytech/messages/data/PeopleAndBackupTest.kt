@@ -3,6 +3,7 @@ package com.dhananjaytech.messages.data
 import android.Manifest
 import android.app.Application
 import com.dhananjaytech.messages.data.db.Source
+import com.dhananjaytech.messages.data.index.Senders
 import com.dhananjaytech.messages.data.repo.UserData
 import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.intel.RuleIntel
@@ -12,6 +13,8 @@ import com.dhananjaytech.messages.model.CategoryOrigin
 import com.dhananjaytech.messages.model.ConversationAction
 import com.dhananjaytech.messages.model.Correction
 import com.dhananjaytech.messages.model.Folder
+import com.dhananjaytech.messages.model.settings.LockScope
+import com.dhananjaytech.messages.model.settings.LockSettings
 import com.dhananjaytech.messages.model.MessageAction
 import com.dhananjaytech.messages.model.ReminderFilter
 import com.dhananjaytech.messages.model.Repeat
@@ -52,6 +55,19 @@ class PeopleAndBackupTest : DataTest() {
         app.denyPermissions(Manifest.permission.READ_CONTACTS)
         data.syncer.refreshContacts()
         assertEquals("+919876500001", inbox().single().title)
+    }
+
+    /** Telephony asks this when the SIM of a message is from another country. */
+    @Test fun aChatKnowsTheCountryOfItsNumber() = test {
+        suspend fun filed(vararg people: String) = Senders.filedAs(data.conversations.findOrCreate(people.toList()).value).toSet()
+        assertEquals(setOf("+919000000091"), filed("090000 00091"))
+        assertEquals(setOf("+919000000091"), filed("+91 90000 00091"))
+        assertEquals(setOf("+919000000091", "+12025550199"), filed("90000 00091", "+1 202 555 0199"))
+        assertEquals(setOf("+919000000091", "+989000000091"), filed("90000 00091", "+989000000091"), "two of the group end alike")
+        assertEquals(setOf("57575"), filed("57575"))
+        assertEquals(setOf("9000091", "+919000000091"), filed("900 0091", "+91 90000 00091"), "a short number is nobody else")
+        assertEquals(emptySet(), filed("asha@example.com"))
+        assertEquals(emptyList(), Senders.filedAs("hdr:HDFCBK/money"))
     }
 
     /** Who gets a message is decided with this: the last ten digits are not enough. */
@@ -222,6 +238,7 @@ class PeopleAndBackupTest : DataTest() {
         data.syncer.sync()
         data.reminders.save(all().single().copy(title = "Phone", repeat = Repeat.MONTHLY))
         data.reminders.setDone(all().single().id, true)
+        data.reminders.snooze(all().single { !it.done }.id, NOW + 26 * DAY)
         val saved = data.userData.reminders()
         assertEquals(2, saved.size)
 
@@ -229,7 +246,7 @@ class PeopleAndBackupTest : DataTest() {
         suspend fun check() {
             data.syncer.sync()
             val next = all().single { !it.done }
-            assertEquals(listOf(Money(120_00), Repeat.MONTHLY), listOf(next.amount, next.repeat))
+            assertEquals(listOf<Any?>(Money(120_00), Repeat.MONTHLY, NOW + 26 * DAY), listOf(next.amount, next.repeat, next.snoozedUntil))
         }
         otherPhone()
         data.userData.keepReminders(saved.map { it.copy(source = null) })
@@ -241,6 +258,38 @@ class PeopleAndBackupTest : DataTest() {
         data.syncer.sync()
         repeat(2) { data.userData.keepReminders(saved.map { it.copy(source = null) }) }
         check()
+    }
+
+    /** The form was open on the empty round when its bill came: that bill is found, also when it is paid already. */
+    @Test fun theBillOfARoundIsFound() = test {
+        suspend fun all() = data.reminders.reminders(ReminderFilter.ALL).first()
+        phone.sms("VM-AIRTEL-S", "Your bill of Rs.100 XX1234 on 2026-12-28", NOW - 5 * MIN)
+        data.syncer.sync()
+        data.reminders.save(all().single().copy(repeat = Repeat.MONTHLY))
+        data.reminders.setDone(all().single().id, true)
+        val round = all().single { !it.done }
+        assertEquals(null, data.reminders.billOf(round))
+        phone.sms("VM-AIRTEL-S", "Your bill of Rs.120 XX1234 on 2027-01-27", NOW)
+        data.syncer.sync()
+        assertEquals(null, data.reminders.reminder(round.id).first())
+        assertEquals(Money(120_00), data.reminders.billOf(round)!!.amount)
+        data.reminders.setDone(all().single { !it.done }.id, true)
+        assertEquals(Money(120_00), data.reminders.billOf(round)!!.amount)
+    }
+
+    /** The message is deleted, and the reminder still belongs to a locked chat. Its title is the user's own. */
+    @Test fun aRestoredReminderOfALockedChatStaysCovered() = test {
+        val sms = data.arrival(Ref(0, phone.sms("VM-AIRTEL-S", "Your bill of Rs.100 on 2026-12-28", NOW - 5 * MIN)))!!.message
+        data.arrival(Ref(0, phone.sms("VM-AIRTEL-S", "Welcome", NOW - 4 * MIN)))
+        data.reminders.save(data.reminders.reminders().first().single().copy(title = "Private"))
+        val saved = data.userData.reminders().map { it.copy(source = null) }
+        phone.db.execSQL("DELETE FROM sms"); close(); context.deleteDatabase(dbName); start()
+        data.arrival(Ref(0, phone.sms("VM-AIRTEL-S", "Welcome", NOW - 4 * MIN)))
+        data.userData.keepReminders(saved)
+        assertEquals("Private", data.reminders.reminders().first().single().title)
+        data.settings.update { it.copy(lock = LockSettings(chats = setOf(sms.conversationId)).with(LockScope.CHOSEN_CHATS, true)) }
+        val covered = data.reminders.reminders().first { list -> list.all { it.covered } }.single()
+        assertFalse("Private" in covered.title)
     }
 
     /** The backup knows the bill by its month, this phone by its day. */

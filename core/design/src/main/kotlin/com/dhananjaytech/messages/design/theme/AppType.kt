@@ -33,6 +33,9 @@ val NunitoFamily: FontFamily = rounded(weights, variable(R.font.nunito, ::rounde
 class AppType internal constructor(font: AppFont, private val weight: TextWeight = TextWeight.Normal, spacing: Float = 1f) {
     private val lines = spacing.coerceIn(0.9f, 1.4f).toDouble()
 
+    /** The fonts of all styles below. */
+    private val fonts = LinkedHashSet<Pair<FontFamily, FontWeight>>()
+
     private val text = when (font) {
         AppFont.Inter -> InterFamily
         AppFont.Sora -> SoraFamily
@@ -52,13 +55,19 @@ class AppType internal constructor(font: AppFont, private val weight: TextWeight
     private fun style(family: FontFamily, size: Double, weight: Int, line: Double, spacing: Double, tabular: Boolean) = TextStyle(
         fontFamily = family,
         fontSize = size.sp,
-        fontWeight = FontWeight(heavier(weight)),
+        fontWeight = FontWeight(heavier(weight)).also { fonts += family to it },
         lineHeight = line.em,
         letterSpacing = spacing.em,
         fontFeatureSettings = if (tabular) "tnum" else null,
         platformStyle = PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     )
+
+    /**
+     * Makes the fonts that no text has used yet. Without it, the first page that writes in a new weight waits for that on
+     * the main thread. Call it on another one; Compose keeps what it finds for all texts.
+     */
+    fun prepare(resolver: FontFamily.Resolver) = fonts.forEach { (family, weight) -> resolver.resolve(family, weight) }
 
     /** Every style moves by the same two steps, so an unread name stays bolder than a read one. */
     private fun heavier(normal: Int): Int = when (weight) {

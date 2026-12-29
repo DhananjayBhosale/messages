@@ -308,4 +308,6 @@
         <item quantity="one">%1$d चालू</item>
         <item quantity="other">%1$d चालू</item>
     </plurals>
+    <string name="look_expand">झलक बड़ी करें</string>
+    <string name="look_collapse">झलक छोटी करें</string>
 </resources>

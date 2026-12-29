@@ -223,6 +223,160 @@ class SystemTest {
         assertNull(next)
     }
 
+    private fun inZone(zone: String, work: () -> Unit) {
+        val home = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+        try { work() } finally { java.util.TimeZone.setDefault(home) }
+    }
+    private fun swipe() = app.getSystemService(NotificationManager::class.java).cancelAll()
+
+    @Test fun `the clock goes back a little right after the alert - it does not ring twice`() {
+        phone.time = at(25, 8)
+        phone.ports.remindersState.value = listOf(reminder("a", at(25, 12), ReminderAlert(0, 540), ReminderAlert(0, 600)))
+        tick()
+        phone.time = at(25, 9) + 100; tick()
+        assertEquals(1, phone.shown.size)
+        swipe()
+        phone.time -= 3_000
+        phone.start(); tick()
+        assertEquals(at(25, 10), next, "not the same one again")
+        phone.time = at(25, 9); tick()
+        assertTrue(phone.shown.isEmpty())
+        phone.time = at(25, 10); tick()
+        assertEquals(1, phone.shown.size)
+    }
+
+    @Test fun `the clock was a day ahead - the alert comes again at its real time`() {
+        phone.time = at(25, 10)
+        phone.ports.remindersState.value = listOf(reminder("a", at(26, 12), ReminderAlert(0, 540)))
+        tick()
+        phone.time = at(26, 10); tick()
+        assertEquals(1, phone.shown.size)
+        swipe()
+        phone.time = at(25, 11); tick()
+        assertEquals(at(26, 9), next)
+        phone.time = at(26, 9); tick()
+        assertEquals(1, phone.shown.size)
+    }
+
+    @Test fun `a journey to the west - the alert of 9 o'clock does not ring a second time`() {
+        phone.time = at(25, 8)
+        phone.ports.remindersState.value = listOf(reminder("a", at(25, 12), ReminderAlert(0, 540), ReminderAlert(0, 1_200)))
+        tick()
+        phone.time = at(25, 9); tick()
+        assertEquals(1, phone.shown.size)
+        swipe()
+        inZone("Europe/London") {
+            phone.start(); tick()
+            assertEquals(at(25, 20) + 5 * hour + hour / 2, next)
+            phone.time = at(25, 14) + hour / 2; tick()
+            assertTrue(phone.shown.isEmpty())
+        }
+    }
+
+    @Test fun `a journey to the west - an alert some hours before the start rings, though an earlier one rang at that time of the day`() = inZone("UTC") {
+        val start = at(28, 12)
+        phone.time = start - 4 * hour
+        phone.ports.remindersState.value = listOf(travel("a", start, ReminderAlert(0, 0, minutesBefore = 180), ReminderAlert(0, 0, minutesBefore = 60)))
+        tick()
+        phone.time = start - 3 * hour; tick()
+        assertEquals(1, phone.shown.size)
+        swipe()
+        phone.time += 5 * 60_000
+        inZone("GMT-02:00") {
+            phone.start(); tick()
+            assertTrue(phone.shown.isEmpty(), "the first one is over")
+            assertEquals(start - hour, next)
+            phone.time = start - hour; tick()
+            assertEquals(1, phone.shown.size)
+        }
+    }
+
+    @Test fun `a journey to the west - an alert before the start and one at a time of the day meet, and only the second one rang`() = inZone("UTC") {
+        val start = at(28, 12)
+        val morning = java.time.Instant.ofEpochMilli(start - 3 * hour).atZone(java.time.ZoneOffset.UTC).let { it.hour * 60 + it.minute }
+        phone.time = start - 4 * hour
+        phone.ports.remindersState.value = listOf(travel("a", start, ReminderAlert(0, morning), ReminderAlert(0, 0, minutesBefore = 60)))
+        tick()
+        phone.time = start - 3 * hour; tick()
+        assertEquals(1, phone.shown.size)
+        swipe()
+        inZone("GMT-02:00") {
+            phone.start(); tick()
+            assertEquals(start - hour, next)
+            phone.time = start - hour; tick()
+            assertEquals(1, phone.shown.size)
+        }
+    }
+
+    @Test fun `a journey to the east - an alert whose time was jumped over comes at once`() = inZone("Europe/London") {
+        // 5:00 in London, 10:30 in India.
+        phone.time = at(25, 10) + hour / 2
+        phone.ports.remindersState.value = listOf(reminder("a", at(25, 12), ReminderAlert(0, 540)), reminder("over", at(25, 12), ReminderAlert(0, 180)))
+        tick()
+        assertTrue(phone.shown.isEmpty())
+        phone.time += 60_000
+        inZone("Asia/Kolkata") {
+            phone.start(); tick()
+            assertEquals(listOf("reminder:a"), phone.shown.map { it.tag })
+            swipe(); tick()
+            assertTrue(phone.shown.isEmpty(), "once")
+        }
+    }
+
+    @Test fun `the user takes the right to exact alarms away - the reminder still comes`() {
+        phone.time = at(25, 8)
+        phone.ports.remindersState.value = listOf(reminder("a", at(25, 12), ReminderAlert(0, 540)))
+        tick()
+        // What Android does then: the app ends, and its exact alarms are gone.
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        val manager = app.getSystemService(android.app.AlarmManager::class.java)
+        phone.alarms.filter { it.windowLengthMs == 0L }.forEach { manager.cancel(it.operation!!) }
+        val left = assertNotNull(phone.alarms.singleOrNull { "REMINDERS" in shadowOf(it.operation).savedIntent.action.orEmpty() }, "nothing would ring")
+        assertTrue(left.triggerAtMs in at(25, 9)..at(25, 10))
+        phone.time = left.triggerAtMs
+        phone.start()
+        broadcast(shadowOf(left.operation).savedIntent.setClass(app, AlarmReceiver::class.java))
+        eventually("shown") { phone.shown.size == 1 }
+        eventually("nothing is left") { phone.alarms.none { "REMINDERS" in shadowOf(it.operation).savedIntent.action.orEmpty() } }
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+    }
+
+    @Test fun `one reminder cannot be shown - the others come once, and it comes later`() {
+        phone.time = at(25, 8)
+        val broken = java.util.concurrent.atomic.AtomicBoolean(true)
+        val shown = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val due = listOf("a", "b", "c").map { reminder(it, at(25, 12), ReminderAlert(0, 540)) } + reminder("later", at(25, 12), ReminderAlert(0, 545))
+        phone.ports.remindersState.value = due
+        fun alarms() = com.dhananjaytech.messages.telephony.alarm.ReminderAlarms(
+            phone.ports.reminders, SystemAlarms(app) { phone.time }.reminders, com.dhananjaytech.messages.telephony.db.TelephonyDb.of(app),
+            { if (it.id.value == "b" && broken.get()) error("Android refuses"); shown += it.id.value }, {}, { phone.time }, java.time.ZoneId::systemDefault,
+        )
+        val first = alarms()
+        runBlocking { first.tick() }
+        phone.time = at(25, 9)
+        runBlocking { first.tick(); first.tick(); alarms().tick(1) }
+        assertEquals(listOf("a", "c"), shown.toList())
+        assertEquals(at(25, 9) + 5 * 60_000, next, "the pause after a failure does not hide the next one")
+        broken.set(false)
+        phone.time = at(25, 9) + 5 * 60_000
+        runBlocking { alarms().tick() }
+        assertEquals(setOf("b", "later"), shown.drop(2).toSet())
+        assertEquals(4, shown.size)
+    }
+
+    @Test fun `a restart of the phone and no time for the reminders - their alarm stands already`() {
+        phone.ports.remindersState.value = listOf(reminder("a", at(28, 12), ReminderAlert(0, 540)))
+        tick()
+        assertEquals(at(28, 9), next)
+        SystemAlarms(app).reminders.cancel()
+        val busy = java.util.concurrent.CountDownLatch(1)
+        val telephony = phone.telephony
+        (app as TestApp).make = { busy.await(); telephony }
+        SystemEventsReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        try { assertTrue(assertNotNull(next) - System.currentTimeMillis() in 1..61_000) } finally { busy.countDown() }
+    }
+
     // ---- Alarms and system events
 
     @Test fun `the recovery alarm finishes a message`() {

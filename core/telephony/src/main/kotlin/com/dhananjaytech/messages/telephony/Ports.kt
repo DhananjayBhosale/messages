@@ -17,6 +17,7 @@ import com.dhananjaytech.messages.model.MessageRepository
 import com.dhananjaytech.messages.model.ReminderRepository
 import com.dhananjaytech.messages.model.mayHoldCode
 import com.dhananjaytech.messages.model.settings.AppSettings
+import com.dhananjaytech.messages.telephony.notify.AMOUNT
 import com.dhananjaytech.messages.telephony.receive.IncomingSms
 import kotlinx.coroutines.flow.Flow
 
@@ -28,13 +29,22 @@ data class StoredRef(val store: Store, val id: Long)
 /** A new message after the index has read and sorted it. */
 data class Arrival(val conversation: Conversation, val message: Message, /** The AI model still reads it, and its text may hold a code. */ val mayBeCode: Boolean = false) {
     /** The same while the answer of the AI model is not there yet: "Hide codes" must not wait for it. */
-    internal fun unanswered() = if (!isSureCode && message.body.mayHoldCode()) copy(mayBeCode = true) else this
+    internal fun unanswered() = if (!isSureCode && (message.body.mayHoldCode() || isLoneNumber)) copy(mayBeCode = true) else this
+
+    /**
+     * "Tell the guard 330918": no word says that it is a code. Only for a stranger or a company, when the rules know nothing
+     * about the message and it has no other figures. A year, an amount, a time or the end of an account number is no code.
+     */
+    private val isLoneNumber: Boolean get() = !isFromContact && message.insight?.detail == null && LONE.matches(message.body) && !AMOUNT.containsMatchIn(message.body)
 
     /** The rules are sure of a code: somebody waits for it, and the AI model has no say in its notification. */
     internal val isSureCode: Boolean get() = message.insight?.let { it.kind == MessageKind.OTP && it.detail is Detail.Otp && it.confidence >= SURE } == true
     internal val isFromContact: Boolean get() = conversation.participants.any { it.isSavedContact }
 
-    private companion object { const val SURE = 0.6f }
+    private companion object {
+        const val SURE = 0.6f
+        val LONE = Regex("""\P{Nd}*(?<![\p{L}\p{N}.,/:+#*-])(?!(?:19|20)\p{Nd}{2}(?!\p{Nd}))\p{Nd}{4,6}(?![\p{L}\p{N}/:%*-])\P{Nd}*""")
+    }
 }
 
 /**
@@ -45,6 +55,8 @@ interface TelephonyPorts {
     /** Sends nothing until the settings file is read, so a cold start by a message does not use the defaults. */
     val settings: Flow<AppSettings>
     val binned: Flow<List<StoredRef>> get() = kotlinx.coroutines.flow.emptyFlow()
+    /** Taken out of the bin. */
+    val restored: Flow<List<StoredRef>> get() = kotlinx.coroutines.flow.emptyFlow()
     val categories: Flow<List<Category>>
 
     /**
@@ -84,6 +96,12 @@ interface TelephonyPorts {
     /** The message at [ref] changed, was added or is gone. [was] = its earlier place, when an outbox message got its Android id. */
     suspend fun changed(ref: StoredRef, was: StoredRef? = null)
 
+    /**
+     * The people of a chat as it was filed: "+919000000001", also when their messages say "90000 00001", and only the digits
+     * where the chat names no country, such as "57575". Empty = nobody knows. Reads nothing.
+     */
+    fun filedAs(chat: ConversationId): List<String> = emptyList()
+
     fun messageId(ref: StoredRef): MessageId
     /** Only after indexing can a follow-up inherit Ignore from an earlier bill. */
     suspend fun isIgnored(id: MessageId): Boolean
@@ -102,6 +120,8 @@ interface TelephonyPorts {
 
     fun draft(id: ConversationId): Flow<Draft?>
     suspend fun saveDraft(id: ConversationId, draft: Draft?)
+    /** Addresses of the files in all drafts. An error = nobody knows, and no old file is deleted. */
+    suspend fun draftFiles(): Set<String>
 
     /** Shows the app's undo bar for [windowMs] after a message was held back. */
     fun offerSendUndo(windowMs: Long, undo: suspend () -> Unit)

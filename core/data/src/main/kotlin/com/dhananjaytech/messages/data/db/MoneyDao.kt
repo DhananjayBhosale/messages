@@ -5,7 +5,10 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
+import androidx.sqlite.db.SimpleSQLiteQuery
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 /** Not in a locked chat; `:locked` comes from `Cover.text`. */
@@ -18,10 +21,11 @@ private const val COUNTS_FOR = "CASE WHEN money_entry.same IS NULL THEN NULL ELS
 private const val ENTRY = "SELECT money_entry.*, m.source, m.providerId, m.outbox, m.conversation, c.source AS sameSource, c.providerId AS sameProviderId, c.outbox AS sameOutbox " +
     "FROM money_entry JOIN message m ON m.`row` = money_entry.`row` LEFT JOIN message c ON c.`row` = $COUNTS_FOR WHERE m.binned = 0 AND $OPEN"
 
-private const val PAID = "e.amount, e.currency, e.counterparty, m.chat, m.at, m.fingerprint"
+private const val PAID = "e.amount, e.currency, e.counterparty, m.chat, m.at, m.fingerprint, COALESCE(e.same, e.`row`) AS one, e.reference, e.byBank, e.ending"
 private const val PAYMENT = "e.incoming = 0 AND e.status = 'DONE' AND m.kind NOT IN ('SPAM', 'SCAM')"
 
-data class PaymentRow(val amount: Long, val currency: String, val counterparty: String?, val chat: String, val at: Long, val fingerprint: Long)
+/** [one] = the same for all messages about one payment, see `onePayment`. [ending] = the account that paid. */
+data class PaymentRow(val amount: Long, val currency: String, val counterparty: String?, val chat: String, val at: Long, val fingerprint: Long, val one: Long, val reference: String?, val byBank: Boolean, val ending: String?)
 /** What tells if two messages are about one payment. [at] = when the message came. */
 data class ToldRow(
     val row: Long, val account: String?, val ending: String?, val reference: String?, val byBank: Boolean, val byHand: Boolean, val same: Long?, /** When the money moved. */ val paidAt: Long,
@@ -45,6 +49,7 @@ interface MoneyDao {
             "COALESCE((SELECT a.sim FROM account a WHERE a.id = money_entry.account AND a.brand != ''), ${SimKey.UNKNOWN})) ORDER BY money_entry.at DESC, money_entry.`row` DESC LIMIT :limit",
     )
     fun recent(limit: Int, sim: Int, locked: String): Flow<List<MoneyWithMessage>>
+    @Query("$ENTRY AND money_entry.at >= :from ORDER BY money_entry.at DESC, money_entry.`row` DESC") fun since(from: Long, locked: String): Flow<List<MoneyWithMessage>>
     /** Every name that a payment has in the lists. */
     @Query("SELECT DISTINCT counterparty FROM money_entry WHERE counterparty IS NOT NULL") suspend fun names(): List<String>
     @Query("$ENTRY AND money_entry.`row` = :row") suspend fun entry(row: Long, locked: String): MoneyWithMessage?
@@ -56,7 +61,12 @@ interface MoneyDao {
     fun sums(from: Long, until: Long, currency: String, locked: String): Flow<List<SumRow>>
     /** All payments of this amount: see `onePayment`. */
     @Query("$TOLD AND e.amount = :amount AND e.currency = :currency AND e.incoming = :incoming") suspend fun told(amount: Long, currency: String, incoming: Boolean): List<ToldRow>
+    @Query("$TOLD AND e.amount IN (:amounts)") suspend fun told(amounts: List<Long>): List<ToldRow>
     @Query(TOLD) suspend fun told(): List<ToldRow>
+    /** What this sender wrote since then about the account with these digits, oldest first. */
+    @Query("SELECT * FROM message WHERE chat = :chat AND at >= :from AND outgoing = 0 AND instr(insight, :ending) > 0 ORDER BY at, `row`") suspend fun accountMessagesSince(chat: String, ending: String, from: Long): List<MessageRow>
+    /** The messages whose payment counts for this account, also when the user said so. */
+    @Query("SELECT m.* FROM money_entry e CROSS JOIN message m ON m.`row` = e.`row` WHERE e.account = :account AND m.at >= :from AND m.outgoing = 0 ORDER BY m.at, m.`row`") suspend fun messagesOf(account: String, from: Long): List<MessageRow>
     @Query("UPDATE money_entry SET same = :same WHERE `row` = :row") suspend fun setSame(row: Long, same: Long?)
     /** Money that went out, by messages since then that are not in the bin; also the ones that only the user understood. */
     @Query(
@@ -109,12 +119,20 @@ interface MoneyDao {
     @Query("DELETE FROM saved_correction WHERE id = :id") suspend fun removeSaved(id: String)
 }
 
+/** A bill that the user called not paid. [account] = see `AccountId`, [toldAt] = its newest message. */
+data class NotPaid(val account: String, val toldAt: Long)
+
 data class PaidLink(val id: String, val paidByFingerprint: Long)
 
 @Dao
 interface ReminderDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(row: ReminderRow)
+    @Query("SELECT * FROM reminder WHERE zone != :zone AND allDay = 0 AND at IS NOT NULL AND (id LIKE 'trip:%' OR id LIKE 'event:%')")
+    suspend fun timedElsewhere(zone: String): List<ReminderRow>
     @Query("SELECT * FROM reminder WHERE id = :id") suspend fun byId(id: String): ReminderRow?
+    @Query("SELECT senderKey || ':' || ending AS account, sourceAt AS toldAt FROM reminder WHERE id LIKE 'bill:%' AND doneByUser = 1 AND done = 0 AND deleted = 0 AND senderKey IS NOT NULL AND ending IS NOT NULL AND sourceFingerprint IS NOT NULL")
+    fun notPaid(): Flow<List<NotPaid>>
+    @Query("SELECT * FROM reminder WHERE substr(id, 1, length(:start)) = :start") suspend fun startingWith(start: String): List<ReminderRow>
     @Query("SELECT * FROM reminder WHERE id = :id AND deleted = 0") fun watch(id: String): Flow<ReminderRow?>
     @Query("SELECT * FROM reminder WHERE deleted = 0") suspend fun now(): List<ReminderRow>
     /** The payments that belong to a reminder. One that was wrong takes no payment away from the real bill. */
@@ -125,14 +143,22 @@ interface ReminderDao {
     /** Also the ones that ended or were removed, and those that the user made something else. */
     @Query("SELECT * FROM reminder WHERE (kind = 'PARCEL' OR id LIKE 'parcel:%') AND senderKey = :chat AND sourceAt >= :since") suspend fun parcels(chat: String, since: Long): List<ReminderRow>
     /** Who wrote about the parcel with this number, in capitals. */
-    @Query("SELECT DISTINCT senderKey FROM reminder WHERE (kind = 'PARCEL' OR id LIKE 'parcel:%') AND senderKey IS NOT NULL AND instr(upper(parts), :number) > 0") suspend fun parcelSenders(number: String): List<String>
+    @RawQuery suspend fun parcelSenders(query: SupportSQLiteQuery): List<String>
+    suspend fun parcelSenders(numbers: List<String>) = parcelSenders(SimpleSQLiteQuery(
+        "SELECT DISTINCT senderKey FROM reminder WHERE (kind = 'PARCEL' OR id LIKE 'parcel:%') AND senderKey IS NOT NULL AND (" +
+            numbers.joinToString(" OR ") { "instr(upper(parts), ?) > 0" } + ")", numbers.toTypedArray(),
+    ))
     /** All journeys of a booking (`bookingId`), also the removed ones. */
+    @Query("SELECT * FROM reminder WHERE id LIKE 'trip:%'") suspend fun journeys(): List<ReminderRow>
     @Query("SELECT * FROM reminder WHERE id = :booking OR substr(id, 1, length(:booking) + 1) = :booking || ':'") suspend fun journeys(booking: String): List<ReminderRow>
     @Query("SELECT * FROM reminder WHERE (kind IN ('BILL', 'CARD', 'INSURANCE') OR id LIKE 'bill:%') AND sourceAt >= :since") suspend fun billsSince(since: Long): List<ReminderRow>
     @Query("SELECT * FROM reminder WHERE kind IN ('BILL', 'CARD', 'INSURANCE') AND senderKey = :chat AND at BETWEEN :from AND :until AND done = 0 AND deleted = 0") suspend fun billsBetween(chat: String, from: Long, until: Long): List<ReminderRow>
     /** Candidates only. A substring or a cancellation shared by several journeys is not enough. */
     @Query("SELECT * FROM reminder WHERE id NOT LIKE 'own:%' AND (:deleted IS NULL OR deleted = :deleted) AND (sourceFingerprint = :fingerprint OR instr(parts, CAST(:fingerprint AS TEXT)) > 0)")
     suspend fun withMessage(fingerprint: Long, deleted: Boolean?): List<ReminderRow>
+    /** The visits, tables and shows of one sender. */
+    @Query("SELECT * FROM reminder WHERE id LIKE 'event:%' AND senderKey = :chat") suspend fun events(chat: String): List<ReminderRow>
+
     /** What the user took away of the app's own reminders. */
     @Query("SELECT * FROM reminder WHERE deleted = 1 AND id NOT LIKE 'own:%'") suspend fun removed(): List<ReminderRow>
     @Query("DELETE FROM reminder WHERE id = :id") suspend fun remove(id: String)

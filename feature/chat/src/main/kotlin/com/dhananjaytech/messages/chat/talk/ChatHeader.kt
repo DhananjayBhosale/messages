@@ -86,7 +86,7 @@ internal fun ChatHeader(
             val key = Modifier.shared("avatar-${chat.id.value}")
             if (company && category != null) IconTile(category.icon, key, Color(category.colour), 36.dp) else ChatAvatar(chat, key, HeaderPhoto)
             Column(Modifier.weight(1f)) {
-                AppText(two?.first() ?: chat.title, Modifier.shared("name-${chat.id.value}").semantics { heading() }, type.detailTitle.capped(1.4f), maxLines = 1)
+                AppText(two?.first() ?: chat.title, Modifier.shared("name-${chat.id.value}", text = true).semantics { heading() }, type.detailTitle.capped(1.4f), maxLines = 1)
                 val line = when (chat.kind) {
                     ConversationKind.COMPANY -> chat.senderLine(typeLabel)
                     ConversationKind.GROUP -> two?.last() ?: pluralStringResource(R.plurals.chat_people, chat.participants.size, chat.participants.size)
@@ -95,8 +95,9 @@ internal fun ChatHeader(
                 if (line.isNotEmpty()) AppText(line, style = type.meta.capped(1.6f), color = AppTheme.colors.inkSoft, maxLines = 1)
             }
         }
-        if (calls && chat.kind == ConversationKind.PERSON) {
-            RoundButton(LineIcons.Phone, stringResource(R.string.chat_call, chat.title), { if (!context.dial(chat.participants.first().address)) onNoApp() })
+        val number = chat.participants.firstOrNull()?.address
+        if (calls && chat.kind == ConversationKind.PERSON && !number.isNullOrBlank()) {
+            RoundButton(LineIcons.Phone, stringResource(R.string.chat_call, chat.title), { if (!context.dial(number)) onNoApp() })
         }
         Box {
             RoundButton(LineIcons.More, stringResource(DesignR.string.common_more), { open = true })

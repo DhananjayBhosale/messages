@@ -129,6 +129,7 @@ internal class WorkManagerJobs(private val context: Context, private val now: ()
     )
 
     override suspend fun schedule(settings: BackupSettings, signedIn: Boolean, after: BackupTarget?, soon: Boolean) {
+        if (!settings.toDrive) manager.cancelUniqueWork(NOW + BackupTarget.GOOGLE_DRIVE.name).await()
         repeat(BackupTarget.LOCAL_FILE, settings.schedule.days().takeIf { settings.localFolder != null }, settings, after, soon)
         // One schedule for all places. `driveSchedule` is not read any more.
         repeat(BackupTarget.GOOGLE_DRIVE, settings.schedule.days().takeIf { settings.toDrive && signedIn }, settings, after, soon)

@@ -84,6 +84,8 @@ internal fun Context.openPermissions() = openFirst(listOf(appPage()))
 /** The phone's own page where the user can free space. */
 internal fun Context.openStorage() = openFirst(listOf(Intent(StorageManager.ACTION_MANAGE_STORAGE), Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)))
 
+internal fun Context.openSimSettings() = openFirst(listOf(Intent(Settings.ACTION_WIRELESS_SETTINGS), Intent(Settings.ACTION_SETTINGS)))
+
 internal fun Context.notificationPage() = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
 
 /** The system pages for a failed check, best first. DEFAULT_APP and REBUILD_INDEX need no page. */

@@ -12,9 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -81,45 +80,45 @@ fun SwapText(text: String, modifier: Modifier = Modifier, style: TextStyle = App
     ) { AppText(it, style = style, color = color, maxLines = 1) }
 }
 
+/** One change of [SwapIcon], from the icon [before]. */
+private class IconTurn(val icon: ImageVector, val before: ImageVector?, val side: Float, start: Float) {
+    val way = Animatable(start)
+}
+
 /** An icon that turns into the next one: a quarter turn, one shrinks while the other grows. A change during the turn goes on from the present pose. */
 @Composable
 fun SwapIcon(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 22.dp, tint: () -> Color) {
     val motion = AppTheme.motion
     if (!motion.full) return Box(modifier) { AppIcon(icon, tint, size = size) }
-    val turn = remember { Animatable(1f) }
-    val side = remember { mutableFloatStateOf(1f) }
-    val shown = remember { mutableStateOf(icon) }
-    val before = remember { mutableStateOf(icon) }
-    LaunchedEffect(icon) {
-        if (icon == shown.value) return@LaunchedEffect
+    val last = remember { arrayOfNulls<IconTurn>(1) }
+    // Made together with the new icon, so that no frame is without one.
+    val turn = remember(icon) {
+        val from = last[0]
         // The icon that was coming now goes, at the size and the angle it has.
-        val left = (1f - turn.value).coerceAtLeast(0f)
-        side.floatValue = if (left > 0f) -side.floatValue else 1f
-        before.value = shown.value
-        turn.snapTo(left)
-        shown.value = icon
-        turn.animateTo(1f, motion.spring(Springs.Flick))
+        val left = if (from == null) 1f else Snapshot.withoutReadObservation { 1f - from.way.value }.coerceAtLeast(0f)
+        IconTurn(icon, from?.icon, if (from != null && left > 0f) -from.side else 1f, left).also { last[0] = it }
     }
+    LaunchedEffect(turn) { turn.way.animateTo(1f, motion.spring(Springs.Flick)) }
     Box(modifier) {
         AppIcon(
-            shown.value, tint,
+            turn.icon, tint,
             Modifier.graphicsLayer {
-                val p = turn.value
+                val p = turn.way.value
                 scaleX = p.coerceAtLeast(0f)
                 scaleY = scaleX
                 alpha = p.coerceIn(0f, 1f)
-                rotationZ = -90f * (1f - p) * side.floatValue
+                rotationZ = -90f * (1f - p) * turn.side
             },
             size,
         )
-        if (before.value != shown.value) AppIcon(
-            before.value, tint,
+        if (turn.before != null) AppIcon(
+            turn.before, tint,
             Modifier.graphicsLayer {
-                val p = turn.value.coerceIn(0f, 1f)
+                val p = turn.way.value.coerceIn(0f, 1f)
                 scaleX = 1f - p
                 scaleY = scaleX
                 alpha = 1f - p
-                rotationZ = 90f * p * side.floatValue
+                rotationZ = 90f * p * turn.side
             },
             size,
         )

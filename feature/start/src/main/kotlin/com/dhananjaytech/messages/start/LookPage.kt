@@ -223,6 +223,8 @@ internal fun LookPage(graph: AppGraph, state: StartState, mini: MiniPose, settin
                         val restored = backup.running?.takeIf { restoring && it.restoring }
                         if (restored != null) ImportCount(IndexState(IndexPhase.FIRST_READ, restored.done, restored.total))
                         else if (reading) ImportCount(index)
+                        val result by graph.backup.lastResult.collectAsStateWithLifecycle()
+                        if (!restoring && (result?.incompletePictures ?: 0) > 0) Words(stringResource(R.string.start_restore_incomplete))
                     }
                     else -> Unit
                 }

@@ -10,9 +10,11 @@ import com.dhananjaytech.messages.data.db.ReminderDao
 import com.dhananjaytech.messages.data.db.ReminderRow
 import com.dhananjaytech.messages.data.detailOf
 import com.dhananjaytech.messages.data.detailText
+import com.dhananjaytech.messages.data.insightOf
 import com.dhananjaytech.messages.data.json
 import com.dhananjaytech.messages.data.repo.enumOr
 import com.dhananjaytech.messages.data.search.SearchText
+import com.dhananjaytech.messages.intel.AccountType
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.intel.SmsInsight
@@ -31,6 +33,15 @@ import kotlin.math.abs
 class ReminderBook(private val dao: ReminderDao, private val messages: MessageDao, private val money: MoneyDao, private val book: MoneyBook, private val clock: AppClock, private val autoPaid: () -> Boolean) {
     private val here get() = ZoneId.of(clock.zone)
 
+    /** Dates without a zone were local to the phone when the ticket was first read. */
+    suspend fun zones() = zones(dao.timedElsewhere(clock.zone))
+
+    private fun zones(rows: Collection<ReminderRow>): Map<Long, String> = buildMap {
+        for (row in rows) if (row.zone != null && row.zone != clock.zone && !row.allDay) {
+            for (by in row.ownMessages()) put(by, row.zone)
+        }
+    }
+
     /** The senders with a new message about a parcel. */
     private val parcels = HashSet<String>()
     /** Numbers of couriers whose way ended now: the parcel can be one of another sender, see [endsOf]. */
@@ -38,18 +49,20 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
     /** Bookings (`bookingId`) with a new message, and the time of the oldest one. */
     private val bookings = HashSet<String>()
     private var booked = Long.MAX_VALUE
+    /** The senders with a new message about a visit, a table or a show. */
+    private val visits = HashSet<String>()
     /** The oldest new message about a bill or a payment. [settle] looks at what is near it. */
     private var bills: Long? = null
 
     /** [again] = the message was read before, so an old answer about a bill can be wrong now. */
-    suspend fun store(row: MessageRow, insight: SmsInsight?, entry: MoneyRow?, again: Boolean = false) {
+    suspend fun store(row: MessageRow, insight: SmsInsight?, entry: MoneyRow?, again: Boolean = false, zone: String? = null) {
         // Old mail makes no reminder. This also keeps the first import of ten thousand messages quiet. Only a journey or a show is booked months before.
         val old = row.at < oldest()
         if (row.outgoing || old && (row.at < earliest() || insight?.detail !is Detail.Trip && insight?.detail !is Detail.Event)) return
         val part = partOf(row, insight)
-        if (!old) if (again || part?.detail is Detail.Bill || (entry != null && !entry.incoming && entry.status == Detail.Transaction.Status.DONE.name)) bills = minOf(bills ?: row.at, row.at)
+        if (!old) if (again || part?.detail is Detail.Bill || (entry != null && (!entry.incoming || insight?.account?.type == AccountType.CREDIT_CARD) && entry.status == Detail.Transaction.Status.DONE.name)) bills = minOf(bills ?: row.at, row.at)
         when (part?.detail) {
-            is Detail.Trip, is Detail.Event -> ticket(row, insight!!, part)
+            is Detail.Trip, is Detail.Event -> ticket(row, insight!!, part, zone)
             is Detail.Parcel -> { parcels += row.chat; (part.detail as Detail.Parcel).run { if (stage.ended) trackingId?.let { ended += it.uppercase() } } }
             else -> Unit
         }
@@ -69,13 +82,14 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
         parcels += messages.chatsAbout("Parcel", from)
         bills = from
         bookings.clear()
+        visits += messages.chatsAbout("Event", earliest())
         settle()
         journeys(null, earliest())
     }
 
     suspend fun settle() {
         if (all) return settleAll()
-        for (number in ended) parcels += dao.parcelSenders(number)
+        for (numbers in ended.chunked(250)) parcels += dao.parcelSenders(numbers)
         ended.clear()
         val chats = parcels.toList().also { parcels.clear() }
         val since = bills.also { bills = null }
@@ -84,6 +98,7 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
         if (bookings.isNotEmpty()) journeys(bookings.toSet().also { bookings.clear() }, if (booked < oldest()) earliest() else oldest())
         booked = Long.MAX_VALUE
         if (since != null) { bills(since - NEAR); payments(since - NEAR) }
+        visits.toList().also { visits.clear() }.forEach { visits(it) }
     }
 
     /** An older message makes no reminder, but for a journey or an event that is still to come. */
@@ -93,32 +108,101 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
     private fun Detail.isAhead() = (when (this) { is Detail.Trip -> departsAt; is Detail.Event -> at; else -> null } ?: 0) > clock.now() - DAY
 
     /** Trips and events say themselves which one they are. One booking can hold several journeys, so these wait for [settle]. */
-    private suspend fun ticket(row: MessageRow, insight: SmsInsight, part: Part) {
+    private suspend fun ticket(row: MessageRow, insight: SmsInsight, part: Part, zone: String?) {
         val booking = (part.detail as? Detail.Trip)?.let(::bookingId)
         if (booking != null) { bookings += booking; booked = minOf(booked, row.at); return }
         if (row.at < oldest() && !part.detail.isAhead()) return
-        val id = factId(row.chat, row.at, insight.sender.name ?: row.address, part.detail, here) ?: return
+        (part.detail as? Detail.Event)?.let { visit ->
+            visits += row.chat
+            if (visit.cancelled || visit.isWithDoctor) return
+        }
+        val id = factId(row.chat, row.at, insight.sender.name ?: row.address, part.detail, zone?.let(ZoneId::of) ?: here) ?: return
         val old = dao.byId(id)
         write(id, old, (old?.let(::partsOf).orEmpty().filter { it.by != part.by } + part).sortedWith(ORDER))
+    }
+
+    /**
+     * A cancelled visit takes its reminder along, and so does the old day of a moved one. What the user changed stays, and so does a
+     * visit that was booked again after it. As with [parcels] this comes from all messages each time: when an older one arrives, or the
+     * cancellation is ignored, a visit that is not off after all is there again.
+     */
+    private suspend fun visits(chat: String) {
+        val ignored = book.fixes().ignored
+        val said = messages.about("Event", chat, earliest()).mapNotNull(::partOf).filter { it.by !in ignored }
+        val offs = said.mapNotNull { part -> (part.detail as Detail.Event).calledOff?.let { part to it } }
+        val rows = dao.events(chat).associateBy { it.id }
+        val zones = zones(rows.values)
+        val read = said.filter { !(it.detail as Detail.Event).cancelled && (it.at >= oldest() || it.detail.isAhead()) }.groupBy { factId(it.chat, it.at, it.name, it.detail, zones[it.by]?.let(ZoneId::of) ?: here) }
+        val doctors = read.filter { (id, parts) -> id != null && parts.any { (it.detail as Detail.Event).isWithDoctor } }
+        // The second visit of a day has "@" and its first message behind the id. All is sorted once: a clinic can have written for years.
+        fun doctorOf(id: String) = id.takeIf { it in doctors } ?: id.substringBeforeLast('@').takeIf { it in doctors }
+        val ofDoctor = rows.values.groupBy { doctorOf(it.id) }
+        val others = (rows.keys + read.keys.filterNotNull()).filter { doctorOf(it) == null }
+        val messages = said.mapTo(HashSet()) { it.by }
+        val offOn = said.filter { it.detail.let { d -> d is Detail.Event && d.cancelled && d.at != null } }.groupBy { day((it.detail as Detail.Event).at!!, here) }
+        val known = doctors.flatMap { (id, parts) -> visits(id!!, ofDoctor[id].orEmpty(), parts, messages, offOn[day((parts.first().detail as Detail.Event).at!!, here)].orEmpty()) } + others.mapNotNull { id ->
+            val row = rows[id]
+            val parts = row?.let(::partsOf)?.ifEmpty { null } ?: read[id].orEmpty().sortedWith(ORDER)
+            ((row?.let { detailOf(it.detail) } ?: parts.ifEmpty { null }?.let { factsOf(it, here) }) as? Detail.Event)?.takeIf { it.at != null }?.let { Visit(id, row, parts, it, day(it.at!!, here)) }
+        }
+        val days = known.groupBy { it.day }
+        for (visit in known) {
+            if (visit.row?.touched == true) { if (visit.isNew) write(visit.id, visit.row, visit.parts); continue }
+            val newest = visit.parts.booked()?.at ?: 0
+            // A visit that was booked after the cancellation cannot be the one that it means, and none of the others that it could mean.
+            val off = offs.any { (told, off) -> newest <= told.at && visit.parts.none { it.by == told.by } && isCalledOff(off, visit.of, here) { days.getValue(visit.day).filter { it !== visit && (it.parts.firstOrNull()?.at ?: 0) <= told.at }.map { it.of } } }
+            if (off) { if (visit.row != null) dao.remove(visit.id) } else if (visit.isNew) write(visit.id, visit.row, visit.parts)
+        }
+    }
+
+    /** [isNew] = its reminder is not there, or does not know all [parts]. */
+    private class Visit(val id: String, val row: ReminderRow?, val parts: List<Part>, val of: Detail.Event, val day: String, val isNew: Boolean = row == null)
+
+    /** The visits to one doctor on one day. [id] = the one of the first of them, [said] = all messages of the sender about visits, [off] = the cancellations of that day. */
+    private suspend fun visits(id: String, rows: List<ReminderRow>, read: List<Part>, said: Set<Long>, off: List<Part>): List<Visit> {
+        val pile = Pile(rows, read)
+        val now = read.mapTo(HashSet()) { it.by }
+        // Until 0.3.4 two times of a day were one reminder. What the user changed in it stays with the visit that it showed.
+        val apart = pile.mine.map { g -> g to unmixed(g, off, now, here) }
+        val groups = groupVisits(apart.map { it.second }, pile.free.filter { it.by in now || it.by !in said } + apart.flatMap { (all, own) -> all.parts - own.parts.toSet() }, off, here)
+        // A visit keeps its reminder. One from a backup can have only the name of its message, or only its time when that message was deleted.
+        val before = pile.others.toMutableMap()
+        val bare = rows.filterTo(ArrayList()) { partsOf(it).isEmpty() }
+        val old = groups.associateWith { g ->
+            g.row ?: before.entries.firstOrNull { (_, parts) -> parts.any { part -> g.parts.any { it.by == part.by } } }?.key?.also { before -= it }
+                ?: bare.firstOrNull { row -> g.parts.any { it.by == row.sourceFingerprint } || row.sourceFingerprint == null && row.at == (factsOf(g.parts, here) as Detail.Event).at }?.also { bare -= it }
+        }
+        before.keys.forEach { dao.remove(it.id) }
+        var free = old.values.none { it?.id == id } && bare.none { it.id == id }
+        return groups.map { g ->
+            val row = old[g]
+            val facts = factsOf(g.parts, here) as Detail.Event
+            val parts = g.parts.map { it.late(row?.touched == true && it.by !in pile.kept) }
+            Visit(row?.id ?: if (free) id.also { free = false } else "$id@${g.parts.first().by}", row, parts, facts, day(facts.at!!, here), row == null || row.parts != partsText(parts))
+        }
     }
 
     /** The [bookings], or all of them, from the messages since then and from what their reminders know. */
     private suspend fun journeys(bookings: Set<String>?, since: Long) {
         val read = messages.about("Trip", null, since).mapNotNull(::partOf).groupBy { bookingId(it.detail as Detail.Trip) }
-        for (booking in bookings ?: read.keys.filterNotNull()) journeys(booking, read[booking].orEmpty())
+        val keys = bookings ?: read.keys.filterNotNull()
+        // A colon in a reference can make two booking prefixes overlap. Keep their original order of reads and writes.
+        val bulk = if (keys.size < 2 || keys.any { it.count { c -> c == ':' } != 2 }) null else
+            dao.journeys().groupBy { it.id.split(':', limit = 4).take(3).joinToString(":") }
+        for (booking in keys) journeys(booking, read[booking].orEmpty(), if (bulk == null) dao.journeys(booking) else bulk[booking].orEmpty())
     }
 
     /** The journeys of one booking: the way there, the way back, another plane. As with [parcels] only what the user touched is taken from before. */
-    private suspend fun journeys(booking: String, read: List<Part>) {
+    private suspend fun journeys(booking: String, read: List<Part>, stored: List<ReminderRow>) {
         val now = read.associateBy { it.by }
-        val rows = dao.journeys(booking).map { row -> Group(row, partsOf(row).filter { it.detail is Detail.Trip }.mapTo(ArrayList()) { now[it.by] ?: it }.apply { sortWith(ORDER) }) }
+        val rows = stored.map { row -> Group(row, partsOf(row).filter { it.detail is Detail.Trip }.mapTo(ArrayList()) { now[it.by] ?: it }.apply { sortWith(ORDER) }) }
         // One from a backup has the user's values, and its messages are still to come.
         val (mine, others) = rows.partition { it.row!!.touched || it.parts.isEmpty() }
         val before = others.associateTo(HashMap()) { it.row!!.id to it.row }
         // What was here when its day passed stays, however old its messages are now.
         val past = others.filter { (it.row!!.at ?: 0) <= clock.now() - DAY }.flatMapTo(HashSet()) { g -> g.parts.map { it.by } }
         var main = mine.none { it.row!!.id == booking }
-        for (g in groupJourneys(mine.sortedBy { it.row!!.id }, (rows.flatMap { it.parts } + read).associateBy { it.by }.values, here)) {
+        for (g in groupJourneys(mine.sortedBy { it.row!!.id }, (rows.flatMap { it.parts } + read).associateBy { it.by }.values, here, book.fixes().ignored)) {
             if (g.row != null) { if (g.parts.isNotEmpty()) write(g.row.id, g.row, g.parts); continue }
             if (g.parts.none { it.at >= oldest() || it.by in past } && !factsOf(g.parts, here).isAhead()) continue
             var id = if (main) booking else "$booking:${g.parts.first().by}"
@@ -236,26 +320,40 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
 
     /** What to store when this reminder is done and repeats [at] a later time. */
     suspend fun next(done: ReminderRow, at: Long): Next? {
-        val id = done.id.substringBefore("#") + "#" + day(at, here)
-        val row = done.copy(
-            id = id, at = at, snoozedUntil = null, sourceFingerprint = null, paidByFingerprint = null, done = false, doneAt = null, doneByUser = false,
-            createdAt = clock.now(), maybePaidBy = null, zone = clock.zone, parts = null,
-        )
-        if (!done.id.startsWith("bill:")) return Next(row, null).takeIf { dao.byId(id) == null }
-        val real = billOf(done, at)
+        val row = round(done, at, here)
+        val real = if (done.id.startsWith("bill:")) billOf(done, at) else null
         if (real != null) return Next(real.copy(repeat = done.repeat, edited = true), real).takeIf { real.repeat == Repeat.NONE.name }
+        return Next(row, null).takeIf { dao.byId(row.id) == null }
+    }
+
+    /** The round that [next] made, as long as nobody changed, snoozed or finished it and its bill did not come. It is worked out where it was made: a day begins at another moment elsewhere. */
+    suspend fun untouched(done: ReminderRow): ReminderRow? = dao.startingWith(done.id.substringBefore("#") + "#").firstOrNull { row ->
+        val there = row.zone?.let(ZoneId::of) ?: here
+        done.after(there)?.let { row == round(done, it, there).copy(createdAt = row.createdAt) } == true
+    }
+
+    private fun round(done: ReminderRow, at: Long, zone: ZoneId): ReminderRow {
+        val row = done.copy(
+            id = done.id.substringBefore("#") + "#" + day(at, zone), at = at, snoozedUntil = null, sourceFingerprint = null, paidByFingerprint = null, done = false, doneAt = null, doneByUser = false,
+            createdAt = clock.now(), maybePaidBy = null, zone = zone.id, parts = null,
+        )
+        if (!done.id.startsWith("bill:")) return row
         val bill = (detailOf(done.detail) as? Detail.Bill)?.copy(amount = null, minimumDue = null, dueAt = at, paid = false)
-        return Next(row.copy(amount = null, minimumDue = null, detail = detailText(bill)), null).takeIf { dao.byId(id) == null }
+        return row.copy(amount = null, minimumDue = null, detail = detailText(bill))
     }
 
     /** The bill that already came for the round at that time. */
     private suspend fun billOf(row: ReminderRow, at: Long): ReminderRow? =
         dao.billsBetween(row.senderKey.orEmpty(), at - ROUND, at + ROUND).firstOrNull { it.id != row.id && !it.isRound && it.ending == row.ending }
 
+    /** The bill that took the place of this round, also when it is paid already. */
+    suspend fun billOf(round: String, chat: String, ending: String?, at: Long): ReminderRow? =
+        dao.billsSince(at - NEAR).filter { it.senderKey == chat && it.ending == ending && !it.isRound && !it.deleted && it.id != round.substringBefore('#') && it.at != null && abs(it.at - at) <= ROUND }.minByOrNull { abs(it.at!! - at) }
+
     /** A round from a backup. When its bill is here already, that one takes the repeat. */
     suspend fun putRound(round: ReminderRow) {
         val real = round.at?.let { billOf(round, it) } ?: return dao.put(round)
-        if (real.repeat == Repeat.NONE.name) dao.put(real.copy(repeat = round.repeat, edited = true))
+        if (real.repeat == Repeat.NONE.name) dao.put(real.copy(repeat = round.repeat, edited = true, snoozedUntil = real.snoozedUntil ?: round.snoozedUntil.takeIf { !real.done && !real.doneByUser }))
     }
 
     // ---- Which payment paid which bill
@@ -266,22 +364,28 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
         val from = parts.firstOrNull()?.at ?: minOf(row.createdAt, row.sourceAt.takeIf { it > 0 } ?: Long.MAX_VALUE)
         /** Less than one billing period after its day: a later payment is for the next bill. */
         val until = (row.at ?: maxOf(row.sourceAt, from)) + 20 * DAY
+        /** The number of its card or account, the same for all bills of one card: see [cardNumbers]. */
+        var ending = row.ending
         var paidBy: Long? = null
         var paidAt: Long? = null
         var maybe: Long? = null
-        /** What was paid of a card's bill before the whole sum, for example the minimum: the message and its amount. */
-        val some = HashMap<Long, Long>()
+        /** What was paid of a card's bill before the whole sum, for example the minimum: the message and its payment. */
+        val some = HashMap<Long, Some>()
         /** After a part of it the rest is enough. */
-        fun isWhole(paid: Long): Boolean = paid == row.amount || some.isNotEmpty() && paid <= row.amount!! && paid >= row.amount - some.values.sum()
+        fun isWhole(paid: Long): Boolean = paid == row.amount || some.isNotEmpty() && paid <= row.amount!! && paid >= row.amount - some.values.sumOf { it.sum }
     }
 
-    /** A message that says "paid": of a bank or wallet ([payment]), or of the biller itself ([thanks]). */
-    private class Paid(val at: Long, val by: Long, val chat: String, val sum: Money?, val to: String?, val payment: PaymentRow?, val thanks: Part?) {
+    private class Some(val sum: Long, val at: Long, var reference: String?)
+
+    /** A message that says "paid": of a bank or wallet ([payment]), or of the biller itself ([thanks]). The first message of a payment takes the [payment] of the next one. */
+    private class Paid(val at: Long, val by: Long, val chat: String, val sum: Money?, val to: String?, var payment: PaymentRow?, val thanks: Part?, val reference: String? = null) {
         constructor(p: PaymentRow) : this(p.at, p.fingerprint, p.chat, Money(p.amount, p.currency), p.counterparty, p, null)
-        constructor(p: Part) : this(p.at, p.by, p.chat, p.detail.let { it as Detail.Bill }.amount, p.detail.let { it as Detail.Bill }.biller ?: p.name, null, p)
+        constructor(p: Part, reference: String? = null) : this(p.at, p.by, p.chat, p.detail.let { it as Detail.Bill }.amount, p.detail.let { it as Detail.Bill }.biller ?: p.name, null, p, reference)
         val number get() = (thanks?.detail as? Detail.Bill)?.accountEnding
         /** Those who wrote about this payment. */
         val told = hashSetOf(chat)
+        /** The bill for which it looked like a part that was told twice. */
+        var again: Open? = null
     }
 
     /**
@@ -298,62 +402,124 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
         val ours = open.mapTo(HashSet()) { it.row.id }
         val used = dao.links().filter { it.id !in ours }.mapTo(HashSet()) { it.paidByFingerprint }
         val from = (open.minOfOrNull { it.from } ?: return) - ECHO
-        val said = money.payments(from).map { Paid(it) } + billMessages(from, binned = false).filter { (it.detail as Detail.Bill).paid && it.by !in book.fixes().ignored }.map { Paid(it) }
-        val first = ArrayList<Paid>()
+        val numbers = cardNumbers(open)
+        for (bill in open) numbers[bill.row.senderKey.orEmpty() to bill.row.ending.orEmpty()]?.let { bill.ending = it }
+        val cards = cardReceipts(numbers, from)
+        val told = cards.mapTo(HashSet()) { it.by }
+        val said = money.payments(from).filter { it.fingerprint !in told }.map { Paid(it) } + cards +
+            billMessages(from, binned = false).filter { (it.detail as Detail.Bill).paid && it.by !in book.fixes().ignored }.map { Paid(it.named(numbers)) }
+        val first = HashMap<Money, ArrayDeque<Paid>>()
+        val tellers = said.mapNotNull { it.payment }.groupBy({ it.one }, { it.fingerprint })
         for (p in said.sortedWith(compareBy({ it.at }, { it.by }))) {
             // The bank, the wallet and the biller each write about one payment. It must not pay two bills.
-            val same = first.firstOrNull { p.sum != null && it.sum == p.sum && p.at - it.at <= ECHO && p.chat !in it.told && sameName(it.to, p.to) }
-            if (same != null) same.told += p.chat else first += p
+            val candidates = p.sum?.let { first.getOrPut(it) { ArrayDeque() } }
+            if (candidates != null) while (candidates.isNotEmpty() && p.at - candidates.first().at > ECHO) candidates.removeFirst()
+            val same = candidates?.firstOrNull { p.chat !in it.told && sameName(it.to, p.to) && !twoPayments(it.payment, p.payment) }
+            val payment = p.payment
+            if (same != null) { same.told += p.chat; if (same.payment == null && payment != null) { same.payment = payment; open.forEach { bill -> bill.some[same.by]?.let { it.reference = it.reference ?: paymentNumber(payment.reference) } }
+                // Its own number can show now that it was another part.
+                if (paymentNumber(payment.reference) != null) same.again?.takeIf { it.paidBy == null }?.take(payment.amount, p.at, same.by, payment.reference)
+            } } else candidates?.addLast(p)
             if (p.by in used) continue
-            if (p.thanks != null && (same == null || p.number != null)) received(p.thanks, open, same?.by)
-            if (p.payment != null && same == null) payBill(p.payment, open)
+            if (p.thanks != null && (same == null || p.number != null)) p.again = received(p.thanks, open, same?.by, p.reference)
+            if (payment != null && same == null && tellers.getValue(payment.one).none { by -> by in used || open.any { it.paidBy == by || by in it.some } }) payBill(payment, open)
         }
         for (bill in open) {
             val old = bill.row
             if (bill.paidBy == old.paidByFingerprint && (bill.paidBy != null || bill.maybe == old.maybePaidBy)) continue
+            // The payment was not for this bill after all. Then its next round goes too, unless the user changed that one.
+            if (bill.paidBy == null && old.done && old.after(this.here) != null) untouched(old)?.let { dao.remove(it.id) }
             dao.put(old.copy(done = bill.paidBy != null, doneAt = bill.paidAt, paidByFingerprint = bill.paidBy, maybePaidBy = bill.maybe.takeIf { bill.paidBy == null }, snoozedUntil = old.snoozedUntil.takeIf { bill.paidBy == null }))
             if (bill.paidBy != null && !old.done) old.after(this.here)?.let { next(old, it) }?.let { dao.put(it.row) }
         }
     }
 
+    /** The cards of these [bills] in each number that the bank writes, "XX4321" and "XX321", and the one number that stands for the card. */
+    private suspend fun cardNumbers(bills: List<Open>): Map<Pair<String, String>, String> {
+        val cards = bills.filter { it.row.kind == ReminderKind.CARD.name && it.row.ending != null && it.row.senderKey != null }.mapTo(LinkedHashSet()) { it.row.senderKey!! to it.row.ending!! }
+        if (cards.isEmpty()) return emptyMap()
+        val accounts = AccountFacts.groups(money.accountsNow())
+        return buildMap {
+            for (card in cards) {
+                val (chat, ending) = card
+                val account = accounts.firstOrNull { g -> g.rows.any { it.id == "$chat:$ending" } }
+                val one = account?.main?.ending ?: ending
+                account?.rows?.forEach { if (it.ending != null && it.id.substringBeforeLast(':') == chat) put(chat to it.ending, one) }
+                put(card, one)
+            }
+        }
+    }
+
+    /** With the number that stands for the card. */
+    private fun Part.named(numbers: Map<Pair<String, String>, String>): Part {
+        val bill = detail as Detail.Bill
+        val ending = numbers[chat to (bill.accountEnding ?: return this)] ?: return this
+        return if (ending == bill.accountEnding) this else Part(at, by, kind, chat, name, bill.copy(accountEnding = ending).json())
+    }
+
+    /** "Payment of Rs 5,000 credited to your Credit Card XX4321", from the bank of the card: the thanks for its bill. Money counts it in the same way. */
+    private suspend fun cardReceipts(numbers: Map<Pair<String, String>, String>, since: Long): List<Paid> = numbers.flatMap { (card, ending) ->
+        val (chat, written) = card
+        (money.accountMessagesSince(chat, written, since) + money.messagesOf("$chat:$written", since)).distinctBy { it.row }.filter { !it.binned }.mapNotNull { m ->
+            val paid = book.paidOnCard(m, chat, written) ?: return@mapNotNull null
+            Paid(Part(m.at, m.fingerprint, ReminderKind.CARD, chat, insightOf(m.insight)?.sender?.name ?: m.address, Detail.Bill(null, Money(paid.amount, paid.currency), null, null, ending, "bills", paid = true).json()), paid.reference)
+        }
+    }
+
+    /** Two banks with two numbers of a payment. A shop or an app can give another number to what the bank wrote about. */
+    private fun twoPayments(one: PaymentRow?, other: PaymentRow?): Boolean {
+        val number = paymentNumber(one?.reference) ?: return false
+        val otherNumber = paymentNumber(other?.reference) ?: return false
+        return number != otherNumber && one!!.one != other!!.one && one.byBank == other.byBank
+    }
+
     private fun Open.pay(at: Long, by: Long) { paidAt = at; paidBy = by }
 
-    /** This payment is for this bill. A part of the sum leaves it open, with its whole amount, and the page asks. */
-    private fun Open.take(paid: Long, at: Long, by: Long) { if (isWhole(paid)) pay(at, by) else { some[by] = paid; maybe = by } }
+    /** This payment is for this bill. A part of the sum leaves it open, with its whole amount, and the page asks. A part that is told twice is paid once, as in Money: `MoneyBook.paid`; then this is false. */
+    private fun Open.take(paid: Long, at: Long, by: Long, reference: String?): Boolean {
+        val number = paymentNumber(reference)
+        val again = paid != row.amount && some.values.any { it.sum == paid && if (it.reference != null && number != null) it.reference == number else at - it.at < DAY }
+        if (again) return false
+        if (isWhole(paid)) pay(at, by) else { some[by] = Some(paid, at, number); maybe = by }
+        return true
+    }
 
     /** It fits several bills equally well, or not surely: the page asks. Two payments ask about two bills. */
     private fun ask(bills: List<Open>, by: Long) { (bills.firstOrNull { it.maybe == null } ?: bills.firstOrNull())?.maybe = by }
 
     /**
      * "Thank you, your payment is received", written by the biller itself. It closes the one bill whose card or account is
-     * the same and whose amount fits. [same] = the message of the bank about this payment, when that came first.
+     * the same and whose amount fits. [same] = the message of the bank about this payment, when that came first. Gives back the bill for which it only seems to be told again.
      */
-    private fun received(p: Part, bills: List<Open>, same: Long?) {
+    private fun received(p: Part, bills: List<Open>, same: Long?, reference: String?): Open? {
         val d = p.detail as Detail.Bill
         val sum = d.amount
         // The bank wrote about this part of the sum before.
-        if (same != null && bills.any { same in it.some }) return
-        val open = bills.filter { b -> b.paidBy == null && (sum == null || b.row.amount == null || b.row.currency == sum.currency) && (b.row.senderKey == p.chat || b.parts.any { it.chat == p.chat }) && b.from <= p.at && b.until >= p.at && (d.accountEnding == null || b.row.ending == null || b.row.ending == d.accountEnding) }
+        if (same != null && bills.any { same in it.some }) return null
+        val open = bills.filter { b -> b.paidBy == null && (sum == null || b.row.amount == null || b.row.currency == sum.currency) && (b.row.senderKey == p.chat || b.parts.any { it.chat == p.chat }) && b.from <= p.at && b.until >= p.at && (d.accountEnding == null || b.ending == null || b.ending == d.accountEnding) }
         val fits = open.filter { enough(sum?.minor, it) }
         // The number decides before any date.
-        val named = if (d.accountEnding == null) fits else fits.filter { it.row.ending == d.accountEnding }
-        val one = named.singleOrNull()?.takeIf { it.row.ending == d.accountEnding }
+        val named = if (d.accountEnding == null) fits else fits.filter { it.ending == d.accountEnding }
+        val one = named.singleOrNull()?.takeIf { it.ending == d.accountEnding }
         if (one != null) {
             if (same != null) bills.filter { it.maybe == same }.forEach { it.maybe = null }
-            one.take(sum!!.minor, p.at, p.by)
+            if (!one.take(sum!!.minor, p.at, p.by, reference)) return one
         } else if (same == null) ask(named.ifEmpty { fits }.ifEmpty { open.filter { sum == null || it.row.amount == null } }, p.by)
+        return null
     }
 
-    /** Closes the one bill that fits. When several do, the number of the account or customer in the message decides. */
+    /** Closes the one bill that fits. When several do, the number of the account or customer in the message decides. The account that paid, the number of the payment, sums and dates say nothing about the bill. */
     private suspend fun payBill(p: PaymentRow, bills: List<Open>) {
         val fits = bills.filter { it.paidBy == null }.map { it to fit(p, it) }
         val sure = fits.filter { it.second == Fit.SURE }.map { it.first }
         val named = if (sure.size < 2) sure else {
-            val words = messages.byFingerprint(p.fingerprint).firstOrNull()?.let { SearchText.words(it.body) }.orEmpty().map { it.text }
+            val words = messages.byFingerprint(p.fingerprint).firstOrNull()?.let { SearchText.words(it.body.replace(NO_NUMBER, " ")) }.orEmpty().mapTo(ArrayList()) { it.text }
+            p.reference?.let { number -> words.removeAll { it.equals(number, ignoreCase = true) } }
+            p.ending?.let { own -> words.indexOfFirst { it.endsWith(own) }.takeIf { it >= 0 }?.let(words::removeAt) }
             sure.filter { bill -> bill.row.ending?.let { number -> words.any { it.endsWith(number) } } == true }
         }
         val one = named.singleOrNull()
-        if (one != null) one.take(p.amount, p.at, p.fingerprint) else ask(named.ifEmpty { sure }.ifEmpty { fits.filter { it.second == Fit.LIKELY }.map { it.first } }, p.fingerprint)
+        if (one != null) one.take(p.amount, p.at, p.fingerprint, p.reference) else ask(named.ifEmpty { sure }.ifEmpty { fits.filter { it.second == Fit.LIKELY }.map { it.first } }, p.fingerprint)
     }
 
     private enum class Fit { SURE, LIKELY, NO }
@@ -400,8 +566,11 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
         if (old?.deleted == true) { partsText(parts).let { if (it != old.parts) dao.put(old.copy(parts = it)) }; return }
         val zone = old?.zone?.let(ZoneId::of) ?: here
         val facts = factsOf(parts, zone)
-        val face = faceOf(facts, here)!!
-        val was = faceOf(detailOf(old?.detail ?: round?.detail), zone)
+        val same = old != null && !old.allDay && (facts is Detail.Trip || facts is Detail.Event) && parts.last().by == old.sourceFingerprint
+        val face = faceOf(facts, if (same) zone else here)!!
+        // What the messages said until now. The facts of the row can have a correction of the user in them.
+        val before = old?.let(::partsOf).orEmpty()
+        val was = faceOf(if (before.isEmpty()) detailOf(old?.detail ?: round?.detail) else factsOf(before, zone), zone)
         // In an edited reminder only the values that the user really changed stay.
         val own = old?.takeIf { it.edited } ?: round?.takeIf { it.edited }
         fun <T> value(new: T, mine: (ReminderRow) -> T, theirs: (Face) -> T): T = if (own != null && (was == null || mine(own) != theirs(was))) mine(own) else new
@@ -411,17 +580,16 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
         val base = old ?: round
         // The due day of the empty round was only a guess, so it never counts as chosen by the user.
         val at = if (round != null) face.at to face.allDay else value(face.at to face.allDay, { it.at to it.allDay }, { it.at to it.allDay })
-        val before = old?.let(::partsOf).orEmpty()
         val kind = kindOf(parts)
         val end = parts.firstOrNull { (it.detail as? Detail.Parcel)?.stage?.ended == true }
         val next = ReminderRow(
             id = id, kind = if (own != null && before.isNotEmpty() && own.kind != kindOf(before).name) own.kind else kind.name,
             title = value(face.title ?: sender, { it.title }, { it.title ?: before.newest()?.name ?: sender }),
-            at = at.first, allDay = at.second, zone = if (old != null && at.first == old.at) old.zone else clock.zone,
+            at = at.first, allDay = at.second, zone = if (old != null && (at.first == old.at || same && !at.second)) old.zone else clock.zone,
             amount = if (round != null) face.amount?.minor else value(face.amount?.minor, { it.amount }, { it.amount?.minor }),
             currency = own?.currency ?: (face.amount ?: face.minimumDue)?.currency ?: old?.currency,
             minimumDue = if (round != null) face.minimumDue?.minor else value(face.minimumDue?.minor, { it.minimumDue }, { it.minimumDue?.minor }),
-            note = value(face.note, { it.note }, { it.note }), repeat = base?.repeat ?: Repeat.NONE.name, alerts = base?.alerts ?: alertsText(alertsFor(facts)), snoozedUntil = old?.snoozedUntil,
+            note = value(face.note, { it.note }, { it.note }), repeat = base?.repeat ?: Repeat.NONE.name, alerts = base?.alerts ?: alertsText(alertsFor(facts)), snoozedUntil = base?.snoozedUntil,
             done = if (facts is Detail.Parcel && old?.doneByUser != true) end != null else old?.done == true, doneAt = if (facts is Detail.Parcel && old?.doneByUser != true) end?.at else old?.doneAt, doneByUser = old?.doneByUser == true,
             sourceFingerprint = last.by, paidByFingerprint = old?.paidByFingerprint, maybePaidBy = old?.maybePaidBy,
             detail = detailText(facts), edited = own != null, senderKey = last.chat, ending = (facts as? Detail.Bill)?.accountEnding,
@@ -442,6 +610,8 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
         private const val UNIQUE = 9
         /** A bill this near to an empty round is that round. */
         private const val ROUND = 15 * DAY
+        /** Sums, dates and the number to call: their digits are no number of a customer. */
+        private val NO_NUMBER = Regex("""(?:\brs\b\.?|\binr\b|₹) ?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)? ?(?:rs\b|inr\b|rupees\b|/-)|\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?!\d)|\b\d{1,2}[-/. ]?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-/., ]{0,2}\d{2,4}\b|\b\d{1,2}[-/. ](?:\d{1,2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)[-/., ]{1,2}\d{2,4}\b|\b(?:call|dial|sms to|helpline)\b[^\d.!?\n]{0,12}[\d -]{6,}""", RegexOption.IGNORE_CASE)
         /** Words that many billers have in their names. */
         private val COMMON = setOf("bank", "card", "credit", "debit", "bill", "bills", "payment", "payments", "pay", "ltd", "limited", "pvt", "private", "india", "the", "and", "services", "service", "company", "upi", "account")
         private fun automatic(days: Int, hour: Int) = ReminderAlert(days, hour * 60, automatic = true)

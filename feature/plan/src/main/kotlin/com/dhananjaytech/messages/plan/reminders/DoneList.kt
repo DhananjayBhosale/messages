@@ -120,22 +120,22 @@ private fun DoneRow(
         modifier.fillMaxWidth().rowDivider(divider)
             .then(if (source != null) Modifier.tap(stringResource(R.string.plan_open_message)) { open(source) } else Modifier)
             .semantics { customActions = listOf(CustomAccessibilityAction(remove) { away(); true }) }
-            .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+            .heightIn(min = 60.dp).cardInset(),
         Arrangement.Center,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(reminder.icon(), color = colours.of(reminder.kind), size = 38.dp)
+            IconTile(reminder.icon(), color = if (ending == Ending.DUE) colours.of(reminder.kind) else colors.inkSoft, size = 38.dp)
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                WholeWords(reminder.title, AppTheme.type.cardTitle) { AppText(reminder.title, style = it, maxLines = 3) }
+                WholeWords(reminder.title, AppTheme.type.body) { AppText(reminder.title, style = it, maxLines = 3) }
                 AppText(state, { if (ending == Ending.DUE) colors.warn else colors.inkSoft }, style = AppTheme.type.sub)
             }
             if (!big) {
-                reminder.amount?.let { AmountText(it, ui.hideAmounts) }
+                reminder.amount?.let { AmountText(it, ui.hideAmounts, color = { if (ending == Ending.DUE) colors.ink else colors.inkSoft }) }
                 button()
             }
         }
         if (big) Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Row { reminder.amount?.let { AmountText(it, ui.hideAmounts) } }
+            Row { reminder.amount?.let { AmountText(it, ui.hideAmounts, color = { if (ending == Ending.DUE) colors.ink else colors.inkSoft }) } }
             button()
         }
     }

@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.design.component.MenuItem
 import com.dhananjaytech.messages.design.component.MenuItems
@@ -49,8 +50,8 @@ import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.Message
 import kotlinx.coroutines.launch
 
-/** A message that was held, and where it was. */
-internal class Held(val message: Message, val place: Rect)
+/** A message that was held, where it was, and where it is [now]: its bubble can move while the menu is open. */
+internal class Held(val message: Message, val place: Rect, val now: () -> Rect?)
 
 /** The held message above its menu, over the darkened chat. [open] alone moves the bubble, the menu and the dark. */
 @Composable
@@ -60,11 +61,15 @@ internal fun HoldMenu(held: Held, ui: ChatUi, items: List<MenuItem>, onDismiss: 
     val scope = rememberCoroutineScope()
     val open = remember { Animatable(if (motion.off) 1f else 0f) }
     var leaving by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { open.animateTo(1f, if (motion.full) motion.spring(Springs.Press) else motion.fade()) }
+    // How far it was open when it began to leave.
+    val top = remember { floatArrayOf(1f) }
+    // The bubble may come from far away: a hundredth of the way would be a step that one sees.
+    LaunchedEffect(Unit) { open.animateTo(1f, if (motion.full) motion.spring(Springs.Press, 0.001f) else motion.fade()) }
     /** False when the menu is on its way out already: then nothing in it works any more. */
     fun leave(): Boolean {
         if (leaving) return false
         leaving = true
+        top[0] = open.value
         scope.launch {
             open.animateTo(0f, motion.fade(120))
             onDismiss()
@@ -84,17 +89,18 @@ internal fun HoldMenu(held: Held, ui: ChatUi, items: List<MenuItem>, onDismiss: 
         // As wide as in the chat, so the lines do not break anew.
         val wide = if (held.place == Rect.Zero) Modifier.atMost(0.86f) else Modifier.widthIn(max = with(LocalDensity.current) { held.place.width.toDp() })
         val bubble: @Composable (Modifier) -> Unit = { each ->
-            var from by remember { mutableStateOf<Offset?>(null) }
+            var rest by remember { mutableStateOf<Offset?>(null) }
             Box(each.fillMaxWidth(), if (held.message.outgoing) Alignment.BottomEnd else Alignment.BottomStart) {
                 BubbleBox(
                     held.message,
-                    wide.onGloballyPositioned { if (from == null) from = held.place.topLeft - it.positionInRoot() }
+                    wide.onGloballyPositioned { rest = it.positionInRoot() }
                         .graphicsLayer {
-                            // Travels from its place in the chat to its place above the menu.
+                            // Travels from its place in the chat to its place above the menu, and back to where the bubble is then.
                             val left = if (motion.full && held.place != Rect.Zero) 1f - open.value else 0f
-                            translationX = (from?.x ?: 0f) * left
-                            translationY = (from?.y ?: 0f) * left
-                            alpha = if (from == null && motion.full) 0f else if (motion.full) 1f else open.value
+                            val home = (held.now()?.takeIf { it.width > 0f } ?: held.place).topLeft
+                            translationX = (home.x - (rest?.x ?: home.x)) * left
+                            translationY = (home.y - (rest?.y ?: home.y)) * left
+                            alpha = if (rest == null && motion.full) 0f else if (motion.full) 1f else open.value
                         },
                 ) { ink ->
                     Box(Modifier.verticalScroll(rememberScrollState())) { BubbleContent(held.message, held.message.parts.visible(), ink, ui, links = false) }
@@ -108,6 +114,9 @@ internal fun HoldMenu(held: Held, ui: ChatUi, items: List<MenuItem>, onDismiss: 
                     val p = open.value
                     alpha = p.coerceIn(0f, 1f)
                     if (motion.full) {
+                        // Solid from half of the way on, and gone at half of the way back: two texts never lie on each other for long.
+                        val most = (top[0] * 2f).coerceIn(0f, 1f)
+                        alpha = if (leaving) most * (2f * p / top[0].coerceAtLeast(0.01f) - 1f).coerceIn(0f, 1f) else (p * 2f).coerceIn(0f, 1f)
                         scaleX = 0.94f + 0.06f * p
                         scaleY = 0.94f + 0.06f * p
                         translationY = 16.dp.toPx() * (1f - p)
@@ -117,9 +126,9 @@ internal fun HoldMenu(held: Held, ui: ChatUi, items: List<MenuItem>, onDismiss: 
             ) { MenuItems(items.map { item -> item.copy(onClick = { if (leave()) item.onClick() }) }) { } }
         }
         if (low) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.Bottom) { bubble(Modifier.weight(1f)); menu(Modifier.width(280.dp)) }
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.Bottom) { bubble(Modifier.weight(1f).zIndex(1f)); menu(Modifier.width(280.dp)) }
         } else {
-            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), Arrangement.spacedBy(9.dp)) { bubble(Modifier.weight(1f, fill = false)); menu(Modifier.fillMaxWidth()) }
+            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), Arrangement.spacedBy(9.dp)) { bubble(Modifier.weight(1f, fill = false).zIndex(1f)); menu(Modifier.fillMaxWidth()) }
         }
     }
 }

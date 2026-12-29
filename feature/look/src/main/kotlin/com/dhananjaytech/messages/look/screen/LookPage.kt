@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -122,6 +123,11 @@ internal fun LookPage(graph: AppGraph, nav: LookNav, modifier: Modifier, startTa
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableStateOf(startTab) }
     val stage = rememberStageState(startTab.stage)
+    val window = LocalWindowInfo.current.containerDpSize
+    val small = window.height >= window.width && (window.height <= 760.dp || AppTheme.bigText)
+    // Start with the full sample. Opening controls makes space for them until the user chooses a size.
+    var compactChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val compact = small && (compactChoice ?: (tab != LookTab.PRESETS))
     var send by remember { mutableIntStateOf(0) }
     LaunchedEffect(graph) { WallpaperFiles.tidy(context, graph.settings.settings.value) }
     fun open(next: LookTab) {
@@ -135,19 +141,31 @@ internal fun LookPage(graph: AppGraph, nav: LookNav, modifier: Modifier, startTa
     PartsOpen(PartTabs.mapValues { stringResource(it.value.label) }, { part -> PartTabs[part]?.let(::open) }) {
         LookFrame(
             stringResource(DesignR.string.common_look), nav.back, toast, LookTab.entries, tab, { it.label }, ::open, modifier,
+            compact = compact,
             actions = {
+                if (small) RoundButton(
+                    if (compact) LineIcons.ChevronDown else LineIcons.ChevronUp,
+                    stringResource(if (compact) R.string.look_expand else R.string.look_collapse),
+                    { compactChoice = !compact },
+                )
                 RoundButton(LineIcons.Share, share, { scope.launch { if (!shareTheme(context, look, share)) toast.show(shareFailed) } })
                 RoundButton(LineIcons.Reset, stringResource(DesignR.string.common_reset), { steps.go(resetDone) { LookSettings(appIcon = it.appIcon) } })
             },
             preview = { place, typing ->
-                LookPreview(look.toSpec(), paint, look.chatWallpaper, categories, previewOptions(editor, sims), stage, place, switch = !typing, send = send)
+                LookPreview(
+                    look.toSpec(), paint, look.chatWallpaper, categories, previewOptions(editor, sims), stage, place,
+                    switch = !typing && !compact, send = send, compact = compact, onExpand = { compactChoice = false },
+                )
             },
         ) { now ->
             when (now) {
                 LookTab.PRESETS -> Presets(editor, toast, steps, paint)
                 LookTab.COLOUR -> Colour(editor, paint)
                 LookTab.TEXT -> Text(editor)
-                LookTab.BUBBLES -> Bubbles(editor) { send++ }
+                LookTab.BUBBLES -> Bubbles(editor) {
+                    if (compact) compactChoice = false
+                    send++
+                }
                 LookTab.WALLPAPER -> Wallpaper(editor, toast, stage)
                 LookTab.TICKET -> Ticket(editor)
                 LookTab.LAYOUT -> Layout(editor, nav)

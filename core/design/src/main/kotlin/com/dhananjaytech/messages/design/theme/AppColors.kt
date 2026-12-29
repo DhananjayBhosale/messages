@@ -4,6 +4,7 @@ import androidx.collection.MutableLongObjectMap
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
@@ -66,6 +67,17 @@ class AppColors internal constructor(initial: ColorSet, initialDark: Boolean, in
     var isBlack: Boolean by mutableStateOf(initialBlack)
         internal set
 
+    /** 0 by day, 1 at night, and between them while the look changes. For what has a colour of its own by day and at night. */
+    var night: Float by mutableFloatStateOf(if (initialDark) 1f else 0f)
+        internal set
+
+    /** The colour [day] that turns into [dark] together with the look. */
+    internal fun byNight(day: Color, dark: Color): Color = when (val now = night) {
+        0f -> day
+        1f -> dark
+        else -> lerp(day, dark, now)
+    }
+
     val accent get() = set.accent
     val accentTone get() = set.accentTone
     val onAccent get() = set.onAccent
@@ -108,7 +120,7 @@ class AppColors internal constructor(initial: ColorSet, initialDark: Boolean, in
 
     private val known = MutableLongObjectMap<Tones>()
     private var knownFor: ColorSet? = null
-    private var knownDark = false
+    private var knownDark = -1f
 
     /**
      * The shades of a category or SIM colour that fit the current theme. They are kept, so ask for them while drawing,
@@ -116,13 +128,19 @@ class AppColors internal constructor(initial: ColorSet, initialDark: Boolean, in
      */
     fun tones(color: Color): Tones {
         val now = set
-        val dark = isDark
+        val dark = night
         if (knownFor !== now || knownDark != dark) {
             known.clear()
             knownFor = now
             knownDark = dark
         }
-        return known.getOrPut(color.value.toLong()) { tonesOf(color, now.card, dark) }
+        return known.getOrPut(color.value.toLong()) {
+            when (dark) {
+                0f -> tonesOf(color, now.card, false)
+                1f -> tonesOf(color, now.card, true)
+                else -> lerp(tonesOf(color, now.card, false), tonesOf(color, now.card, true), dark)
+            }
+        }
     }
 }
 
@@ -138,6 +156,8 @@ data class Tones(
     /** Highlight behind words. */
     val mark: Color,
 )
+
+private fun lerp(a: Tones, b: Tones, t: Float) = Tones(a.base, lerp(a.ink, b.ink, t), lerp(a.soft, b.soft, t), lerp(a.line, b.line, t), lerp(a.mark, b.mark, t))
 
 internal fun tonesOf(c: Color, card: Color, dark: Boolean): Tones =
     if (dark) {

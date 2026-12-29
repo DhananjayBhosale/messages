@@ -95,6 +95,9 @@ class TooLargeToSendException(cause: Throwable? = null) : Exception("too large t
 /** The time that the user chose for this message is over. They meant it for later, so it does not go out now. */
 class TimePassedException : Exception("the chosen time has passed")
 
+/** The number has no country, and the SIM of this message is from another one than the chat: it could reach a stranger. */
+class CountryNeededException : Exception("the number needs its country")
+
 /** Writing and sending. [cost] and [send] put the user's signature under the text themselves: give it without, see [signed]. */
 interface ComposerRepository {
     fun draft(conversationId: ConversationId): Flow<Draft?>
@@ -108,9 +111,11 @@ interface ComposerRepository {
     /**
      * Returns at once with the new message's id. With a send delay the message is HELD first and [UndoRepository]
      * offers the undo; with [SendRequest.sendAt] it is SCHEDULED. Watch [Message.state] for the result. An error, such as
-     * [TooLargeToSendException], [TimePassedException] or a file that cannot be read, means that nothing was sent and the draft is still there.
+     * [TooLargeToSendException], [TimePassedException], [CountryNeededException] or a file that cannot be read, means that nothing was sent and the draft is still there.
      */
     suspend fun send(request: SendRequest): MessageId
+    /** True when a message with this [SendRequest.session] was accepted, also when the app ended right after that. Its text must not come back. */
+    suspend fun wasSent(session: String): Boolean = false
     /** Stops a HELD or SCHEDULED message and puts its text back as the draft. */
     suspend fun cancel(id: MessageId)
     /** A [sendAt] that is over changes nothing: the message keeps its time. */
@@ -160,6 +165,8 @@ interface ReminderRepository {
     /** The same for all messages on the screen, with one reading. A message without a reminder is not in the map. */
     fun forMessages(ids: Set<MessageId>): Flow<Map<MessageId, Reminder>> =
         if (ids.isEmpty()) flowOf(emptyMap()) else combine(ids.map { id -> forMessage(id).map { id to it } }) { all -> all.mapNotNull { (id, reminder) -> reminder?.let { id to it } }.toMap() }
+    /** The bill that came meanwhile and took the place of this [round], see [Reminder.roundOf]. */
+    suspend fun billOf(round: Reminder): Reminder? = null
     /** Adds or changes; sets [Reminder.edited]. Returns the id. */
     suspend fun save(reminder: Reminder): ReminderId
     suspend fun delete(id: ReminderId)
@@ -184,6 +191,8 @@ interface MoneyRepository {
             account?.hidden != true && when (sim) { SimFilter.All -> true; is SimFilter.One -> account?.simId == sim.simId; SimFilter.Unknown -> account?.simId == null }
         }.take(limit)
     }.distinctUntilChanged()
+    /** Every payment since then, also what is still to come. */
+    fun since(from: Long): Flow<List<MoneyEntry>> = recent(Int.MAX_VALUE).map { list -> list.filter { it.at >= from } }.distinctUntilChanged()
     fun entry(messageId: MessageId): Flow<MoneyEntry?>
     /** Entry, correction and spending category of all messages on the screen, with one reading. A message with none of the three is not in the map. */
     fun forMessages(ids: Set<MessageId>): Flow<Map<MessageId, MoneyFacts>> =
@@ -288,6 +297,8 @@ interface ContactRepository {
 private val NoBackupCheck: StateFlow<BackupCheck?> = MutableStateFlow(null)
 private val NoBackupTest: StateFlow<Int?> = MutableStateFlow(null)
 
+enum class SettingsImport { IMPORTED, CONFIRM_LOCK, FAILED }
+
 interface BackupRepository {
     val state: StateFlow<BackupState>
     /** Progress and errors arrive in [state]. Encryption uses the password of [setPassword]. */
@@ -323,8 +334,8 @@ interface BackupRepository {
     suspend fun exportCsv(uri: String)
     /** Settings, tabs, rules and the block list in one file. It can hold phone numbers. */
     suspend fun exportSettings(uri: String)
-    /** False = not a settings file; nothing changed. */
-    suspend fun importSettings(uri: String): Boolean
+    /** Without a screen lock, ask before importing a lock. Nothing changes until the user agrees. */
+    suspend fun importSettings(uri: String, allowLock: Boolean): SettingsImport
     /** Finds out now that the chosen folder is gone, not at the next backup. The result is in [state]. */
     suspend fun checkFolder()
 

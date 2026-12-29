@@ -157,7 +157,8 @@ internal fun rupees(amount: Int) = Money(amount * 100L)
 private val decodeOnce by lazy {
     val file = File.createTempFile("first", ".png")
     file.outputStream().use { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
-    ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)).recycle()
+    // On Windows Robolectric has no such decoder, and there is nothing to prepare.
+    runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)).recycle() }
     file.delete()
 }
 

@@ -179,7 +179,7 @@ internal class TransactionReader {
     private val reference = Rx("""(?:upi ref(?:erence)?|ref(?:erence)?|refno|rrn|utr|txn id|txnid|trxn id|transaction id|txn no|txn#|txn|imps|neft|upi)\s?(?:no|number|id|num)?[ .:#/-]{0,3}(?:is )?((?=[a-z]{0,8}\d)[a-z0-9]{6,24})(?![a-z0-9@])""")
     private val rail = Rx("""(?:upi|imps|neft|rtgs)[/-](?:p2[amp]|dr|cr|cw|in)?[/-]?(\d{6,16})[/-]([^/\n]{2,40})""")
     private val vpa = Rx("""(?<![a-z0-9._-])([a-z0-9][a-z0-9._-]{1,48})@([a-z]{2,16})(?![a-z.]|\.[a-z])\s?(?:\(([^)\n]{2,40})\))?""")
-    private val beneficiary = Rx("""[;,&.]\s?([^;,.\n]{2,36}?)\s(?:is |has been )?credited""")
+    private val beneficiary = Rx("""[;,&.]\s?(?!\d)([^;,.\n]{2,36}?)\s(?:is |has been )?credited""")
     private val outgoingLeads = listOf(
         "trf to ", "transferred to ", "transfer to ", "sent to ", "paid to ", "payment to ", "successful to ", "\nto ", "to vpa ", "used at ", "spent at ", "spent on ", "purchase at ", "paid at ", "paid for ",
         "transaction with ", "txn with ", "txn at ", "transaction at ", "\nat ", " at ", "towards ", "in favour of ", "to: ", "beneficiary ", "info: ", "info:", "info ", " to ", " for ", " on ",
@@ -482,10 +482,11 @@ internal class BillReader {
         if (!billWord && dueHits.isEmpty() && !(biller && m.has(Tag.BILL_PAID))) return null
         val minimum = labels.first(Label.MINIMUM)
         val amount = labels.first(Label.TOTAL_DUE) ?: labels.first(Label.EVENT) ?: labels.first(Label.BALANCE).takeIf { billWord } ?: bare(m, dueHits)
-        if (amount != null && paidAgainst.containsMatchIn(m.f)) return Found(Detail.Bill(billerName(m), amount.money, null, null, Accounts.find(m, false), category(m), paid = true), 0.9f)
-        if ((biller || m.low.contains("your payment of")) && amount != null && !m.sender.sectorIs("bank", "wallet") && theyGotIt.containsMatchIn(m.f)) return Found(Detail.Bill(billerName(m), amount.money, null, null, Accounts.find(m, false), category(m), paid = true), 1.35f)
+        val request = BillProof.isRequest(m)
+        if (!request && amount != null && paidAgainst.containsMatchIn(m.f)) return Found(Detail.Bill(billerName(m), amount.money, null, null, Accounts.find(m, false), category(m), paid = true), 0.9f)
+        if (!request && (biller || m.low.contains("your payment of")) && amount != null && !m.sender.sectorIs("bank", "wallet") && theyGotIt.containsMatchIn(m.f)) return Found(Detail.Bill(billerName(m), amount.money, null, null, Accounts.find(m, false), category(m), paid = true), 1.35f)
         if (amount == null && !billWord && m.has(Tag.ORDER_WORD)) return null
-        if (cardPaid.containsMatchIn(m.f) && amount != null && biller && !ownPayment.containsMatchIn(m.f)) {
+        if (!request && cardPaid.containsMatchIn(m.f) && amount != null && biller && !ownPayment.containsMatchIn(m.f)) {
             return Found(Detail.Bill(billerName(m), amount.money, null, null, Accounts.find(m, false), category(m), paid = true), 1.35f)
         }
 
@@ -493,11 +494,11 @@ internal class BillReader {
         val reminder = dueHits.isNotEmpty() && dueHits.all { m.low.startsWith("recharge", it.start) }
         if (reminder && dueDate(m, dueHits) == null) return null
         if (amount == null && !billWord && !m.has(Tag.BILL_CARD) && !m.low.contains("payment")) return null
-        val received = biller && (!m.sender.sectorIs("bank") || m.has(Tag.BILL_CARD) && m.has(Tag.BILL_PAID)) && billWord && amount != null && dueHits.none { it.start > amount.start } && m.has(Tag.TXN_CREDIT) && m.low.any(::isIndic) && !m.has(Tag.TXN_FAILED, Tag.TXN_UPCOMING, Tag.TXN_REFUND)
+        val received = !request && biller && (!m.sender.sectorIs("bank") || m.has(Tag.BILL_CARD) && m.has(Tag.BILL_PAID)) && billWord && amount != null && dueHits.none { it.start > amount.start } && m.has(Tag.TXN_CREDIT) && m.low.any(::isIndic) && !m.has(Tag.TXN_FAILED, Tag.TXN_UPCOMING, Tag.TXN_REFUND)
         if (received && dueDate(m, dueHits) == null) return Found(Detail.Bill(billerName(m), amount!!.money, null, null, Accounts.find(m, false) ?: connection(m), category(m), paid = true), if (m.sender.sectorIs("bank")) 1.35f else 0.9f)
 
         val firmDue = dueHits.any { h -> m.low.substring(h.start, h.end).let { !it.startsWith("pay ") && !it.startsWith("please") && !it.startsWith("kindly") } }
-        val paid = m.has(Tag.BILL_PAID) && !(firmDue && (minimum != null || dueDate(m, dueHits) != null)) && !m.has(Tag.TXN_FAILED, Tag.TXN_PENDING, Tag.TXN_UPCOMING)
+        val paid = !request && m.has(Tag.BILL_PAID) && !(firmDue && (minimum != null || dueDate(m, dueHits) != null)) && !m.has(Tag.TXN_FAILED, Tag.TXN_PENDING, Tag.TXN_UPCOMING)
         if (paid) {
             if (!biller && !(billWord && !ownPayment.containsMatchIn(m.f) && !m.has(Tag.INSTR_UPI))) return null
             if (amount == null) return null

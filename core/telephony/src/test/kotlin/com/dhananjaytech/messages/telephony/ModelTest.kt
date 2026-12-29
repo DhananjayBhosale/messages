@@ -18,6 +18,7 @@ import com.dhananjaytech.messages.telephony.notify.Notifier
 import com.dhananjaytech.messages.telephony.receive.BeforeUnlock
 import com.dhananjaytech.messages.telephony.receive.Inbound
 import com.dhananjaytech.messages.telephony.receive.IncomingKind
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Test
@@ -218,6 +219,21 @@ class ModelTest {
         shadowOf(phone.app.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(true)
     }
 
+    @Test fun `no model - a lone number of a stranger stays hidden and ordinary words stay visible`() {
+        hideCodes()
+        for (body in listOf("Dinner at eight", "See you in 2026", "Bring Rs 4999", "Meet at 18:30")) {
+            deliver(body)
+            assertTrue(body in only.lines(), body)
+        }
+        deliver("Tell the guard 330918")
+        assertFalse("330918" in only.readable(), only.readable())
+        phone.app.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+        ports.names[ASHA] = "Asha"
+        deliver("Tell the guard 123456")
+        assertEquals(listOf("Tell the guard 123456"), only.lines())
+        finished()
+    }
+
     @Test fun `late - until the answer a possible code is hidden on the lock screen, and shown when it is none`() {
         hideCodes()
         late(gatePass, MessageKind.OFFER) { assertFalse("330918" in only.readable(), only.readable()) }
@@ -226,19 +242,97 @@ class ModelTest {
         assertEquals(1, phone.shown.size)
     }
 
-    @Test fun `late - the model has nothing to say, so the text is shown`() {
+    /** No word such as "code" stands beside it, so only the model can tell. */
+    @Test fun `late - until the answer a lone number of a stranger is hidden on the lock screen`() {
         hideCodes()
-        val wait = gate()
-        model { wait.await(); null }
-        deliver(gatePass)
-        assertFalse("330918" in only.readable(), only.readable())
-        wait.countDown()
+        late("Tell the guard 330918", MessageKind.OFFER) { assertFalse("330918" in only.readable(), only.readable()) }
         eventually("the text") { "330918" in only.lines().lastOrNull().orEmpty() }
     }
 
-    @Test fun `in time - the model has nothing to say, so nothing was hidden`() {
+    @Test fun `not sorted yet - a lone number is hidden on the lock screen, also in the figures of another script`() {
+        hideCodes()
+        ports.sorting = { error("the index is broken") }
+        for (code in listOf("330918", "३३०९१८", "৩৩০ ৯১৮")) {
+            deliver("Tell the guard $code")
+            phone.shown.forEach { assertFalse(code in it.notification.readable(), it.notification.readable()) }
+        }
+        assertTrue(phone.shown.isNotEmpty())
+    }
+
+    @Test fun `late - numbers that are no code are never hidden`() {
+        hideCodes()
+        val wait = gate()
+        model { wait.await(); null }
+        for (body in listOf("Big sale of 2026", "Big sale from Rs 4999", "Sale at 18:30", "Sale for card XX4321", "Sale 2500 of 9000 left", "Sale, call 9000001234", "Big sale, no number")) {
+            deliver(body)
+            assertTrue(body in phone.shown.maxBy { it.notification.`when` }.notification.readable(), body)
+        }
+    }
+
+    /** The model of the app catches its own errors and then answers null. */
+    @Test fun `the model fails, at once or late - a possible code stays hidden on the lock screen`() {
+        hideCodes()
+        for (fails in listOf<() -> ModelReading?>({ null }, { error("broken") })) for (late in listOf(false, true)) {
+            val wait = gate()
+            if (!late) wait.countDown()
+            model { wait.await(); fails() }
+            deliver("Tell the guard 330918")
+            deliver(gatePass, RAVI)
+            wait.countDown()
+            Thread.sleep(300)
+            assertTrue(phone.shown.isNotEmpty())
+            phone.shown.forEach { assertFalse("330918" in it.notification.readable(), it.notification.readable()) }
+            phone.app.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+        }
+    }
+
+    /** The system has only the covered notification after a new start. */
+    @Test fun `the model fails, new start - a possible code is hidden again at the next lock`() {
         hideCodes()
         model { null }
+        deliver("Tell the guard 330918")
+        assertFalse("330918" in only.readable(), only.readable())
+        shadowOf(phone.app.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(false)
+        phone.start().start()
+        eventually("the text") { "330918" in only.lines().lastOrNull().orEmpty() }
+        assertEquals(android.app.Notification.VISIBILITY_SECRET, only.visibility)
+    }
+
+    @Test fun `new start, and the message above it is deleted - a possible code stays hidden`() {
+        hideCodes()
+        model { null }
+        deliver("Dinner at 8?"); deliver("Tell the guard 330918")
+        phone.start().start()
+        val stamp = stamp()
+        val first = ports.messageId(row(0))
+        ports.indexed[first] = ports.indexed.getValue(first).copy(binnedAt = phone.time)
+        runBlocking { ports.binned.subscriptionCount.first { it > 0 }; ports.binned.emit(listOf(row(0))) }
+        eventually("made anew") { stamp() != stamp }
+        assertFalse("330918" in only.readable(), only.readable())
+    }
+
+    @Test fun `previews go off and on, and the message above is deleted - a possible code stays hidden`() {
+        hideCodes()
+        shadowOf(phone.app.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(false)
+        model { null }
+        phone.telephony.start()
+        deliver("Dinner at 8?"); deliver("Tell the guard 330918")
+        eventually("the text") { "330918" in only.readable() }
+        fun preview(on: Boolean) { ports.settingsState.value = ports.settingsState.value.let { it.copy(notifications = it.notifications.copy(preview = on)) } }
+        preview(false)
+        eventually("covered") { "330918" !in only.readable() }
+        preview(true)
+        val stamp = stamp()
+        val first = ports.messageId(row(0))
+        ports.indexed[first] = ports.indexed.getValue(first).copy(binnedAt = phone.time)
+        runBlocking { ports.binned.subscriptionCount.first { it > 0 }; ports.binned.emit(listOf(row(0))) }
+        eventually("made anew") { stamp() != stamp }
+        assertEquals(android.app.Notification.VISIBILITY_SECRET, only.visibility)
+    }
+
+    @Test fun `in time - the model says that it is no code, so nothing was hidden`() {
+        hideCodes()
+        model { says(MessageKind.OFFER) }
         deliver(gatePass)
         assertTrue("330918" in only.lines().last(), only.readable())
     }
@@ -333,6 +427,14 @@ class ModelTest {
         assertEquals(listOf("Are you there?"), phone.shown.single { it.notification.title() == ASHA }.notification.lines())
     }
 
+    @Test fun `late - an older warning joins the chat above its newest message`() {
+        deliver("First")
+        late("Is it a scam?", MessageKind.PERSONAL) { deliver("Last") }
+        assertEquals(listOf("First", "Is it a scam?", "Last"), only.lines())
+        assertEquals(listOf("SMS:1", "SMS:2", "SMS:3"), only.intentOf("Reply").getStringArrayExtra("refs")!!.toList())
+        assertEquals(phone.time, only.`when`)
+    }
+
     @Test fun `late - another category with a newer message below it - both lines in their order`() {
         late("Only today for you", MessageKind.OFFER) { deliver("Are you there?") }
         assertEquals(listOf("Only today for you", "Are you there?"), only.lines())
@@ -370,6 +472,17 @@ class ModelTest {
     }
 
     // ---- The model ends the app
+
+    @Test fun `killed inside the model - nobody asked it again, so a possible code stays hidden on the lock screen`() {
+        hideCodes()
+        model { phone.kill(); null }
+        phone.launch { phone.deliver(phone.sms("Tell the guard 330918")) }
+        phone.awaitKill()
+        phone.start()
+        runBlocking { phone.telephony.resume() }
+        eventually("finished") { phone.journal.open().isEmpty() }
+        assertFalse("330918" in only.readable(), only.readable())
+    }
 
     @Test fun `killed inside the model - the second try does not ask it, and nothing is lost`() {
         val model = model { phone.kill(); null }

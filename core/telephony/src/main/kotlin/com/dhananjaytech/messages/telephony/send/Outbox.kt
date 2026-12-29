@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.UUID
@@ -50,6 +51,8 @@ interface PhoneState {
     fun isDefaultApp(): Boolean
     fun isSimPresent(sub: Int): Boolean
     fun bootCount(): Int
+    /** ISO code of the country that the SIM is from. Null = unknown. */
+    fun country(sub: Int): String? = null
 }
 
 /**
@@ -73,6 +76,8 @@ class Outbox(
     private val finished: suspend (OutboxItem) -> Unit,
     /** The user put this message of Android's store into the bin. */
     private val binned: suspend (StoredRef) -> Boolean? = { false },
+    /** Addresses of the files in unsent texts. */
+    private val draftFiles: suspend () -> Set<String> = { emptySet() },
 ) {
     private val lock = Mutex()
     // Keep dueAt unchanged so an unavailable store cannot extend the deadline forever.
@@ -122,6 +127,8 @@ class Outbox(
     suspend fun cancel(id: Long, back: String? = null): OutboxItem? = detached {
         val item = table.item(id)
         val stopped = table.cancel(id, back)
+        // They may be old, and only the draft has them now.
+        if (stopped) item?.file?.let { files.renew(it.removeSuffix(PDU), now()) }
         settle()
         if (stopped) tell(StoredRef(Store.OUTBOX, id), null)
         item?.takeIf { stopped }
@@ -156,6 +163,8 @@ class Outbox(
     suspend fun adopt(ref: StoredRef): Boolean = detached {
         val old = if (ref.store == Store.SMS) runCatching { sms.outgoing(ref.id)?.takeIf { it.type == Sms.MESSAGE_TYPE_FAILED } }.getOrNull() else null
         if (old == null || old.address.isBlank() || old.body.isBlank()) return@detached false
+        // After a restore nobody knows the SIM any more. The user chooses one, see [Composer.retry].
+        if (!phone.isSimPresent(old.sub)) return@detached false
         val address = old.address.split(';').filter(String::isNotBlank)
         // One text to several people, one by one, and nothing says who already got it.
         check(address.size == 1) { "nobody knows who missed it" }
@@ -172,9 +181,16 @@ class Outbox(
         true
     }
 
+    /** Android's store says so at this moment; the index may be behind. No answer = no. */
+    fun isStillFailed(ref: StoredRef): Boolean = runCatching {
+        if (ref.store == Store.SMS) sms.outgoing(ref.id)?.type == Sms.MESSAGE_TYPE_FAILED else mms.isFailed(ref.id)
+    }.getOrDefault(false)
+
     fun item(ref: StoredRef): OutboxItem? = table.item(ref)
 
     fun item(id: Long): OutboxItem? = table.item(id)
+
+    fun hadSession(session: String): Boolean = table.hadSession(session)
 
     /** Read from the disk, so it is right even before the first [tick]. */
     fun waitingOrRefused(): List<OutboxItem> = table.unsent()
@@ -192,8 +208,27 @@ class Outbox(
             for (item in table.active()) { giveUpLost(item); advance(item.id) }
             matchReports()
         }
-        files.clean(table.purge(), now())
+        endAbandoned()
+        val inUse = table.purge()
+        // Nobody can say what the drafts show: then nothing goes.
+        runCatching { withTimeout(TELL_TIME) { draftFiles() } }.onSuccess { files.clean(inUse, now(), it) }
     }
+
+    /**
+     * A row that says "sending" and is no message of ours: another app left it, or an earlier version after a kill. Android
+     * answers within minutes, so after an hour nobody sends it any more, and the user decides.
+     */
+    private suspend fun endAbandoned() {
+        if (!phone.isDefaultApp()) return
+        val before = now() - ABANDONED
+        val rows = runCatching { sms.stillSending(before) }.getOrDefault(emptyList()).map { StoredRef(Store.SMS, it) } +
+            runCatching { mms.stillSending(before) }.getOrDefault(emptyList()).map { StoredRef(Store.MMS, it) }
+        // Asked after the rows are read: a message is ours before "Try again" makes it "sending".
+        for (row in rows) if (table.item(row) == null && runCatching { if (row.store == Store.SMS) sms.giveUp(row.id, phone::country, ::wentOut) else mms.giveUp(row.id) }.getOrDefault(false)) tell(row, null)
+    }
+
+    /** The row [row] of the time [at] is a message of ours, and not another one that got its number later. */
+    private fun wentOut(row: Long, at: Long): Boolean = table.item(StoredRef(Store.SMS, row))?.createdAt == at
 
     suspend fun onSmsSent(id: Long, position: Int, part: Int, attempt: Int, code: Int) = detached {
         lock.withLock {
@@ -248,9 +283,13 @@ class Outbox(
     }
 
     /** Where [person] stands among the recipients. A report that names nobody is clear only for a message to one person. */
-    private fun OutboxItem.places(person: String): List<Int> =
-        if (person.isBlank()) recipients.indices.filter { recipients.size == 1 }
-        else recipients.indices.filter { if ('@' in person) recipients[it].equals(person, ignoreCase = true) else sameNumber(recipients[it], person) }
+    private fun OutboxItem.places(person: String): List<Int> {
+        if (person.isBlank()) return recipients.indices.filter { recipients.size == 1 }
+        if ('@' in person) return recipients.indices.filter { recipients[it].equals(person, ignoreCase = true) }
+        val country = phone.country(sub)
+        // Two that fit: nobody knows whose report it is, so nobody counts as reached.
+        return recipients.indices.filter { recipients[it] == person }.ifEmpty { recipients.indices.filter { sameNumber(recipients[it], person, country) } }.takeIf { it.size == 1 }.orEmpty()
+    }
 
     private suspend fun finish(id: Long, target: Target) {
         // Every part has its answer, and one of them is "no". Only the user may send it again.
@@ -307,7 +346,14 @@ class Outbox(
     private fun mayClaim(item: OutboxItem, target: Target, fresh: Boolean): Boolean {
         val row = item.storeId ?: return false
         val ours = runCatching {
-            if (fresh && item.kind == Store.SMS) sms.isRead(row) != null else isThere(item, row, allowSent = false)
+            if (item.kind == Store.SMS) {
+                val current = sms.outgoing(row)
+                if (current?.type == Sms.MESSAGE_TYPE_SENT && current.matches(item, allowSent = true)) {
+                    table.sentElsewhere(item.id)
+                    return false
+                }
+                current != null && (fresh && current.type != Sms.MESSAGE_TYPE_SENT || current.matches(item, allowSent = false))
+            } else isThere(item, row, allowSent = false)
         }.getOrNull()
         if (ours == null) checkAgain[item.id] = now() + MINUTE
         else if (!ours) table.fail(item.id, target.position, SendError.OTHER)
@@ -365,16 +411,18 @@ class Outbox(
     private fun save(item: OutboxItem): Boolean {
         var fresh = false
         val thread = item.thread ?: sms.threadId(item.recipients.toSet())
-        val address = item.recipients.joinToString(";")
         val storeId = if (item.kind == Store.SMS) {
-            val (row, inserted) = sms.saveOutgoing(address, item.body, item.createdAt, item.sub, thread, item.report)
+            val (row, inserted) = sms.saveOutgoing(item.recipients, item.body, item.createdAt, item.sub, thread, item.report, phone.country(item.sub)) { row ->
+                // Not only the number: Android gives that of a deleted message to a new one.
+                table.item(StoredRef(Store.SMS, row)).let { it != null && it.id != item.id && it.body == item.body && it.createdAt - item.createdAt in -SmsStore.ROUNDING..SmsStore.ROUNDING }
+            }
             fresh = inserted
             row
         } else {
             val message = PduReader.read(files.file(item.file!!).readBytes()) as SendReq
             (mms.findOutgoing(message.transactionId) ?: mms.insertOutgoing(message, item.createdAt, item.sub, thread).also { fresh = true }).also { mms.fillOutgoing(it, message) }
         }
-        val storedAt = if (fresh && item.kind == Store.SMS) runCatching { sms.outgoing(storeId)?.at }.getOrNull() else null
+        val storedAt = if (item.kind == Store.SMS) runCatching { sms.outgoing(storeId)?.at }.getOrNull() else null
         table.setStored(item.id, storeId, thread, storedAt ?: item.createdAt)
         return fresh
     }
@@ -382,16 +430,27 @@ class Outbox(
     /** Writes the present state to Android's store and tells the app. When the state is final, the item is closed. */
     private suspend fun publish(id: Long) {
         val item = table.item(id) ?: return
-        val state = item.state
+        var state = item.state
         val stored = item.storeId?.let { row -> runCatching {
             val sent = state == DeliveryState.SENT || state == DeliveryState.DELIVERED
-            if (isThere(item, row, allowSent = sent)) write(item, state, row) else {
-                // Leave a replacement row untouched. Keep our failed text available in the outbox.
-                if (state == DeliveryState.FAILED && item.kind == Store.SMS && sms.isRead(row) != null) {
-                    table.unbind(id)
-                    tell(StoredRef(Store.OUTBOX, id), null)
+            val current = if (item.kind == Store.SMS) sms.outgoing(row) else null
+            when {
+                item.kind != Store.SMS -> !isThere(item, row, allowSent = sent) || write(item, state, row)
+                current == null -> true
+                !current.matches(item, allowSent = true) -> {
+                    // Leave a replacement row untouched. Keep our failed text available in the outbox.
+                    if (state == DeliveryState.FAILED) {
+                        table.unbind(id)
+                        tell(StoredRef(Store.OUTBOX, id), null)
+                    }
+                    true
                 }
-                true
+                !sent && current.type == Sms.MESSAGE_TYPE_SENT -> {
+                    table.sentElsewhere(id)
+                    state = DeliveryState.SENT
+                    true
+                }
+                else -> write(item, state, row)
             }
         }.getOrDefault(false) } ?: true
         val final = state == DeliveryState.SENT || state == DeliveryState.DELIVERED || state == DeliveryState.FAILED
@@ -401,20 +460,23 @@ class Outbox(
             if (state != DeliveryState.FAILED) item.file?.let { files.deleteAll(it.removeSuffix(PDU)) }
         }
         // Nobody waits for the end of a message that they deleted.
-        if (final && told.put(id, state) != state && !(state == DeliveryState.FAILED && isDeleted(item))) runCatching { finished(item) }
+        if (final && told.put(id, state) != state && !(state == DeliveryState.FAILED && isDeleted(item))) runCatching { finished(table.item(id) ?: item) }
         tell(item.ref, null)
     }
 
     /** False = Android did not take it: another app has the SMS role, or the row is gone. */
     private fun write(item: OutboxItem, state: DeliveryState, storeId: Long): Boolean {
-        if (item.kind == Store.MMS) return mms.setOutgoing(storeId, when (state) { DeliveryState.FAILED -> Mms.MESSAGE_BOX_FAILED; DeliveryState.SENDING -> Mms.MESSAGE_BOX_OUTBOX; else -> Mms.MESSAGE_BOX_SENT }, item.messageId, item.response, state == DeliveryState.DELIVERED)
+        if (item.kind == Store.MMS) return mms.setOutgoing(storeId, item.file?.removeSuffix(PDU), when (state) { DeliveryState.FAILED -> Mms.MESSAGE_BOX_FAILED; DeliveryState.SENDING -> Mms.MESSAGE_BOX_OUTBOX; else -> Mms.MESSAGE_BOX_SENT }, item.messageId, item.response, state == DeliveryState.DELIVERED)
         val report = if (state == DeliveryState.DELIVERED) Sms.STATUS_COMPLETE else if (item.targets.any { 'F' in it.delivered }) Sms.STATUS_FAILED else null
-        return sms.setOutgoing(storeId, when (state) { DeliveryState.FAILED -> Sms.MESSAGE_TYPE_FAILED; DeliveryState.SENDING -> Sms.MESSAGE_TYPE_OUTBOX; else -> Sms.MESSAGE_TYPE_SENT }, report)
+        return sms.setOutgoing(storeId, item.body, when (state) { DeliveryState.FAILED -> Sms.MESSAGE_TYPE_FAILED; DeliveryState.SENDING -> Sms.MESSAGE_TYPE_OUTBOX; else -> Sms.MESSAGE_TYPE_SENT }, report)
     }
+
+    private fun SmsStore.Outgoing.matches(item: OutboxItem, allowSent: Boolean) =
+        matches(item.recipients, item.body, item.createdAt, item.sub, allowSent, phone.country(item.sub))
 
     /** False = the row is gone. Android gives its number to another message then, so the number alone says nothing. Throws when nobody can say. */
     private fun isThere(item: OutboxItem, storeId: Long, allowSent: Boolean): Boolean = when {
-        item.kind == Store.SMS -> sms.outgoing(storeId)?.matches(item.recipients, item.body, item.createdAt, item.sub, allowSent) == true
+        item.kind == Store.SMS -> sms.outgoing(storeId)?.matches(item, allowSent) == true
         item.file == null -> mms.isRead(storeId) != null
         else -> mms.findOutgoing(item.file.removeSuffix(PDU), allowSent) == storeId
     }
@@ -519,6 +581,8 @@ class Outbox(
         const val MMS_PATIENCE = 20 * MINUTE
         const val UNKNOWN_PATIENCE = MINUTE
         const val CLOCK_JUMP = MINUTE
+        /** Longer than any patience above. */
+        const val ABANDONED = 60 * MINUTE
         /** "I am at the door" makes no sense hours later: after this the user decides. */
         const val MAX_LATE = 60 * MINUTE
         const val SCHEDULED_MAX_LATE = 24 * 60 * MINUTE

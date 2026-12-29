@@ -16,6 +16,7 @@ import com.dhananjaytech.messages.data.MmsDownloads
 import com.dhananjaytech.messages.data.OutboxMessage
 import com.dhananjaytech.messages.data.OutboxReader
 import com.dhananjaytech.messages.data.Ref
+import com.dhananjaytech.messages.data.index.Senders
 import com.dhananjaytech.messages.data.index.Uptime
 import com.dhananjaytech.messages.data.repo.UserData
 import com.dhananjaytech.messages.design.icon.spendIcon
@@ -216,6 +217,7 @@ internal class Ports(private val data: DataLayer, override val model: ModelReade
     // Nothing is sent or shown with the default settings while the file is still being read, or with the SIM choices of another phone.
     override val settings: Flow<AppSettings> = flow { settled(); data.settings.verified(); emitAll(data.settings.settings) }
     override val binned = data.conversations.binned.map { refs -> refs.map { it.toStored() } }
+    override val restored = data.conversations.restored.map { refs -> refs.map { it.toStored() } }
     override val categories: Flow<List<Category>> get() = data.categories.categories
     // The notification of a new SMS does not wait for the index; `index` follows it.
     override suspend fun preview(sms: IncomingSms, receivedAt: Long): Arrival? = previewed(sms, receivedAt, null)
@@ -227,6 +229,8 @@ internal class Ports(private val data: DataLayer, override val model: ModelReade
         data.preview(sms.address, sms.body, sms.subject, at, if (sms.sentAt > 0) sms.sentAt else at, sms.sub, reading)?.toStored()
     private fun DataLayer.Arrived.toStored() = Arrival(conversation, message)
     override suspend fun changed(ref: StoredRef, was: StoredRef?) { data.changed(ref.toData(), was?.toData()) }
+    // "90000 00001" is no number of a SIM from another country; the chat knows which country was meant.
+    override fun filedAs(chat: ConversationId): List<String> = Senders.filedAs(chat.value)
     override fun messageId(ref: StoredRef): MessageId = data.messageId(ref.toData())
     override suspend fun isIgnored(id: MessageId) = data.ignored.isIgnored(id).first()
     // A message that the index has not read yet still has its place in its id.
@@ -242,6 +246,7 @@ internal class Ports(private val data: DataLayer, override val model: ModelReade
     override val reminders get() = data.reminders
     override fun draft(id: ConversationId): Flow<Draft?> = data.drafts.draft(id)
     override suspend fun saveDraft(id: ConversationId, draft: Draft?) { data.drafts.save(id, draft) }
+    override suspend fun draftFiles() = data.drafts.files()
     override fun offerSendUndo(windowMs: Long, undo: suspend () -> Unit) { data.undo.offer(UndoKind.SEND, 1, windowMs) { undo() } }
 }
 

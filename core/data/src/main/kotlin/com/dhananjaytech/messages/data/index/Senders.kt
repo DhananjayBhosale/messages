@@ -51,6 +51,9 @@ class Senders(private val intel: SmsIntel, val region: () -> String) {
 
         fun conversation(chat: String, category: String) = if (isOneChat(chat)) chat else "$chat/$category"
         fun chatOf(conversation: String) = if (isOneChat(conversation)) conversation else conversation.substringBeforeLast(SPEND, conversation.substringBeforeLast('/'))
+        /** The numbers under which the people of [conversation] were filed: "+919000000091", or "57575" when nothing says the country. */
+        fun filedAs(conversation: String): List<String> =
+            chatOf(conversation).removePrefix(GROUP).split(',').filter { it.startsWith(PHONE) || it.startsWith(SHORT) }.map { it.substringAfter(':') }
         /** The tab of a chat with a company. */
         fun tabOf(conversation: String) = conversation.substring(chatOf(conversation).length).removePrefix("/")
         /** The name of a spending tab can have a "/" of its own: "hdr:HDFCBK/spend-emi/loan". */

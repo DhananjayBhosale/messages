@@ -6,6 +6,7 @@ import android.os.Looper
 import com.dhananjaytech.messages.data.db.Source
 import com.dhananjaytech.messages.data.repo.RealLock
 import com.dhananjaytech.messages.intel.Detail
+import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.Conversation
@@ -65,6 +66,23 @@ class LockTest : DataTest() {
     }
 
     // ---- Each lock alone and with the others
+
+    @Test fun theFirstChatAlsoCoversAJoinedTicket() = test {
+        val trip = Detail.Trip(Detail.Trip.Mode.TRAIN, "12124", null, "Pune", "Mumbai", NOW + 2 * DAY, null, listOf("C2 41"), "AB1234", "Waitlist 12", false)
+        intel.facts = { MessageKind.TRAVEL to if (it == "ticket") trip else trip.copy(from = null, to = null, seats = emptyList(), status = "Confirmed") }
+        val first = data.arrival(Ref(0, phone.sms("VM-IRCTCI-S", "ticket", NOW - MIN)))!!.message
+        data.arrival(Ref(0, phone.sms("VM-TRAINS-S", "chart", NOW)))
+        val ticket = data.reminders.reminders(ReminderFilter.ALL).first().single()
+        assertEquals("Pune", (ticket.detail as Detail.Trip).from)
+        turnOn(listOf(CHOSEN_CHATS), chats = setOf(first.conversationId))
+        val covered = data.reminders.reminder(ticket.id).first()!!
+        assertTrue(covered.covered, "the original ticket is locked")
+        assertNull(covered.detail)
+        assertTrue(covered.waitlist.isEmpty())
+        assertTrue(data.reminders.forMessage(first.id).first()!!.covered)
+        val due = data.reminders.alertsBetween(NOW, NOW + 3 * DAY)
+        assertTrue(due.isNotEmpty() && due.all { it.reminder.covered })
+    }
 
     @Test fun everyLockOpensAloneInEveryCombination() = test {
         data.settings.loaded()
@@ -329,6 +347,23 @@ class LockTest : DataTest() {
         lock.unlock(CHOSEN_CHATS)
         val after = data.reminders.reminder(bill.id).first()!!
         assertEquals(bill.copy(at = bill.at!! + DAY, edited = true), after)
+    }
+
+    @Test fun aReminderIsCoveredAlsoWhenItsMessageIsGone() = test {
+        fill()
+        val bill = data.reminders.reminders().first().single()
+        data.reminders.save(bill.copy(title = "Phone of the shop"))
+        val airtel = chat("Airtel")
+        turnOn(listOf(CHOSEN_CHATS), chats = setOf(airtel.id))
+        lock.unlock(CHOSEN_CHATS)
+        assertFalse(data.reminders.reminder(bill.id).first()!!.covered)
+        data.messages.apply(setOf(airtel.last!!.id), MessageAction.DELETE)
+        assertEquals(emptyList(), data.ignored.messages(bill.id).first())
+        assertFalse(data.reminders.reminder(bill.id).first()!!.covered)
+        lock.lockNow()
+        val covered = data.reminders.reminder(bill.id).first()!!
+        assertTrue(covered.covered)
+        assertEquals(Triple("Airtel", null, null), Triple(covered.title, covered.amount, covered.detail))
     }
 
     @Test fun telephonyStillGetsTheWordsOfANewMessage() = test {

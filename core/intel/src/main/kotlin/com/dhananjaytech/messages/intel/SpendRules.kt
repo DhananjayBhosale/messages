@@ -11,7 +11,7 @@ internal object SpendRules {
     /** Money that comes in. A payment that goes out is never one of these. */
     val INCOME = setOf("Salary", "Interest", "Commission", "Part-time Work", "Refund", "Cashback")
     /** Every trade uses these words, so any other word says more: "Sai Medical Store", "Hotel Om Petrol Pump". */
-    private val WEAK = setOf("store", "stores", "mall", "mart", "traders", "emporium", "collection", HOTEL)
+    private val WEAK = setOf("store", "stores", "mall", "mart", "traders", "emporium", "collection", "installment", "instalment", HOTEL)
     /** Health, but the word beside it can say more: "Fitness Cafe". */
     private val SPORT = setOf("gym", "fitness")
 
@@ -84,10 +84,13 @@ internal object SpendRules {
     private val ANYTHING = setOf("Bills", "Shopping", "EMI/Loan", "SIP/Investment")
 
     /** "Payment of INR 4,000 received towards your Axis Bank Credit Card": the bill of the card. The shops were paid before. */
-    fun isCardBill(m: Message): Boolean {
-        val card = m.low.indexOf("credit card")
+    fun isCardBill(m: Message): Boolean = isCardBill(m.low)
+
+    /** [low] = the message in small letters. */
+    fun isCardBill(low: String): Boolean {
+        val card = low.indexOf("credit card")
         if (card < 0) return false
-        val before = m.low.substring(0, card)
+        val before = low.substring(0, card)
         val lead = CARD_LEADS.maxOf { before.lastIndexOf(it) }
         return lead >= 0 && card - lead < 60 && '.' !in before.substring(lead) && before.lastIndexOf("payment", lead) >= 0
     }
@@ -119,7 +122,7 @@ internal object SpendRules {
         fun clues(tag: Tag, isOne: (Hit) -> Boolean) = (m.hits.all(tag) + m.hits.all(Tag.SHOP).filter(isOne)).filterNot { isAside(m, it) }.distinctBy { it.start }.size
         val health = clues(Tag.TYPE_DOCTOR) { m.data.shops[it.value].category == HEALTH } + CARE.count { it in m.low } * 2
         val food = clues(Tag.TYPE_TABLE) { m.data.shops[it.value].category == "Food" } + MEALS.count { it in m.low } * 2
-        val school = clues(Tag.SERVICE_SCHOOL) { m.data.shops[it.value].category == "Education" }
+        val school = clues(Tag.SERVICE_SCHOOL) { m.data.shops[it.value].category == "Education" } + LESSONS.count { it in m.low } * 2
         return when {
             maxOf(health, food, school) < 2 -> singleClue(m)
             school >= health && school >= food -> "Education"
@@ -141,6 +144,7 @@ internal object SpendRules {
     /** These write about the things of others. */
     private val OPEN = setOf("courier", "gov")
     private val CARE = listOf("lab report", "blood test", "test report", "blood report", "prescription", "discharge summary", "dear patient", "patient name", "patient id", "your medicine", "health insurance", "health check", "mediclaim", "sample collect", "diagnostic lab", "diagnostic cent")
+    private val LESSONS = listOf("homework", "unit test", "class teacher", "parent teacher", "parent-teacher", "report card", "term fee", "time table", "timetable")
     private val MEALS = listOf("food order", "your meal", "table booking", "dine-in", "dine in", "home chef")
 
     /** A clinic, a speciality or a named provider is sufficient. A lone "hospital" can be a landmark. */
@@ -311,14 +315,14 @@ internal object SpendRules {
         val parts = words(name)
         if (parts.any { it in BESIDE || differentTrade(it) && it !in RETAIL }) return null
         return when {
-            parts.any { it in CARE_TRADES } || "eye centre" in name || "eye center" in name || "path lab" in name -> HEALTH
+            parts.any { it in CARE_TRADES } && parts.none { it == "fibre" || it == "fiber" } || "eye centre" in name || "eye center" in name || "path lab" in name -> HEALTH
             parts.any { it in DISHES || it.endsWith("cafe") || it.endsWith("sweets") || it.endsWith("bhojanalaya") } -> "Food"
             parts.any { it in RETAIL } -> "Shopping"
             parts.any { it.endsWith("yatri") && it.removeSuffix("yatri") in TRANSPORT } -> "Travel"
             else -> localTrade(name)
         }
     }
-    private val CARE_TRADES = setOf("ambulance", "surgical", "druggist", "druggists", "drugstore", "drugstores", "paediatrics", "pediatrics", "vaccination", "radiology", "cardiology", "oncology")
+    private val CARE_TRADES = setOf("ambulance", "optical", "optics", "surgical", "druggist", "druggists", "drugstore", "drugstores", "paediatrics", "pediatrics", "vaccination", "radiology", "cardiology", "oncology")
     private val DISHES = setOf("café", "dosa", "idli", "paratha", "noodles", "snacks", "thali", "momos", "samosa", "biryani")
     private val RETAIL = setOf("apparel", "clothing", "tyres", "tires", "hardware")
     private val TRANSPORT = setOf("rail", "bus", "metro", "cab", "air")
@@ -341,4 +345,13 @@ internal object SpendRules {
         "inn", "suites", "rooms", "lodge", "lodging", "stay", "stays", "booking", "residency", "taj", "vivanta", "oberoi", "trident", "leela", "itc", "marriott", "courtyard", "hyatt", "hilton",
         "sheraton", "westin", "radisson", "novotel", "ibis", "ginger",
     )
+}
+
+/** A bank thanks for a purchase too: "Payment of Rs 900 made on your Credit Card. Thank you for using your card." */
+private fun hasArrived(low: String) = "received" in low || "credited" in low || "thank" in low && "using your" !in low && ("made on" !in low || "for your payment" in low)
+
+/** "Payment of Rs 4,000 received towards your Axis Bank Credit Card", and not something that was paid with the card. Next to a condition a "Thank you" may only be polite. */
+fun isCardPayment(text: String): Boolean = text.lowercase().let { low ->
+    val rest = BillProof.withoutConditions(low)
+    SpendRules.isCardBill(rest) && (if (rest == low) hasArrived(low) else "received" in rest || "credited" in rest || "thank you for your payment" in rest) && !BillProof.cameBack(low)
 }

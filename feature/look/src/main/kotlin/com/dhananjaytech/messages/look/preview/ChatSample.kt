@@ -73,7 +73,7 @@ private class Field {
 @Composable
 internal fun ChatSample(
     title: String, options: PreviewOptions, wallpaper: ChatWallpaper, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, person: Boolean = true,
-    draft: Draft? = null, send: Int = 0,
+    draft: Draft? = null, send: Int = 0, compact: Boolean = false,
 ) {
     val chat = options.settings.screens.chat
     val sim = options.sims.firstOrNull().takeIf { options.sims.size > 1 }
@@ -101,7 +101,7 @@ internal fun ChatSample(
     // As in a real chat, the wallpaper lies behind the whole page.
     Box(modifier.chatBackdrop(wallpaper).part(Part.GROUND, RectangleShape, ground = true)) {
         Column(Modifier.fillMaxSize()) {
-            SampleHead(title, sim, onBack) { if (person) Avatar(title, size = 36.dp) else IconTile(LineIcons.Message.ref, size = 36.dp) }
+            if (!compact) SampleHead(title, sim, onBack) { if (person) Avatar(title, size = 36.dp) else IconTile(LineIcons.Message.ref, size = 36.dp) }
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 12.dp, vertical = 10.dp),
                 Arrangement.spacedBy(chat.bubbleGap.dp, Alignment.Bottom),
@@ -114,11 +114,11 @@ internal fun ChatSample(
                 Line(false, R.string.look_s_chat_1, false, if (chat.timeOnEveryBubble) options.time(570) else null, null)
                 Line(false, R.string.look_s_chat_2, true, options.time(571), mark)
                 Line(true, R.string.look_s_chat_3, true, options.time(572), mark)
-                Line(false, R.string.look_s_chat_4, true, options.time(573), mark)
+                if (!compact) Line(false, R.string.look_s_chat_4, true, options.time(573), mark)
                 if (said) Line(true, DesignR.string.common_on_my_way, true, options.time(574), mark, Modifier.sendLanding(lift, sent))
-                else if (chat.remindSuggestion) Remind(options.time(735))
+                else if (!compact && chat.remindSuggestion) Remind(options.time(735))
             }
-            Composer(draft ?: Draft(if (typed) words else "", sim), field)
+            if (!compact) Composer(draft ?: Draft(if (typed) words else "", sim), field)
         }
         SendLiftLayer(lift)
     }

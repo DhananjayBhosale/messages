@@ -76,6 +76,9 @@ internal class CardWorld(
     val sendText: ((String) -> Unit)?,
 )
 
+@Composable
+internal fun Modifier.cardInset() = padding(horizontal = 12.dp, vertical = AppTheme.sizes.rowPadding)
+
 internal val Reminder.payable: Boolean get() = amount != null && kind != ReminderKind.PARCEL
 
 /** The next round of a bill that comes by SMS. Its amount is not known before that SMS, so there is nothing to pay yet. */
@@ -154,8 +157,8 @@ private fun PlainCard(reminder: Reminder, world: CardWorld, struck: () -> Float,
         (reminder.detail as? Detail.Trip)?.let { TripStatus(it, color) }
     }
     AppCard {
-        Column(opens.padding(12.dp, 12.dp, 12.dp, if (amount != null && !big && payment == null) 6.dp else 12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(opens.cardInset()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!tight) IconTile(reminder.icon(), color = color, size = 38.dp)
                 Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
                     WholeWords(reminder.title, AppTheme.type.cardTitle) { StrikeText(reminder.title, struck, style = it, maxLines = if (tight) 5 else 3) }
@@ -171,7 +174,7 @@ private fun PlainCard(reminder: Reminder, world: CardWorld, struck: () -> Float,
                 }
             }
             if (low) Row(Modifier.padding(top = 3.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { sub() }
+                Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) { sub() }
                 DoneCheck(reminder, struck, enabled) { world.onFinish(reminder) }
             }
             // Large text: the amount and its button get a line of their own, or two when the amount is long. It is never cut.
@@ -192,7 +195,7 @@ private fun PaidButton(reminder: Reminder, world: CardWorld, struck: () -> Float
     val spoken = stringResource(R.string.plan_mark_paid_named, reminder.title)
     val pay = { if (enabled) { haptics.tick(); world.onFinish(reminder) } }
     // The stamp lands here.
-    SmallButton(stringResource(DesignR.string.common_mark_paid), pay, Modifier.underStamp(struck), soft = true, spoken = spoken)
+    SmallButton(stringResource(DesignR.string.common_mark_paid), pay, Modifier.underStamp(struck), spoken = spoken)
 }
 
 /** A payment of the same amount came, but not surely for this bill. The words open that payment. */
@@ -228,16 +231,22 @@ private fun subtitle(reminder: Reminder, world: CardWorld): AnnotatedString {
         if (snoozed != null) add(snoozed)
     }
     // The day stands beside the card already. Say how long it still is for payments, for late ones and when nothing else is there.
-    val showDay = day != null && (reminder.payable || reminder.awaited || days!! < 0 || rest.isEmpty())
+    val showDay = day != null && days != null && (reminder.payable || reminder.awaited || days < 0 || rest.isEmpty())
     return buildAnnotatedString {
         if (showDay) {
-            val text = dates.relative(day, world.today)
-            // Late, near, later: three looks, so the eye finds what comes first.
-            if (days!! <= 1) withStyle(SpanStyle(color = if (days < 0) colors.error else colors.warn, fontWeight = FontWeight(650))) { append(text) } else append(text)
+            val text = if (reminder.payable && days > 1) stringResource(DesignR.string.common_due_on, dates.day(day, world.today))
+                else dates.relative(day, world.today)
+            when {
+                days <= 1 -> withStyle(SpanStyle(color = if (days < 0) colors.error else colors.warn, fontWeight = FontWeight(650))) { append(text) }
+                reminder.payable -> withStyle(SpanStyle(color = colors.ink, fontWeight = FontWeight(650))) { append(text) }
+                else -> append(text)
+            }
         }
-        rest.forEach { part ->
+        rest.forEachIndexed { index, part ->
             if (length > 0) append(", ")
-            append(part)
+            if (index == 0 && at != null && !reminder.allDay && !reminder.payable) {
+                withStyle(SpanStyle(color = colors.ink, fontWeight = FontWeight(650))) { append(part) }
+            } else append(part)
         }
     }
 }

@@ -130,7 +130,7 @@ private fun MediaTile(part: MessagePart, onOpen: () -> Unit, modifier: Modifier,
         } else if (broken) {
             Column(Modifier.padding(10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
                 AppIcon(if (missing) LineIcons.Image else LineIcons.Reset, tint = colors.ink)
-                AppText(label, style = AppTheme.type.section, maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Center)
+                AppText(label, style = AppTheme.type.section, maxLines = 3, align = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
     }

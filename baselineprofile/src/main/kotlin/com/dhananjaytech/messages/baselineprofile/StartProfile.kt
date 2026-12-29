@@ -1,5 +1,6 @@
 package com.dhananjaytech.messages.baselineprofile
 
+import android.graphics.Rect
 import android.os.SystemClock
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.benchmark.macro.junit4.BaselineProfileRule
@@ -8,11 +9,15 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Until
 import java.util.regex.Pattern
+import kotlin.math.abs
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 private const val APP = "com.dhananjaytech.messages"
+
+/** How long the app, which is not compiled here, may take for a new page. */
+private const val SLOW = 15_000L
 
 /**
  * Plays what a user does most and writes down which code runs. The app must be the SMS app, past its first start, with
@@ -45,12 +50,12 @@ class StartProfile {
         openHome()
         scroll()
         for (place in listOf(0.46f, 0.62f)) {
-            // A date can stand where a row was looked for. Then the next one is a little lower.
-            check((0..2).any { device.executeShellCommand("input tap ${device.displayWidth / 2} ${(device.displayHeight * (place + it * 0.03f)).toInt()}"); device.wait(Until.gone(tab("Reminders")), 3_000) == true }) { "no chat opened" }
+            // The finger stops a list that still moves, and then no chat opens.
+            check((0..2).any { val row = restingRow(place); device.click(row.centerX(), row.centerY()); device.wait(Until.gone(tab("Reminders")), SLOW) == true }) { "no chat opened" }
             Thread.sleep(1_500)
             scroll(first = -1)
             device.pressBack()
-            check(device.wait(Until.hasObject(tab("Reminders")), 5_000) == true) { "Home did not come back" }
+            check(device.wait(Until.hasObject(tab("Reminders")), SLOW) == true) { "Home did not come back" }
             Thread.sleep(700)
         }
         device.executeShellCommand("am start -a android.intent.action.VIEW -d dtmessages://open/search -n $APP/.MainActivity")
@@ -58,10 +63,10 @@ class StartProfile {
         device.executeShellCommand("input text bill")
         Thread.sleep(2_000)
         device.pressBack() // the keyboard
-        if (device.wait(Until.hasObject(tab("Reminders")), 1_500) != true) device.pressBack()
+        if (device.wait(Until.hasObject(tab("Reminders")), 4_000) != true) device.pressBack()
         for (name in listOf("Reminders", "Money", "Settings", "Messages")) {
             // Home has words with the same start; the bar is at the bottom.
-            device.wait(Until.hasObject(tab(name)), 5_000)
+            device.wait(Until.hasObject(tab(name)), SLOW)
             device.findObjects(tab(name)).maxBy { it.visibleBounds.bottom }.click()
             Thread.sleep(1_200)
             scroll(times = 2)
@@ -74,6 +79,24 @@ class StartProfile {
         check(device.wait(Until.hasObject(tab("Reminders")), 15_000) == true) { "Home did not come" }
         // The rows come after the bar. Work that waits for them runs in the next seconds.
         Thread.sleep(4_000)
+    }
+
+    /**
+     * The row of a chat nearest to [place] (0 to 1, from the top), once it stands still. The app is not compiled here and
+     * can be seconds behind the fingers that threw its list.
+     */
+    private fun MacrobenchmarkScope.restingRow(place: Float): Rect {
+        var before: Rect? = null
+        repeat(40) {
+            // A row is as wide as the screen and can be held. The bar at the bottom covers the last one.
+            val row = runCatching { device.findObjects(By.clickable(true).longClickable(true)).map { it.visibleBounds } }.getOrDefault(emptyList())
+                .filter { it.width() > device.displayWidth * 0.8f && it.bottom < device.displayHeight * 0.85f }
+                .minByOrNull { abs(it.centerY() - device.displayHeight * place) }
+            if (row != null && row == before) return row
+            before = row
+            Thread.sleep(700)
+        }
+        error("no row of a chat stood still")
     }
 
     /** Throws the list up and down again. [first] = -1 starts downwards, as a chat needs that opens at its end. */

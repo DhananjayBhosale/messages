@@ -317,7 +317,7 @@ class MmsTest {
         }
         val inbound = MmsInbound(
             phone.journal, MmsStore(phone.app), MmsFiles(phone.app), radio, notifier, phone.ports::index, {}, {}, mayDownload = { false }, ownNumber = { null },
-            sameNumber = { a, b -> a == b }, recovery = Recovery(phone.journal, SystemAlarms(phone.app).recovery), scope = this, now = { phone.time }, bootCount = { 1 },
+            sameNumber = { a, b, _ -> a == b }, recovery = Recovery(phone.journal, SystemAlarms(phone.app).recovery), scope = this, now = { phone.time }, bootCount = { 1 },
         )
         val push = announcement()
         inbound.receive(phone.journal.add(MmsInbound.announcement(push, 1, phone.time, Phone.UNKNOWN)!!, IncomingKind.MMS, push))
@@ -403,6 +403,103 @@ class MmsTest {
         assertEquals("M1", mms().last()["m_id"])
         assertEquals(3, phone.store.rows("part", "mid=2").size)
         assertTrue(phone.journal.open().isEmpty())
+    }
+
+    @Test fun `the row gets another message while the picture is written into it - that one stays as it is`() {
+        announce()
+        // The last moment: everything is written, and the row has not become the picture yet.
+        phone.store.before = { if (it == "update mms/#") { phone.store.before = {}; phone.store.change("UPDATE mms SET ct_l='http://mms.example/other', m_id='other' WHERE _id=1") } }
+        val bytes = message()
+        download(bytes)
+        assertEquals("other", mms().single()["m_id"])
+        assertTrue(phone.store.rows("part").isEmpty(), "our picture does not stay in it")
+        phone.time += 10 * 60_000
+        runBlocking { phone.telephony.resume() }
+        assertEquals(listOf<String?>("other", "M1"), mms().map { it["m_id"] })
+        assertEquals(3, phone.store.rows("part", "mid=2").size)
+        assertTrue(phone.journal.open().isEmpty())
+    }
+
+    @Test fun `the row of a sent picture gets another message in the last moment - that one stays as it is`() {
+        val item = runBlocking { outbox.submit(Outgoing(listOf(ASHA), "", 1, attachments = listOf(attachment()))) }
+        phone.store.before = { if (it == "update mms/#") { phone.store.before = {}; phone.store.change("UPDATE mms SET tr_id='other', msg_box=5") } }
+        runBlocking { outbox.onMmsSent(item.id, 1, Activity.RESULT_OK, null) }
+        assertEquals("5", mms().single()["msg_box"])
+    }
+
+    @Test fun `one announcement for two SIMs in one second, and the store keeps no SIM - each has its own row and download`() {
+        phone.store.after = { if (it == "insert mms/inbox") phone.store.change("UPDATE mms SET sub_id=NULL") }
+        runBlocking { phone.announce(announcement(), 1) }
+        // Killed at two places: before the row of the second one, and after it.
+        for (hook in listOf("before", "after")) {
+            phone.store.change("DELETE FROM mms WHERE _id>1")
+            com.dhananjaytech.messages.telephony.db.TelephonyDb.of(phone.app).writableDatabase.execSQL("DELETE FROM incoming WHERE id>1")
+            radio.downloads.clear()
+            val die: (String) -> Unit = { if (it == "insert mms/inbox") { if (hook == "after") phone.store.change("UPDATE mms SET sub_id=NULL"); phone.kill() } }
+            if (hook == "before") phone.store.before = die else phone.store.after = die
+            phone.launch { phone.announce(announcement(), 2) }
+            phone.awaitKill()
+            phone.store.before = {}
+            phone.store.after = { if (it == "insert mms/inbox") phone.store.change("UPDATE mms SET sub_id=NULL") }
+            phone.start()
+            runBlocking { phone.telephony.resume() }
+            assertEquals(2, mms().size, hook)
+            assertEquals(setOf<Long?>(1L, mms().last()["_id"]!!.toLong()), phone.journal.open().map { it.storeId }.toSet(), hook)
+            assertEquals(listOf(2), radio.downloads.map { it.sub }, hook)
+        }
+    }
+
+    @Test fun `the row gets another message just before our picture goes into it - that one keeps its words and its people`() {
+        announce()
+        phone.store.before = {
+            if (it.startsWith("delete mms/#/")) {
+                phone.store.before = {}
+                for (sql in listOf(
+                    "DELETE FROM addr", "UPDATE mms SET ct_l='http://mms.example/other', m_id='other', m_type=132 WHERE _id=1",
+                    "INSERT INTO addr(msg_id, address, type) VALUES(1, '$RAVI', 137)", "INSERT INTO part(mid, ct, text) VALUES(1, 'text/plain', 'Keep this')",
+                )) phone.store.change(sql)
+            }
+        }
+        download(message())
+        assertEquals("other", mms().first()["m_id"])
+        assertEquals("Keep this", phone.store.rows("part", "mid=1").single()["text"])
+        assertEquals(RAVI, phone.store.rows("addr", "msg_id=1").single()["address"])
+        phone.time += 10 * 60_000
+        runBlocking { phone.telephony.resume() }
+        assertEquals(listOf("other", "M1"), mms().map { it["m_id"] }, "ours has a row of its own")
+    }
+
+    private fun reuseRow() = listOf(
+        "DELETE FROM addr", "DELETE FROM part", "UPDATE mms SET ct_l='http://mms.example/other', m_id='other', m_type=132 WHERE _id=1",
+        "INSERT INTO addr(msg_id, address, type) VALUES(1, '$RAVI', 137)", "INSERT INTO part(mid, ct, text) VALUES(1, 'text/plain', 'Keep this')",
+    ).forEach(phone.store::change)
+
+    /** Without that answer the new content would stand beside the old one. */
+    @Test fun `the store does not say what a row has - nothing is written, and the next try writes it once`() {
+        for ((i, what) in listOf("part", "addr").withIndex()) {
+            val row = i + 1
+            announce(announcement("T$row"))
+            val before = phone.store.rows(what, if (what == "part") "mid=$row" else "msg_id=$row")
+            phone.store.before = { if (it == "query mms/#/$what" && Thread.currentThread().stackTrace.any { at -> at.methodName == "contentIds" }) error("busy") }
+            download(message("T$row", "M$row"))
+            assertEquals(before, phone.store.rows(what, if (what == "part") "mid=$row" else "msg_id=$row"))
+            assertEquals(Step.LOCAL, phone.journal.open().single().step)
+            phone.store.before = {}
+            phone.time += 10 * 60_000
+            runBlocking { phone.telephony.resume() }
+            assertTrue(phone.journal.open().isEmpty())
+            assertEquals("132", mms().single { it["_id"] == "$row" }["m_type"])
+            assertEquals(1, phone.store.rows("addr", "msg_id=$row AND type=137").size, what)
+            assertEquals(1, phone.store.rows("part", "mid=$row AND ct='text/plain'").size, what)
+        }
+    }
+
+    @Test fun `the row gets another message while the picture is written, and the store refuses it - nothing of ours stays there`() {
+        announce()
+        phone.store.before = { if (it.startsWith("write mms/part")) { phone.store.before = {}; reuseRow(); error("busy") } }
+        download(message())
+        assertEquals("Keep this", phone.store.rows("part", "mid=1").single()["text"])
+        assertEquals(RAVI, phone.store.rows("addr", "msg_id=1").single()["address"])
     }
 
     @Test fun `a repeated picture does not delete the new owner of a reused row`() {
@@ -557,6 +654,17 @@ class MmsTest {
         reported(to = RAVI)
         assertEquals(DeliveryState.DELIVERED, state(item))
         assertEquals("129", mms().single()["st"])
+    }
+
+    @Test fun `a report counts for one of two people whose numbers end alike`() {
+        // Somebody in Iran and somebody in India, whose number was written without the country.
+        val item = send("+989000000001", "90000 00001")
+        accepted(item)
+        reported(to = ASHA)
+        assertEquals(listOf('.', 'S'), outbox.item(item.id)!!.targets.single().delivered.toList())
+        assertEquals(DeliveryState.SENT, state(item))
+        reported(to = "+989000000001")
+        assertEquals(DeliveryState.DELIVERED, state(item))
     }
 
     @Test fun `the reports of a group that are earlier than the answer are all kept`() {

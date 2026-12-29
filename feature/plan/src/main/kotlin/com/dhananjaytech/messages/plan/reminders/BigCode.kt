@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.sensitiveContent
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -31,6 +32,7 @@ import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.tap
 import com.dhananjaytech.messages.design.theme.AppTheme
+import com.dhananjaytech.messages.design.theme.LocalCodesHiddenWhenShared
 
 /** The delivery code over the whole screen, black on white and at full brightness, for the courier. A tap closes it. */
 @Composable
@@ -47,7 +49,7 @@ internal fun BigCode(code: String, onClose: () -> Unit) {
         }
         val spoken = stringResource(DesignR.string.common_delivery_code_number, code.toList().joinToString(" "))
         Column(
-            Modifier.fillMaxSize().background(Color.White).tap(stringResource(DesignR.string.common_close), ink = false, onClick = onClose)
+            Modifier.fillMaxSize().sensitiveContent(LocalCodesHiddenWhenShared.current).background(Color.White).tap(stringResource(DesignR.string.common_close), ink = false, onClick = onClose)
                 .semantics(mergeDescendants = true) { contentDescription = spoken }.safeDrawingPadding().padding(horizontal = 20.dp),
             Arrangement.Center, Alignment.CenterHorizontally,
         ) {

@@ -105,6 +105,12 @@ internal class AndroidDocuments(private val resolver: ContentResolver) : Documen
 
     override fun canOpen(uri: String): Boolean = runCatching { resolver.openInputStream(Uri.parse(uri))?.use { true } }.getOrNull() ?: false
 
+    override fun name(uri: String): String? = runCatching {
+        resolver.query(Uri.parse(uri), arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0)?.takeIf(String::isNotBlank) else null
+        }
+    }.getOrNull()
+
     override fun stamp(uri: String): FileStamp? = runCatching {
         resolver.query(Uri.parse(uri), arrayOf(Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED), null, null, null)?.use {
             if (it.moveToFirst() && !it.isNull(0) && !it.isNull(1) && it.getLong(1) > 0) FileStamp(it.getLong(0), it.getLong(1)) else null

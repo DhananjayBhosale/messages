@@ -86,6 +86,8 @@ class RealCategories(private val indexer: Indexer, private val store: CategorySt
             states.forEach { user.put(it.copy(movedTo = null)) }
             indexer.forgetRules()
             indexer.sortAgain(messages.sortInputsOfCategory(id.value))
+            // Also a chat with nothing but a draft or texts of the user.
+            indexer.summarise(states.map { it.conversation })
         }
         undo.offer(UndoKind.CATEGORY_DELETE, 1) {
             indexer.change {

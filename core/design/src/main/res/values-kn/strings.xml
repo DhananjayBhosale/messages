@@ -13,6 +13,7 @@
     <string name="common_allow_notifications">ನೋಟಿಫಿಕೇಶನ್ ಅನುಮತಿಸಿ</string>
     <string name="common_already_here">ಈಗಾಗಲೇ ಇಲ್ಲಿವೆ</string>
     <string name="common_also_restore_my_look_and_settings">ನನ್ನ ಲುಕ್ ಮತ್ತು ಸೆಟ್ಟಿಂಗ್ಸ್ ಕೂಡ ಮರಳಿ ತನ್ನಿ</string>
+    <string name="common_locks_need_screen_lock">ಈ ಫೋನ್‌ಗೆ ಸ್ಕ್ರೀನ್ ಲಾಕ್ ಇಲ್ಲ, ಹಾಗಾಗಿ ನೀವು ಲಾಕ್ ಮಾಡಿದ್ದನ್ನು ಯಾರು ಬೇಕಾದರೂ ತೆರೆಯಬಹುದು</string>
     <string name="common_always_for">%1$s ಗೆ ಯಾವಾಗಲೂ</string>
     <string name="common_amount">ಮೊತ್ತ</string>
     <string name="common_amount_at">%2$s ನಲ್ಲಿ %1$s</string>

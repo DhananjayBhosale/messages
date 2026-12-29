@@ -20,10 +20,15 @@ import androidx.compose.ui.unit.sp
  * the text gets smaller, down to three quarters. Latin letters stay as they are.
  */
 @Composable
-fun WholeWords(text: String, style: TextStyle, color: () -> Color, modifier: Modifier = Modifier, maxLines: Int = 1) = BasicText(
-    text, modifier, style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, color = ColorProducer(color),
-    autoSize = remember(text, style.fontSize, maxLines) { if (text.any { it > '\u024F' }) WordFit(style.fontSize, maxLines) else null },
-)
+fun WholeWords(text: String, style: TextStyle, color: () -> Color, modifier: Modifier = Modifier, maxLines: Int = 1) {
+    val long = remember(text) { text.any { it > '\u024F' } }
+    BasicText(
+        // One line keeps its height when it gets smaller, so what stands under it does not move.
+        text, modifier, if (long && maxLines == 1 && style.lineHeight.isEm) style.copy(lineHeight = style.fontSize * style.lineHeight.value) else style,
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis, color = ColorProducer(color),
+        autoSize = remember(long, style.fontSize, maxLines) { if (long) WordFit(style.fontSize, maxLines) else null },
+    )
+}
 
 private data class WordFit(val full: TextUnit, val maxLines: Int) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {

@@ -148,8 +148,8 @@
     <string name="inbox_filter_person">ব্যক্তি</string>
     <string name="inbox_filter_links">লিঙ্ক</string>
     <string name="inbox_clear_filters">ফিল্টার বাদ দিন</string>
-    <string name="inbox_under">%1$s থেকে কম</string>
-    <string name="inbox_over">%1$s থেকে বেশি</string>
+    <string name="inbox_under">%1$s পর্যন্ত</string>
+    <string name="inbox_over">অন্তত %1$s</string>
     <string name="inbox_from">কমপক্ষে</string>
     <string name="inbox_to">সবচেয়ে বেশি</string>
     <string name="inbox_show_messages">মেসেজ দেখান</string>

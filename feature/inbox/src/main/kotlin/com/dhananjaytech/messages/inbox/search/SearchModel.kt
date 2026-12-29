@@ -38,6 +38,7 @@ import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.SearchHit
 import com.dhananjaytech.messages.model.SearchQuery
 import com.dhananjaytech.messages.model.SimFilter
+import com.dhananjaytech.messages.model.hasCode
 import java.time.LocalDate
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
@@ -69,6 +70,7 @@ internal data class HitUi(
     val id: MessageId, val chat: ConversationId, val title: String, val picture: Picture, val text: String, val matches: List<IntRange>, val time: String,
     val sim: com.dhananjaytech.messages.design.component.SimStyle?, val starred: Boolean, val spoken: String,
     /** A payment or a bill: not found while Money is locked. */ val money: Boolean = false, /** [text] without amounts, when the user locks Money. */ val quiet: String? = null, val simName: Boolean = false,
+    val hasCode: Boolean = false,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -120,7 +122,7 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
             // Even the fact that a word was found says something about a locked message.
             data.filter { !l.hides(it.message.conversationId, it.message.isMoney) }.map { hit ->
                 val chat = makers.chat(hit.message.conversationId)
-                hit(hit, m.row((chat ?: hit.orphan()).copy(last = hit.message, unreadCount = 0, pinned = false, draft = null)), m)
+                hit(hit, m.row((chat ?: hit.orphan()).copy(last = hit.message, unreadCount = 0, pinned = false, draft = null)), m, query.text)
             }
         }.cachedIn(scope + work)
     }
@@ -132,16 +134,19 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
         graph.search.count(q)
     }
 
-    private fun hit(hit: SearchHit, row: RowUi, m: com.dhananjaytech.messages.inbox.row.RowMaker): HitUi {
-        val body = hit.message.body
-        val hides = m.prefs.hideAmounts || m.prefs.hideCodes
-        // Hidden figures stay hidden here too. Their places move, so the marks are left out when the words changed.
-        val shown = if (hides) m.plain(body, hit.message.insight?.detail) else body
-        val (text, matches) = excerpt(shown, if (shown == body) hit.matches else emptyList())
+    private fun hit(hit: SearchHit, row: RowUi, m: com.dhananjaytech.messages.inbox.row.RowMaker, query: String): HitUi {
+        val message = hit.message
+        val safe = (if (m.prefs.hideCodes && message.hasCode) m.covered(message) else message).run { body.ifBlank { subject.orEmpty() } }
+        val shown = if (m.prefs.hideAmounts || m.prefs.hideCodes) m.plain(safe, message.insight?.detail) else safe
+        // The store's offsets belong to the body. A subject or covered text has its own offsets.
+        val marks = if (shown == message.body) hit.matches else query.split(' ').filter { it.isNotBlank() }.flatMap { word ->
+            Regex(Regex.escape(word), RegexOption.IGNORE_CASE).findAll(shown).map { it.range }
+        }
+        val (text, matches) = excerpt(shown, marks)
         return HitUi(
             hit.message.id, hit.message.conversationId, row.title, row.picture, text, matches, row.time, row.sim, hit.message.starred,
             listOf(row.title, text, m.words.spokenTime(hit.message.at, m.today)).joinToString(", "),
-            hit.message.isMoney, if (m.prefs.moneyLock) excerpt(m.plain(body, hit.message.insight?.detail, hideAmounts = true), emptyList()).first else null, row.simName,
+            hit.message.isMoney, if (m.prefs.moneyLock) excerpt(m.plain(safe, message.insight?.detail, hideAmounts = true), emptyList()).first else null, row.simName, hit.message.hasCode,
         )
     }
 
@@ -167,9 +172,12 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
         combine(graph.conversations.top(ConversationFilter(), Int.MAX_VALUE), graph.conversations.top(ConversationFilter(Folder.ARCHIVE), Int.MAX_VALUE)) { a, b -> (a + b).distinctBy { it.id } }
 
     /** People and companies for the Person filter, newest first. */
-    val people: StateFlow<List<RowUi>> = combine(asked.map { it.isBlank() }.distinctUntilChanged().flatMapLatest(::known), asked, makers.maker.filterNotNull()) { list, name, m ->
+    data class Person(val row: RowUi, val groupKey: String?)
+
+    val people: StateFlow<List<Person>> = combine(asked.map { it.isBlank() }.distinctUntilChanged().flatMapLatest(::known), asked, makers.maker.filterNotNull()) { list, name, m ->
         val wanted = name.trim()
-        list.asSequence().filter { c -> wanted.isEmpty() || c.title.contains(wanted, ignoreCase = true) || c.participants.any { it.address.contains(wanted, ignoreCase = true) } }.take(60).map(m::row).toList()
+        list.asSequence().filter { c -> wanted.isEmpty() || c.title.contains(wanted, ignoreCase = true) || c.participants.any { it.address.contains(wanted, ignoreCase = true) } }
+            .distinctBy { it.groupKey ?: it.id }.take(60).map { Person(m.row(it), it.groupKey) }.toList()
     }.flowOn(work).keep(emptyList())
 
     /** A word is worth keeping once it led somewhere. */
@@ -178,7 +186,8 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
 
     var selection by mutableStateOf(Selection<MessageId>())
         private set
-    private val chats = HashMap<MessageId, ConversationId>()
+    var everything by mutableStateOf<Set<MessageId>>(emptySet())
+        private set
     private var pickedUnder = graph.locksNow()
 
     // A tap or an outstanding "All" can arrive before the lock collector runs.
@@ -187,16 +196,31 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
         if (now == pickedUnder) return
         pickedUnder = now
         selection = Selection()
-        chats.clear()
-        everything = null
+        everything = emptySet()
     }
 
     init {
         viewModelScope.launch { locks.collect { checkLocks() } }
     }
 
-    /** The chats of the picked messages. They stay known when the results change under the finger. */
-    val pickedChats: Set<ConversationId> get() = selection.ids.mapNotNullTo(LinkedHashSet()) { chats[it] }
+    /** A lock can change while the store reads the whole query. */
+    private suspend fun results(asked: SearchQuery): Map<MessageId, ConversationId>? {
+        val picking = selection
+        checkLocks()
+        if (picking !== selection || pickedUnder.app || asked.withoutPayments != pickedUnder.money || asked != query.value) return null
+        val all = graph.search.all(asked)
+        checkLocks()
+        return all.takeIf { picking === selection && asked == query.value }
+    }
+
+    /** Each new page set can replace a result without changing the count. */
+    suspend fun refresh(asked: SearchQuery) {
+        val all = results(asked)?.keys ?: return
+        if (!selection.on) return
+        selection.keep(all)
+        // While Money is locked the header offers "All results" until the user asks for all.
+        if (!pickedUnder.money || everything.isNotEmpty()) everything = all
+    }
 
     /** "All" while it is still being looked up. */
     private var allJob: Job? = null
@@ -206,56 +230,54 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
         // What the finger does now is newer than an "All" that has not come yet.
         allJob?.cancel()
         if (pickedUnder.app || pickedUnder.hides(hit.chat, hit.money)) return
-        chats[hit.id] = hit.chat
         if (selection.on) selection.toggle(hit.id) else {
-            everything = null
+            everything = emptySet()
             selection.start(hit.id)
         }
     }
 
-    /** How many "All" found, for the time when nobody counts. */
-    var everything by mutableStateOf<Int?>(null)
-        private set
-
     /** All results of the question that is on the screen now, also those that are not loaded yet. */
     fun pickAll() {
-        checkLocks()
-        val picking = selection
         val asked = query.value
-        if (!picking.on || asked.withoutPayments != pickedUnder.money) return
         allJob?.cancel()
         allJob = viewModelScope.launch {
-            val all = graph.search.all(asked)
-            checkLocks()
-            if (picking !== selection || !selection.on || asked != query.value) return@launch
-            chats += all
-            everything = all.size
-            selection.set(all.keys)
+            val all = results(asked)?.keys ?: return@launch
+            if (!selection.on) return@launch
+            everything = all
+            selection.set(all)
         }
     }
 
-    /** Only the picked messages. */
-    fun act(action: MessageAction) {
+    /** Even an unloaded hit may have gone or moved to a different chat since the last refresh. */
+    private suspend fun current(ids: Set<MessageId>): Map<MessageId, ConversationId> {
+        if (ids.isEmpty()) return emptyMap()
+        val all = results(query.value) ?: return emptyMap()
+        return buildMap { for (id in ids) all[id]?.let { put(id, it) } }
+    }
+
+    suspend fun pickedChats(): Set<ConversationId> = current(selection.ids).values.toSet()
+
+    private fun take(apply: suspend (Map<MessageId, ConversationId>) -> Unit) {
         checkLocks()
         val ids = selection.ids
         selection.stop()
-        if (ids.isNotEmpty()) writes.write { graph.messages.apply(ids, action) }
+        everything = emptySet()
+        writes.write {
+            val picked = current(ids)
+            if (picked.isNotEmpty()) apply(picked)
+        }
     }
 
-    /** The whole chats, because only a chat can be moved, archived or blocked. */
-    private fun takeChats(ids: Set<ConversationId>): Boolean {
-        checkLocks()
-        if (ids.isEmpty() || ids != pickedChats) return false
-        selection.stop()
-        return true
+    fun act(action: MessageAction) = take { graph.messages.apply(it.keys, action) }
+
+    /** A sheet can confirm only the chats it named. A direct tap uses their current ids. */
+    fun act(action: ConversationAction, shown: Set<ConversationId>? = null) = take {
+        val chats = it.values.toSet()
+        if (shown == null || chats == shown) graph.conversations.apply(chats, action)
     }
 
-    fun act(ids: Set<ConversationId>, action: ConversationAction) {
-        if (takeChats(ids)) writes.write { graph.conversations.apply(ids, action) }
-    }
-
-    fun move(ids: Set<ConversationId>, to: CategoryId, always: Boolean) {
-        if (takeChats(ids)) writes.write { graph.conversations.move(ids, to, always); check() }
+    fun move(ids: Set<ConversationId>, to: CategoryId, always: Boolean) = take {
+        if (it.values.toSet() == ids) { graph.conversations.move(ids, to, always); check() }
     }
 
     suspend fun chatsOf(ids: Set<ConversationId>): List<Conversation> = ids.mapNotNull { graph.conversations.conversation(it).first() }

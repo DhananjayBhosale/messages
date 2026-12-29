@@ -82,6 +82,7 @@
     <string name="start_restore_found">%2$s ਤੋਂ %1$s SMS, %3$s</string>
     <string name="start_restore_new">%1$s ਅਜੇ ਇਸ ਫ਼ੋਨ \'ਤੇ ਨਹੀਂ ਹਨ</string>
     <string name="start_restore_none_new">ਸਾਰੇ ਪਹਿਲਾਂ ਤੋਂ ਇਸ ਫ਼ੋਨ \'ਤੇ ਹਨ</string>
+    <string name="start_restore_incomplete">ਕੁਝ ਫ਼ੋਟੋਆਂ ਪੜ੍ਹੀਆਂ ਨਹੀਂ ਜਾ ਸਕੀਆਂ</string>
     <string name="start_restore_other">ਕੋਈ ਹੋਰ ਫ਼ਾਈਲ ਚੁਣੋ</string>
     <string name="start_restore_wrong">ਇਸ ਨਾਲ ਬੈਕਅੱਪ ਨਹੀਂ ਖੁੱਲ੍ਹਿਆ</string>
     <string name="start_restore_bad">ਇਹ ਫ਼ਾਈਲ ਇਸ ਐਪ ਦਾ ਬੈਕਅੱਪ ਨਹੀਂ ਹੈ</string>

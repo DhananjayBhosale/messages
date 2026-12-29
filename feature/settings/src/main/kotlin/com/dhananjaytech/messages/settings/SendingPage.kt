@@ -45,6 +45,11 @@ import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.settings.SendSettings
 import java.time.ZoneId
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 
 private val DELAYS = listOf(0, 3, 5, 10)
 
@@ -53,7 +58,7 @@ internal fun SendingPage(graph: AppGraph, back: () -> Unit, modifier: Modifier =
     val page = rememberPageState(graph)
     val settings = graph.settingsNow()
     val now = settings.sending
-    val scheduled by remember(graph) { graph.composer.scheduled() }.collectAsStateWithLifecycle(emptyList())
+    val scheduled by remember(graph) { graph.scheduledWithNames() }.collectAsStateWithLifecycle(emptyList())
     val times = rememberTimes(graph.clock, settings.language.use24Hour)
     var signature by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf<String?>(null) } // "" = a new one
@@ -63,8 +68,9 @@ internal fun SendingPage(graph: AppGraph, back: () -> Unit, modifier: Modifier =
     SettingsPage(stringResource(R.string.settings_sending), back, modifier, page.toast, extra) {
         if (scheduled.isNotEmpty()) AppCard {
             SectionBand(stringResource(R.string.settings_scheduled))
-            scheduled.forEachIndexed { i, message ->
-                TextRow(LineIcons.Clock.ref, TileTint.Violet, message.body, message.sendAt?.let { times.nearTime(it, graph.clock.now()) }.orEmpty(), i > 0) { open = message.id }
+            scheduled.forEachIndexed { i, (message, name) ->
+                val time = message.sendAt?.let { times.nearTime(it, graph.clock.now()) }
+                TextRow(LineIcons.Clock.ref, TileTint.Violet, name, listOfNotNull(time, message.body.ifEmpty { null }).joinToString(" · "), i > 0) { open = message.id }
             }
         }
         ChoiceCard(
@@ -103,13 +109,20 @@ internal fun SendingPage(graph: AppGraph, back: () -> Unit, modifier: Modifier =
             onDelete = if (old.isEmpty()) null else ({ change { it.copy(quickReplies = it.quickReplies - old) } }),
         )
     }
-    scheduled.firstOrNull { it.id == open }?.let { message ->
+    scheduled.firstOrNull { it.first.id == open }?.let { (message, name) ->
         ScheduledSheet(
-            message, graph.clock::now, ZoneId.of(graph.clock.zone), settings.language.use24Hour, times, { open = null },
+            message, name, graph.clock::now, ZoneId.of(graph.clock.zone), settings.language.use24Hour, times, { open = null },
             onMove = { at -> page.finish { graph.composer.reschedule(message.id, at) } },
             onCancel = { page.finish { graph.composer.cancel(message.id) } },
         )
     }
+}
+
+/** Each waiting message with the name of its chat, as in the inbox: the same words can wait for two people. */
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun AppGraph.scheduledWithNames(): Flow<List<Pair<Message, String>>> = composer.scheduled().flatMapLatest { list ->
+    if (list.isEmpty()) flowOf(emptyList())
+    else combine(list.map { conversations.conversation(it.conversationId) }) { chats -> list.mapIndexed { i, message -> message to (chats[i]?.title ?: message.address) } }
 }
 
 /** One text to write. [taken] texts are refused, because a list may hold each only once. */
@@ -135,12 +148,13 @@ private fun TextSheet(
 
 @Composable
 private fun ScheduledSheet(
-    message: Message, now: () -> Long, zone: ZoneId, use24Hour: Boolean?, times: Times, onDismiss: () -> Unit, onMove: (Long) -> Unit, onCancel: () -> Unit,
+    message: Message, name: String, now: () -> Long, zone: ZoneId, use24Hour: Boolean?, times: Times, onDismiss: () -> Unit, onMove: (Long) -> Unit, onCancel: () -> Unit,
 ) {
     var picking by remember { mutableStateOf(false) }
-    AppSheet(onDismiss, title = message.sendAt?.let { times.nearTime(it, now()) }) { closer ->
+    AppSheet(onDismiss, title = name) { closer ->
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AppText(message.body, Modifier.padding(horizontal = 4.dp))
+            message.sendAt?.let { AppText(times.nearTime(it, now()), Modifier.padding(horizontal = 4.dp), AppTheme.type.label, AppTheme.colors.inkSoft) }
+            if (message.body.isNotEmpty()) AppText(message.body, Modifier.padding(horizontal = 4.dp))
             AppButton(stringResource(R.string.settings_change_time), { picking = true }, Modifier.fillMaxWidth())
             AppButton(stringResource(R.string.settings_cancel_send), { onCancel(); closer.close { } }, Modifier.fillMaxWidth(), ButtonKind.Quiet)
         }

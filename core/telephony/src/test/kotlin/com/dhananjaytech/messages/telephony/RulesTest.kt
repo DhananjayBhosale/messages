@@ -94,7 +94,7 @@ class RulesTest {
         assertEquals(SendError.NO_SERVICE, SendResult.ofSms(SmsManager.RESULT_RIL_RADIO_NOT_AVAILABLE, false).error)
         assertEquals(SendError.OTHER, SendResult.ofMms(SmsManager.MMS_ERROR_HTTP_FAILURE, false).error)
         assertEquals(SendError.NO_SERVICE, SendResult.ofMms(SmsManager.MMS_ERROR_NO_DATA_NETWORK, false).error)
-        assertEquals(listOf(ReportStatus.DELIVERED, ReportStatus.WAITING, ReportStatus.FAILED, ReportStatus.FAILED), listOf(0, 0x20, 0x40, 0x60).map(ReportStatus::of))
+        assertEquals(listOf(ReportStatus.DELIVERED, ReportStatus.WAITING, ReportStatus.WAITING, ReportStatus.WAITING, ReportStatus.FAILED, ReportStatus.FAILED), listOf(0, 1, 2, 0x20, 0x40, 0x60).map(ReportStatus::of))
     }
 
     @Test fun `cost of a message`() {
@@ -183,11 +183,17 @@ class RulesTest {
     }
 
     @Test fun `the same number in two ways`() {
-        assertTrue(sameNumber("+91 90000 00001", "090000-00001"))
-        assertFalse(sameNumber("+919000000001", "+919000000002"))
-        assertFalse(sameNumber("+91 90000 00001", "+98 90000 00001"), "another country")
-        assertFalse(sameNumber("", ""))
-        assertTrue(sameNumber("121", "121"))
+        assertTrue(sameNumber("+91 90000 00001", "090000-00001", "in"))
+        assertTrue(sameNumber("+91 90000 00001", "919000000001", "in"), "without the plus")
+        assertTrue(sameNumber("+971 50 123 4567", "971501234567", "in"), "without the plus, from another country")
+        assertFalse(sameNumber("+919000000001", "+919000000002", "in"))
+        assertFalse(sameNumber("+91 90000 00001", "+98 90000 00001", "in"), "another country")
+        assertFalse(sameNumber("90000 00001", "+98 90000 00001", "in"), "another country, and one side does not say its own")
+        assertFalse(sameNumber("90000 00001", "+91 90000 00001", "us"), "for this SIM it is no Indian number")
+        assertTrue(sameNumber("90000 00001", "+91 90000 00001", null), "nobody knows the SIM")
+        assertFalse(sameNumber("+91 90000 00001", "+98 90000 00001", null))
+        assertFalse(sameNumber("", "", "in"))
+        assertTrue(sameNumber("121", "121", "in"))
     }
 
     @Test fun `every amount is covered while Money is locked, and nothing else`() {

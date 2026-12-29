@@ -8,6 +8,7 @@ import com.dhananjaytech.messages.backup.format.MessageVisitor
 import com.dhananjaytech.messages.backup.local.BackupFiles
 import com.dhananjaytech.messages.backup.local.DocumentsFolder
 import com.dhananjaytech.messages.backup.store.MessageRef
+import com.dhananjaytech.messages.backup.store.MmsPart
 import com.dhananjaytech.messages.model.CategoryId
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -64,6 +65,27 @@ class BackupFormatTest {
     }
 
     @Test fun `an empty phone gives a valid backup`() = runBlocking { assertEquals(0, readAll(FakePhone().write()).second.messages) }
+
+    @Test fun `an unreadable contact card makes the backup incomplete`() = runBlocking {
+        val phone = FakePhone()
+        val message = mms(1)
+        val card = MmsPart("text/x-vcard", name = "contact.vcf")
+        phone.store.add(message.copy(parts = message.parts.dropLast(1) + card), "BEGIN:VCARD\nEND:VCARD".toByteArray())
+        assertTrue(readAll(phone.write()).second.isWhole)
+        phone.store.onOpenPart = { throw java.io.IOException("unreadable card") }
+        val manifest = readAll(phone.write()).second
+        assertEquals(1, manifest.missing)
+        assertTrue(!manifest.isWhole)
+    }
+
+    @Test fun `only requested media counts as missing when parts have no files`() = runBlocking {
+        val phone = FakePhone()
+        val message = mms(1)
+        phone.store.add(message.copy(parts = message.parts + MmsPart("text/plain") + MmsPart("application/smil")), byteArrayOf())
+        phone.store.pictures.clear()
+        assertEquals(1, readAll(phone.write()).second.missing)
+        assertTrue(readAll(phone.write(pictures = false)).second.isWhole)
+    }
 
     @Test fun `pictures can be left out, the text stays`() = runBlocking {
         val (read, manifest) = readAll(phone().write(pictures = false))

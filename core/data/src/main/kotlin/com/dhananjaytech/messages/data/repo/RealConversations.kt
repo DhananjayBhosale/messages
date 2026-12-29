@@ -56,8 +56,8 @@ class RealConversations(
     private val purgeSoon: () -> Unit,
 ) : ConversationRepository {
     private val dao = indexer.db.conversations()
-    private val binEvents = MutableSharedFlow<List<Ref>>()
-    val binned = binEvents.asSharedFlow()
+    val binned = marks.binned
+    val restored = marks.restored
     /** Lists are read again when a lock opens or closes; [Mapper] covers the words. */
     private fun <T> covered(read: () -> Flow<T>): Flow<T> = cover.chats.flatMapLatest { read() }
     private val messages = indexer.db.messages()
@@ -177,7 +177,13 @@ class RealConversations(
 
     private suspend fun state(ids: List<String>, kind: UndoKind, change: (ChatState) -> ChatState) {
         val before = marks.before(chats(ids), emptyList(), Mark.NONE)
-        indexer.change { for (id in ids) user.put(change(stateOf(id))); indexer.choose(ids) }
+        indexer.change {
+            for (id in ids) {
+                user.put(change(stateOf(id)))
+                user.removeMeta("mutedFrom:$id")
+            }
+            indexer.choose(ids)
+        }
         marks.offer(kind, ids.size, before)
     }
 
@@ -217,7 +223,7 @@ class RealConversations(
     /** Already-read messages change only here. Android won't send a provider signal for them. */
     private suspend fun committedBin(pick: suspend () -> List<FlagRow>): List<FlagRow> {
         val own = indexer.change { bin(pick()) }
-        if (own.isNotEmpty()) binEvents.emit(own.map { Ref(it.source, it.providerId) })
+        marks.tellBinned(own)
         return own
     }
 
@@ -241,6 +247,7 @@ class RealConversations(
             indexer.unbin(rows)
             marks.refresh(emptySet(), rows, moved = false)
         }
+        marks.tellRestored(rows.map { Ref(it.source, it.providerId) })
         marks.offer(UndoKind.DELETE, count, before)
     }
 
@@ -332,7 +339,7 @@ class RealConversations(
             val conditions = listOfNotNull(RuleCondition.SenderIs(chat), kind?.let { RuleCondition.KindIs(enumOr(it, MessageKind.OFFER)) })
             categories.putRule(SortRule("spam:$chat" + kind?.let { ":$it" }.orEmpty(), CategoryId.SPAM, conditions, source = RuleSource.CORRECTION))
         }
-        user.put(SpamLogRow(id, clock.now()))
+        user.put(SpamLogRow(Senders.conversation(chat, CategoryId.SPAM.value), clock.now()))
     }
 
     /** Kept on the allow list, so the sender keeps its normal categories: a rule could only name one. */
@@ -353,7 +360,7 @@ class RealConversations(
             clearMoved(id)
             user.removeBlock("allow:$chat")
             user.put(BlockRow("block:$chat", kindOf(chat).name, shownSender(id), allow = false, at = clock.now()))
-            user.put(SpamLogRow(id, clock.now()))
+            user.put(SpamLogRow(Senders.conversation(chat, CategoryId.SPAM.value), clock.now()))
         }
     }
 

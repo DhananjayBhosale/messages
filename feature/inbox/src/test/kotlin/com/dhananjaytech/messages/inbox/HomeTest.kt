@@ -382,6 +382,21 @@ class HomeTest : Stage() {
         assertTrue("1830" in maker(RowPrefs(hideCodes = true)).row(draft.copy(draft = "The train leaves at 1830")).snippet.text)
     }
 
+    @Test fun aCodeThatAContactPassesOnIsHidden() {
+        val chat = graph().chat("t5")!!
+        fun row(body: String, subject: String? = null, hide: Boolean = true) =
+            maker(RowPrefs(hideCodes = hide)).row(chat.copy(draft = null, last = chat.last!!.copy(body = body, subject = subject, outgoing = false, insight = null)))
+        val code = row("Your OTP is 482916 for login. Do not share.")
+        assertTrue(code.secret)
+        for (said in listOf(code.snippet.text, code.spoken)) { assertFalse(said, "482916" in said); assertTrue(said, "for login" in said) }
+        assertFalse("482916" in row("482916", subject = "Your OTP").snippet.text)
+        assertFalse("482916" in row(" ", subject = "OTP 482916").snippet.text)
+        assertTrue("482916" in row("Your OTP is 482916 for login.", hide = false).snippet.text)
+        val plain = row("The gate is 4417 steps away")
+        assertFalse(plain.secret)
+        assertTrue("4417" in plain.snippet.text)
+    }
+
     @Test fun anUnsurePaymentHasNoSignAndNoColour() {
         val unsure = maker().row(chatWith("t3") { (it as Detail.Transaction).copy(directionSure = false) })
         assertEquals("DMart", unsure.snippet.text)

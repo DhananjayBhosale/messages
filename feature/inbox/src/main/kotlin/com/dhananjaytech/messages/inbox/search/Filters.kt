@@ -22,8 +22,11 @@ internal data class DayRange(val from: LocalDate, val to: LocalDate)
 internal enum class Filter { PERSON, AMOUNT, DATE, SIM, CATEGORY, LINKS, CODES, STARRED }
 
 @Immutable
+internal data class PersonFilter(val id: ConversationId, val title: String, val groupKey: String?)
+
+@Immutable
 internal data class Filters(
-    val person: Pair<ConversationId, String>? = null,
+    val person: PersonFilter? = null,
     val amount: AmountRange? = null,
     val days: DayRange? = null,
     val sim: SimFilter = SimFilter.All,
@@ -48,7 +51,8 @@ internal data class Filters(
     /** [given] = the SIM that came along from Home. The user did not ask for it here. */
     fun query(text: String, zone: ZoneId, inChat: ConversationId?, given: SimFilter = SimFilter.All): SearchQuery {
         val query = SearchQuery(
-            text = text.trim(), category = category, sim = sim, conversationId = inChat ?: person?.first,
+            text = text.trim(), category = category, sim = sim, conversationId = inChat ?: person?.takeIf { it.groupKey == null }?.id,
+            groupKey = person?.groupKey.takeIf { inChat == null },
             from = days?.from?.atStartOfDay(zone)?.toInstant()?.toEpochMilli(), until = days?.to?.plusDays(1)?.atStartOfDay(zone)?.toInstant()?.toEpochMilli(),
             minAmount = amount?.from?.let { Money(it * 100) }, maxAmount = amount?.to?.let { Money(it * 100) }, hasCode = codes, hasLink = links, starredOnly = starred,
         )

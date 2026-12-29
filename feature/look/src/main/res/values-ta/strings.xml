@@ -308,4 +308,6 @@
         <item quantity="one">%1$d ஆன்</item>
         <item quantity="other">%1$d ஆன்</item>
     </plurals>
+    <string name="look_expand">முன்னோட்டத்தை விரிவாக்கு</string>
+    <string name="look_collapse">முன்னோட்டத்தைச் சுருக்கு</string>
 </resources>

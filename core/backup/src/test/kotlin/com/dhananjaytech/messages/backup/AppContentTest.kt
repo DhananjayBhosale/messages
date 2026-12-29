@@ -39,6 +39,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -101,6 +102,8 @@ class AppContentTest {
             "paidByMessageId" to "LinkedReminder.paidBy: the same",
             "maybePaidByMessageId" to "a question that is asked again when the messages are read",
             "detail" to "read again from the message",
+            "accountId" to "read again from the message",
+            "covered" to "only says that its chat is locked now",
             "waitlist" to "read again from the messages",
             "over" to "worked out from the date each time",
             "byApp" to "worked out from the id and the source message each time",
@@ -111,7 +114,7 @@ class AppContentTest {
         val alert = ReminderAlert(3, 555, minutesBefore = 45, automatic = true)
         val full = Reminder(
             ReminderId("r"), ReminderKind.CARD, "Card", at = 5, allDay = false, amount = Money(50_000), minimumDue = Money(2_500), note = "ending 1234", repeat = Repeat.MONTHLY,
-            alerts = listOf(alert), snoozedUntil = 6, done = true, doneAt = 7, edited = true, doneByHand = true, roundOf = "1234@hdr:AIRTEL", ignored = true,
+            alerts = listOf(alert), snoozedUntil = 6, done = true, doneAt = 7, edited = true, doneByHand = true, roundOf = "1234@hdr:AIRTEL", ignored = true, sender = "hdr:AIRTEL",
         )
         val empty = Reminder(ReminderId(""), ReminderKind.OWN, "", at = null)
         fun same(a: Any, b: Any) = fieldsOf(a).let { left -> val right = fieldsOf(b); left.keys.filterTo(mutableSetOf()) { left[it] == right[it] } }
@@ -135,6 +138,74 @@ class AppContentTest {
         val there = new.store.sms.filterValues { it.body == "Test message 1" }.keys.map { MessageRef(MessageRef.Kind.SMS, it) }
         assertEquals(3, there.size)
         assertEquals(listOf(there[2] to there[1], there[0] to there[1]), new.data.reminders.map { it.source to it.paidBy })
+    }
+
+    @Test fun `each SMS copy keeps its reminder when one local number lacks a country code`() = runBlocking {
+        val message = sms(1, address = "+91 90000 00001")
+        val old = FakePhone()
+        val copies = List(2) { MessageRef(MessageRef.Kind.SMS, old.store.add(message)) }
+        old.data.reminders = copies.mapIndexed { i, ref -> LinkedReminder(reminder(Repeat.NONE).copy(id = ReminderId("r$i")), ref, copies[1 - i]) }
+        for (hasBoth in listOf(true, false)) {
+            val new = FakePhone()
+            val bare = MessageRef(MessageRef.Kind.SMS, new.store.add(message.copy(address = "90000 00001")))
+            if (hasBoth) new.store.add(message)
+            old.moveTo(new)
+            val full = MessageRef(MessageRef.Kind.SMS, new.store.sms.keys.last())
+            val expected = if (hasBoth) listOf(full to bare, bare to full) else listOf(bare to full, full to bare)
+            assertEquals(expected, new.data.reminders.map { it.source to it.paidBy })
+        }
+    }
+
+    @Test fun `old reminder links with two possible countries keep neither source nor payment`() = runBlocking {
+        val old = FakePhone()
+        val refs = listOf("+91 90000 00001", "+1 90000 00001").map { MessageRef(MessageRef.Kind.SMS, old.store.add(sms(1, address = it))) }
+        old.data.reminders = listOf(LinkedReminder(reminder(Repeat.NONE), refs[0], refs[1]))
+        val new = FakePhone()
+        old.moveTo(new) { parts ->
+            val json = parts.getValue(AppContent.REMINDERS).replace(Regex(",\"(sourceCountry|paidByCountry)\":-?\\d+"), "")
+            parts + (AppContent.REMINDERS to json)
+        }
+        assertEquals(2, new.store.sms.size)
+        val back = new.data.reminders.single()
+        assertNull(back.source)
+        assertNull(back.paidBy)
+    }
+
+    @Test fun `a reminder keeps its message when a person of another country stands between two copies`() = runBlocking {
+        val old = FakePhone()
+        val refs = listOf("+91 90000 00001", "+1 90000 00001", "90000 00001").map { MessageRef(MessageRef.Kind.SMS, old.store.add(sms(1, address = it))) }
+        old.data.reminders = listOf(LinkedReminder(reminder(Repeat.NONE), refs[2]))
+        val new = FakePhone()
+        old.moveTo(new) { parts ->
+            // Android counts within the chat, where only the first one stands before it.
+            val json = parts.getValue(AppContent.REMINDERS)
+            assertTrue("\"sourceCopy\":2" in json, json)
+            parts + (AppContent.REMINDERS to json.replace("\"sourceCopy\":2", "\"sourceCopy\":1"))
+        }
+        assertEquals("90000 00001", new.store.sms[assertNotNull(new.data.reminders.single().source).id]!!.address)
+    }
+
+    @Test fun `a reminder never goes to the message of a person of another country with the same last digits`() = runBlocking {
+        fun from(address: String) = sms(1, address = address)
+        suspend fun FakePhone.linkedTo() = data.reminders.map { store.sms(it.source!!.id)!!.address }
+        val old = FakePhone().apply { data.reminders = listOf(LinkedReminder(reminder(Repeat.NONE), MessageRef(MessageRef.Kind.SMS, store.add(from("+919000000001"))))) }
+        val new = FakePhone().apply { store.add(from("+989000000001")) }
+        old.moveTo(new)
+        assertEquals(listOf("+919000000001"), new.linkedTo())
+
+        // A file of an earlier version does not say the country of the message.
+        val later = FakePhone().apply { store.add(from("+989000000001")) }
+        old.moveTo(later) { it + (AppContent.REMINDERS to it.getValue(AppContent.REMINDERS).replace(Regex(",\"(sourceCountry|paidByCountry)\":-?\\d+"), "")) }
+        assertEquals(listOf("+919000000001"), later.linkedTo())
+
+        // Both are in the file, each with its reminder.
+        val two = FakePhone().apply {
+            val refs = listOf("+989000000001", "+919000000001").map { MessageRef(MessageRef.Kind.SMS, store.add(from(it))) }
+            data.reminders = refs.mapIndexed { i, ref -> LinkedReminder(reminder(Repeat.NONE).copy(id = ReminderId("r$i")), ref) }
+        }
+        val both = FakePhone().apply { store.add(from("+919000000001")) }
+        two.moveTo(both)
+        assertEquals(listOf("+989000000001", "+919000000001"), both.linkedTo())
     }
 
     @Test fun `a reminder finds its photo that got the network's name after the backup`() = runBlocking {

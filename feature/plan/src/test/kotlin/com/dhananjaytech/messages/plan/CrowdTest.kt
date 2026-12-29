@@ -25,6 +25,7 @@ import com.dhananjaytech.messages.design.component.ref
 import com.dhananjaytech.messages.design.icon.CategoryIcon
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.theme.DesignSpec
+import com.dhananjaytech.messages.design.text.Times
 import com.dhananjaytech.messages.fake.FakeData
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.MessageKind
@@ -56,6 +57,8 @@ import com.dhananjaytech.messages.plan.reminders.RemindersModel
 import com.dhananjaytech.messages.plan.reminders.cleanSender
 import com.dhananjaytech.messages.plan.reminders.dayOnly
 import com.dhananjaytech.messages.plan.reminders.firstWords
+import com.dhananjaytech.messages.plan.reminders.toSend
+import com.dhananjaytech.messages.plan.text.Dates
 import com.dhananjaytech.messages.plan.text.homeCurrency
 import com.dhananjaytech.messages.plan.text.main
 import java.time.ZoneId
@@ -218,6 +221,19 @@ class CrowdTest : Stage() {
         val sample = runBlocking { graph().messages.message(MessageId("m4")).first()!! }
         val insight = sample.insight!!.copy(kind = MessageKind.APPOINTMENT, detail = film.detail)
         assertEquals(ReminderKind.FILM, draftFrom(sample.copy(insight = insight), FakeData.NOW, ZoneId.of(FakeData.ZONE)).kind)
+    }
+
+    @Test fun sharingADateWithAnAmericanSimFollowsThePhoneLocale() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val parcel = FakeData.reminders.first { it.id.value == "r6" }
+        fun shared(tag: String): String {
+            val context = app.createConfigurationContext(Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) })
+            shadowOf(context.getSystemService(TelephonyManager::class.java)).setSimCountryIso("us")
+            return parcel.toSend(context, Dates(context, Times(context, ZoneId.of(FakeData.ZONE), false)))!!
+        }
+        assertTrue("Dec 25" in shared("en-US"))
+        assertTrue("25 Dec" in shared("en-IN"))
+        assertTrue("25 दिस" in shared("hi-IN"))
     }
 
     @Test fun theMoneyOfTheUsersCountryComesFirst() {

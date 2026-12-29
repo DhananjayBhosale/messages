@@ -84,8 +84,10 @@ internal class Pull(private val scope: CoroutineScope, private val limit: Float,
         if (finger <= 0f) return Velocity.Zero
         if (open) shut()
         returning?.cancel()
+        // A list that is all the way down can go no further: it turns at once.
+        val speed = (available.y * 0.32f).let { if (shift.floatValue >= limit) it.coerceAtMost(0f) else it }
         returning = scope.launch {
-            animate(shift.floatValue, 0f, available.y * 0.32f, motion.spring(Springs.Flick)) { value, _ ->
+            animate(shift.floatValue, 0f, speed, motion.spring(Springs.Flick)) { value, _ ->
                 shift.floatValue = value.coerceIn(0f, limit)
             }
         }

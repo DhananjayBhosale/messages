@@ -82,10 +82,12 @@ internal fun CleanUpPage(graph: AppGraph, back: () -> Unit, modifier: Modifier, 
                     category?.let { Color(it.colour) } ?: TileTint.Grey,
                 )
             }
-            LinkRow(LineIcons.Plus.ref, stringResource(R.string.settings_rule_add), {
-                val used = rules.map { it.category }.toSet()
-                val free = categories.filter { it.mayBeCleaned && it.id !in used }
-                (free.firstOrNull { it.id == CategoryId.OFFERS } ?: free.firstOrNull())?.let { editing = CleanUpRule("rule-${graph.clock.now()}", it.id, agesFor(it.id).let { ages -> 30.takeIf { d -> d in ages } ?: ages.first() }) }
+            val used = rules.map { it.category }.toSet()
+            val free = categories.filter { it.mayBeCleaned && it.id !in used }
+            val next = free.firstOrNull { it.id == CategoryId.OFFERS } ?: free.firstOrNull()
+            if (next != null) LinkRow(LineIcons.Plus.ref, stringResource(R.string.settings_rule_add), {
+                val ages = agesFor(next.id)
+                editing = CleanUpRule("rule-${graph.clock.now()}", next.id, 30.takeIf { it in ages } ?: ages.first())
             }, color = TileTint.Grey)
         }
         if (rules.any { it.on } || settings.cleanUp.deleteExpiredOffers) {

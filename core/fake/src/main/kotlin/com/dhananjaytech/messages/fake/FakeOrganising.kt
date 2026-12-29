@@ -282,6 +282,7 @@ internal class FakeSearch(private val graph: FakeAppGraph) : SearchRepository {
                 (q.category == null || q.category == CategoryId.ALL || chat.category == q.category) &&
                 q.sim.matches(m) &&
                 (q.conversationId == null || m.conversationId == q.conversationId) &&
+                (q.groupKey == null || chat.groupKey == q.groupKey) &&
                 (q.from == null || m.at >= q.from!!) && (q.until == null || m.at < q.until!!) &&
                 (q.minAmount == null || (amount != null && amount >= q.minAmount!!.minor)) &&
                 (q.maxAmount == null || (amount != null && amount <= q.maxAmount!!.minor)) &&

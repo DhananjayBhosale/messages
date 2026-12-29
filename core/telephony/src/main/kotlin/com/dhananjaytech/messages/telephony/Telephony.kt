@@ -12,6 +12,7 @@ import android.provider.ContactsContract.PhoneLookup
 import android.provider.Settings
 import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.CountryNeededException
 import com.dhananjaytech.messages.model.DeliveryState
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.MessageId
@@ -64,6 +65,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -71,6 +73,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** When nobody knows the user's settings: everything counts as locked, nothing on the locked phone, and no download that may cost money. */
@@ -147,9 +150,12 @@ class Telephony(
         chatOf = ::chatOf,
         conversationOnScreen = { conversationOnScreen },
         arrivalOf = { ref -> ports?.index(ref) },
+        restoreWaiting = { id, show -> mmsInbound.restoreWaiting(id, show) },
         isIgnored = { id -> ports?.isIgnored(id) != false },
         isRead = { ref -> runCatching { readMark(ref) ?: true }.getOrNull() },
         isGone = ::isGone,
+        isMissing = { ref -> runCatching { if (ref.store == Store.OUTBOX) outbox.item(ref.id) == null else readMark(ref) == null }.getOrDefault(false) },
+        messageId = { ref -> ports?.messageId(ref) },
         now = now, zone = zone,
     )
 
@@ -161,24 +167,27 @@ class Telephony(
             override fun isDefaultApp() = defaultApp.isDefault()
             override fun isSimPresent(sub: Int) = simReader.isPresent(sub)
             override fun bootCount() = boot()
+            override fun country(sub: Int) = countryOf(sub)
         },
         alarm = alarms.outbox, scope = scope, now = now,
         changed = { ref, was -> ports?.changed(ref, was) },
-        finished = { notifier.sendResult(it) }, binned = ::isBinned,
+        finished = { notifier.sendResult(it) }, binned = ::isBinned, draftFiles = { ports?.draftFiles().orEmpty() },
     )
 
     private val groups = GroupChats(mmsStore, scope)
+    private val destinations = Destinations(ports, simReader::country)
 
     /** Null only when the app runs without its index. */
-    val composer: Composer? = ports?.let { Composer(it, outbox, Drafts(it, db, scope, ::sentLately), settings.stateIn(scope, SharingStarted.Eagerly, AppSettings()), groups, scope, now) }
+    val composer: Composer? = ports?.let { Composer(it, outbox, Drafts(it, db, scope, ::sentLately), settings.stateIn(scope, SharingStarted.Eagerly, AppSettings()), groups, destinations, scope, now) }
 
     internal val mmsInbound: MmsInbound = MmsInbound(
         journal = journal, store = mmsStore, files = files, radio = radio, notifier = notifier,
         index = { ref -> ports?.index(ref)?.also { if (it.conversation.participants.size > 1) groups.saw(it.conversation.id) } }, changed = { ref -> ports?.changed(ref) },
         delivered = { outbox.onMmsDelivered(it) },
         // When the settings do not come: the cheap choice.
-        mayDownload = { sub -> ports?.settings?.first()?.sending?.let { it.autoDownloadMms && (it.autoDownloadWhenRoaming || !simReader.isRoaming(sub)) } }, ownNumber = ::ownNumber, sameNumber = ::sameNumber,
-        recovery = recovery, scope = scope, now = now, bootCount = boot, isRoaming = simReader::isRoaming,
+        mayDownload = { sub -> ports?.settings?.first()?.sending?.let { it.autoDownloadMms && (it.autoDownloadWhenRoaming || !simReader.isRoaming(sub)) } }, ownNumber = ::ownNumber,
+        sameNumber = { a, b, sub -> sameNumber(a, b, countryOf(sub) ?: simReader.country()) },
+        recovery = recovery, scope = scope, now = now, bootCount = boot, isRoaming = simReader::isRoaming, isBinned = ::isBinned,
     )
 
     /** What was found out before the message had its row gets the id of the row. */
@@ -211,7 +220,9 @@ class Telephony(
         scope.launch { outbox.tick() }
         scope.launch { mmsInbound.noteWaiting() }
         val ports = ports ?: return
-        scope.launch { ports.binned.collect { runCatching { notifier.binned(it) } } }
+        // Buffered: a deletion does not wait for its notification.
+        scope.launch { ports.binned.buffer(Channel.UNLIMITED).collect { refs -> runCatching { mmsInbound.deleted(refs) }; runCatching { notifier.binned(refs) } } }
+        scope.launch { ports.restored.buffer(Channel.UNLIMITED).collect { refs -> runCatching { mmsInbound.restored(refs) } } }
         scope.launch { runCatching { settings.first(); if (defaultApp.isDefault()) mmsInbound.settingsReady() } }
         scope.launch { runCatching { settings.first(); notifier.restore() } }
         scope.launch { ports.reminders.reminders().collect { runCatching { reminders.tick() } } }
@@ -271,8 +282,11 @@ class Telephony(
 
     /** An answer to a call that the user did not take. */
     internal suspend fun respond(people: List<String>, text: String, sub: Int?) {
+        val called = sub ?: simReader.now().singleOrNull()?.sub
+        val countries = simReader.callCountries(called)
+        val callers = try { destinations.callers(people, countries) } catch (_: CountryNeededException) { return notifier.notKept(people, text, null) }
         // This chat may have a SIM of its own. While nobody can say, nothing goes out: it could show the wrong number.
-        val chat = withTimeoutOrNull(ANSWER_LIMIT) { runCatching { ports?.conversations?.findOrCreate(people) }.getOrNull() }
+        val chat = withTimeoutOrNull(ANSWER_LIMIT) { runCatching { ports?.conversations?.findOrCreate(callers) }.getOrNull() }
         val all = withTimeoutOrNull(ANSWER_LIMIT) { runCatching { settings.first() }.getOrNull() }
         if (chat == null || all == null) return notifier.notKept(people, text, chat)
         val sending = all.sending
@@ -280,18 +294,32 @@ class Telephony(
         // "Always reply with this SIM" also counts for a call on the other one.
         // That SIM is gone, or none is known: the message then stays as "not sent" instead of going out on another one.
         val sim = all.chats[chat]?.simId?.value ?: sub ?: ruled(chat, all)?.value ?: NO_SIM
-        val asMms = groups.asMms(0, people, chat, sending.groupAsMms)
+        val asMms = groups.asMms(0, callers, chat, sending.groupAsMms)
         try {
-            outbox.submit(Outgoing(people, text.signed(sending.signature), sim, chat, asMms = asMms, report = sending.deliveryReports))
+            // Without a country the number is right only on the SIM that was called.
+            if (countries.isEmpty() && sim != called && callers.any(destinations::isNational)) throw CountryNeededException()
+            val to = destinations.of(callers, chat, sim, callers) { chatNow(chat) }
+            outbox.submit(Outgoing(to, text.signed(sending.signature), sim, chat, asMms = asMms, report = sending.deliveryReports))
         } catch (e: Exception) {
-            if (e !is SQLException && e !is NoRoomException && e !is TooLargeException) throw e
+            if (e !is SQLException && e !is NoRoomException && e !is TooLargeException && e !is CountryNeededException) throw e
             notifier.notKept(people, text, chat)
         }
     }
 
     private suspend fun ruled(chat: ConversationId, all: AppSettings): SimId? {
-        val last = withTimeoutOrNull(FIND_LIMIT) { runCatching { ports?.conversations?.conversation(chat)?.first() }.getOrNull() }?.last?.simId
-        return Sims.pick(simsNow(), all.sims.replyWith, last)?.id
+        return Sims.pick(simsNow(), all.sims.replyWith, chatNow(chat)?.last?.simId)?.id
+    }
+
+    private suspend fun chatNow(chat: ConversationId): Conversation? = withTimeoutOrNull(FIND_LIMIT) { runCatching { ports?.conversations?.conversation(chat)?.first() }.getOrNull() }
+
+    private val simCountries = ConcurrentHashMap<Int, String>()
+
+    /** Also of a SIM that is gone: a message of it may still wait for its answer, and another SIM reads its number in another way. */
+    private fun countryOf(sub: Int): String? {
+        val name = "sim country:$sub"
+        val now = simReader.country(sub) ?: return simCountries[sub] ?: runCatching { db.note(name) }.getOrNull()
+        if (simCountries[sub] != now) runCatching { if (db.note(name) != now) db.setNote(name, now); simCountries[sub] = now }
+        return now
     }
 
     private suspend fun simsNow(): List<Sim> = settingsNow().sims.let { look -> simReader.now().map { it.dressed(look) } }
@@ -318,11 +346,14 @@ class Telephony(
         val sending = all.sending
         // The user may have chosen another SIM for this chat since the notification came.
         val sub = press.conversation?.let { all.chats[it]?.simId?.value } ?: press.sub
+        val to = try {
+            destinations.of(press.recipients, press.conversation, sub) { press.conversation?.let { chatNow(it) } }
+        } catch (e: CountryNeededException) { throw NoRoomException(e) }
         val answer = Outgoing(
-            press.recipients, text.signed(sending.signature), sub, press.conversation,
+            to, text.signed(sending.signature), sub, press.conversation,
             asMms = groups.asMms(0, press.recipients, press.conversation, sending.groupAsMms), report = sending.deliveryReports, operation = operation,
         )
-        // For the button both mean the same: it is not kept, and its words stay on the screen.
+        // For the button all of these mean the same: it is not kept, and its words stay on the screen.
         try { outbox.submit(answer) } catch (e: TooLargeException) { throw NoRoomException(e) }
     }
 
@@ -402,12 +433,3 @@ class Telephony(
 
 /** Counts the restarts of the phone. After one, Android's answer to an earlier message never comes. */
 internal fun bootCount(context: Context): Int = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
-
-/** "+91 98765 43210" and "098765 43210" are the same person. */
-internal fun sameNumber(a: String, b: String): Boolean {
-    val first = a.filter { it.isDigit() }
-    val second = b.filter { it.isDigit() }
-    // Both name their country, so it counts: two people in two countries can have the same last ten digits.
-    if (a.trim().startsWith('+') && b.trim().startsWith('+') && first.length > 10 && second.length > 10) return first == second
-    return if (first.length >= 10 && second.length >= 10) first.takeLast(10) == second.takeLast(10) else first == second && first.isNotEmpty()
-}

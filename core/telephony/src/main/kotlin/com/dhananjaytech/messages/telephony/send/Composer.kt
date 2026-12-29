@@ -4,6 +4,7 @@ import android.database.SQLException
 import android.database.sqlite.SQLiteCantOpenDatabaseException
 import android.database.sqlite.SQLiteDiskIOException
 import android.database.sqlite.SQLiteFullException
+import com.dhananjaytech.messages.model.Attachment
 import com.dhananjaytech.messages.model.ComposerRepository
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.DeliveryState
@@ -20,11 +21,13 @@ import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.signed
 import com.dhananjaytech.messages.model.unsigned
+import com.dhananjaytech.messages.telephony.Destinations
 import com.dhananjaytech.messages.telephony.Store
 import com.dhananjaytech.messages.telephony.StoredRef
 import com.dhananjaytech.messages.telephony.TelephonyPorts
 import com.dhananjaytech.messages.telephony.mms.TooLargeException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +40,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
@@ -47,6 +51,7 @@ class Composer(
     private val drafts: Drafts,
     private val settings: StateFlow<AppSettings>,
     private val groups: GroupChats,
+    private val destinations: Destinations,
     private val scope: CoroutineScope,
     private val now: () -> Long,
 ) : ComposerRepository {
@@ -94,12 +99,13 @@ class Composer(
         val asMms = groups.asMms(request.attachments.size, people, request.conversationId, request.asGroup ?: all.groupAsMms)
         // Everybody would see the others, and the screen said something else. The text goes back; the next look says "group".
         check(!(request.asGroup == false && asMms)) { "this group talks by group MMS" }
+        val to = destinations.of(people, request.conversationId, request.simId.value, request.to) { chat }
         val holdMs = if (request.sendAt == null) all.delaySeconds * 1_000L else 0
         val item = outbox.submit(
             Outgoing(
-                recipients = people, body = if (request.unsigned) request.body else request.body.signed(all.signature), sub = request.simId.value, conversationId = request.conversationId,
+                recipients = to, body = if (request.unsigned) request.body else request.body.signed(all.signature), sub = request.simId.value, conversationId = request.conversationId,
                 attachments = request.attachments, asMms = asMms,
-                report = all.deliveryReports, holdMs = holdMs, sendAt = request.sendAt, draft = if (request.fromDraft) draftOf(request) else null,
+                report = all.deliveryReports, holdMs = holdMs, sendAt = request.sendAt, draft = if (request.fromDraft) draftOf(request) else null, session = request.session,
             ),
         )
         // From here on it is sent. Nothing below may say that it was not.
@@ -111,6 +117,8 @@ class Composer(
         drafts.finish()
         return id
     }
+
+    override suspend fun wasSent(session: String): Boolean = withContext(Dispatchers.IO) { outbox.hadSession(session) }
 
     /** The draft that goes with this message. It cannot be read: then it has the same words. */
     private suspend fun draftOf(request: SendRequest): Draft? =
@@ -131,15 +139,27 @@ class Composer(
     /** The index may be behind. "Undo" must not wait for it: the message would go out. */
     private suspend fun place(id: MessageId): StoredRef? = ports.ref(id) ?: outbox.waitingOrRefused().firstOrNull { ports.messageId(it.ref) == id }?.ref
 
-    override suspend fun reschedule(id: MessageId, sendAt: Long) {
-        if (sendAt <= now()) return
-        val ref = place(id)?.takeIf { it.store == Store.OUTBOX } ?: return
+    // A page calls these two on the main thread, and they read the outbox from the disk.
+    override suspend fun reschedule(id: MessageId, sendAt: Long): Unit = withContext(Dispatchers.IO) {
+        if (sendAt <= now()) return@withContext
+        val ref = place(id)?.takeIf { it.store == Store.OUTBOX } ?: return@withContext
         outbox.reschedule(ref.id, sendAt)
     }
 
-    override suspend fun retry(id: MessageId) {
-        val ref = place(id) ?: return
-        if (!outbox.retry(ref)) outbox.adopt(ref)
+    override suspend fun retry(id: MessageId): Unit = withContext(Dispatchers.IO) {
+        val ref = place(id) ?: return@withContext
+        if (!outbox.retry(ref) && !outbox.adopt(ref)) putBack(id, ref)
+    }
+
+    /**
+     * Not sent, and we cannot send it by ourselves: a picture message from a backup or another app, or a text whose SIM nobody
+     * knows. It goes into the box of its chat. The user sees what is there, chooses the SIM and sends.
+     */
+    private suspend fun putBack(id: MessageId, ref: StoredRef) {
+        val old = ports.messages.message(id).first()?.takeIf { it.outgoing && it.state == DeliveryState.FAILED && it.binnedAt == null } ?: return
+        if (ref.store == Store.OUTBOX || outbox.item(ref) != null || !outbox.isStillFailed(ref)) return
+        val files = old.parts.filter { !it.mime.startsWith("text/plain") && !it.mime.contains("smil") }.map { Attachment(it.uri, it.mime, it.name, it.sizeBytes) }
+        if (old.body.isNotBlank() || files.isNotEmpty()) drafts.putBack(old.conversationId, Draft(old.body.unsigned(settings.value.sending.signature), files))
     }
 
     override fun scheduled(): Flow<List<Message>> =

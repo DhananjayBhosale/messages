@@ -25,6 +25,7 @@ internal interface Documents {
     /** Removes a file that could not be written to the end. */
     fun deleteUnfinished(uri: String)
     fun canOpen(uri: String): Boolean
+    fun name(uri: String): String?
     /** Null when Android does not tell the size and the time of the last change. */
     fun stamp(uri: String): FileStamp?
 }

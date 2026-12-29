@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dhananjaytech.messages.intel.Detail
@@ -159,7 +160,9 @@ class RemindersModel(private val graph: AppGraph) : ViewModel() {
                 return@launch
             }
             // Undo during the farewell: the card turns round and comes back.
-            if (graph.reminders.reminder(id).firstOrNull { it?.done == false || id !in leaving }?.done != false) return@launch
+            // The end of the farewell ends the look too: a finished reminder does not change any more.
+            val undone = combine(graph.reminders.reminder(id), snapshotFlow { id in leaving }) { now, parting -> if (now?.done == false) true else if (parting) null else false }.firstOrNull { it != null }
+            if (undone != true) return@launch
             // It lets go only when the list has the card again, so the card does not blink.
             state.first { id !in leaving || (it as? Load.Ready)?.value?.agenda?.find(id) != null }
             leaving.remove(id)

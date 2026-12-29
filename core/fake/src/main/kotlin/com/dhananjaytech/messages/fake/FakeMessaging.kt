@@ -228,6 +228,9 @@ internal class FakeComposer(private val graph: FakeAppGraph) : ComposerRepositor
         return SendCost(parts, left, asMms = fixed || recipients > 1 && graph.settings.settings.value.sending.groupAsMms, fixedMms = fixed)
     }
 
+    private val sessions = HashSet<String>()
+    override suspend fun wasSent(session: String): Boolean = session in sessions
+
     override suspend fun send(request: SendRequest): MessageId {
         val chat = requireNotNull(db.value.conversations.firstOrNull { it.id == request.conversationId }) { "No such conversation" }
         val now = graph.clock.now()
@@ -244,6 +247,7 @@ internal class FakeComposer(private val graph: FakeAppGraph) : ComposerRepositor
             at = now + nextId, outgoing = true, state = state, simId = request.simId,
             sendAt = request.sendAt ?: (now + delayMs).takeIf { state == DeliveryState.HELD },
         )
+        request.session?.let(sessions::add)
         db.update { it.copy(messages = it.messages + message, drafts = if (request.fromDraft) it.drafts - chat.id else it.drafts) }
         when (state) {
             DeliveryState.HELD -> {

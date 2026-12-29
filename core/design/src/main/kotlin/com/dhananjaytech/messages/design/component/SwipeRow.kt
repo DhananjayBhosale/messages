@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -41,12 +42,12 @@ import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.dhananjaytech.messages.design.motion.AppMotion
 import com.dhananjaytech.messages.design.motion.Springs
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.readableOn
@@ -59,6 +60,12 @@ import kotlinx.coroutines.launch
 /** What a swipe does. With [removes] the row slides away; otherwise it springs back. */
 @Immutable
 data class SwipeAction(val label: String, val icon: ImageVector, val color: Color, val removes: Boolean = false, val onTrigger: () -> Unit)
+
+/** So long a removed row waits out of sight for its list to let it go. After that the action has failed, and it comes back. */
+private const val WaitsFor = 1_000L
+
+/** A removed row is gone in this time; a quick finger takes less. */
+private const val Leaves = 160
 
 /** A removed conversation carries its last displayed displacement through a Paging update. */
 @Stable
@@ -105,6 +112,7 @@ fun SwipeRow(right: SwipeAction?, left: SwipeAction?, modifier: Modifier = Modif
 
     fun home(velocity: Float) {
         moving?.cancel()
+        removed = null
         if (!motionNow.full) {
             offset.floatValue = 0f
             return
@@ -147,7 +155,13 @@ fun SwipeRow(right: SwipeAction?, left: SwipeAction?, modifier: Modifier = Modif
             .fillMaxWidth()
             .onSizeChanged { width = it.width }
             .semantics {
-                customActions = if (!enabled) emptyList() else listOfNotNull(right, left).map { action -> CustomAccessibilityAction(action.label) { action.onTrigger(); true } }
+                customActions = if (!enabled || removed != null) emptyList() else listOfNotNull(right, left).map { action -> CustomAccessibilityAction(action.label) { action.onTrigger(); true } }
+            }
+            // Its action has run already: what is left of the row opens nothing. The list under it can still be scrolled.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { if (removed != null && it.pressed != it.previousPressed) it.consume() }
+                }
             }
             .pointerInput(enabled && (right != null || left != null)) {
                 if (!enabled || rightNow == null && leftNow == null) return@pointerInput
@@ -166,9 +180,10 @@ fun SwipeRow(right: SwipeAction?, left: SwipeAction?, modifier: Modifier = Modif
                 }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    // Its action has run already. A touch on what is left of the row must not run it again.
+                    if (removed != null) return@awaitEachGesture
                     touching = true
                     if (showing) { moving?.cancel(); showing = false }
-                    removed = null
                     var lifted = false
                     val speed = VelocityTracker().apply { addPointerInputChange(down) }
                     // A row on its way home is taken at once.
@@ -200,8 +215,10 @@ fun SwipeRow(right: SwipeAction?, left: SwipeAction?, modifier: Modifier = Modif
                                 departing(operation)
                                 moving = scope.launch {
                                     val end = if (offset.floatValue > 0) width.toFloat() else -width.toFloat()
-                                    animate(offset.floatValue, end, animationSpec = motionNow.tween(AppMotion.Slow)) { x, _ -> offset.floatValue = x }
-                                    // If the row survived the departure, reverse immediately.
+                                    // The house curve starts 2.25 times as fast as it goes on average: this time goes on as fast as the finger.
+                                    val thrown = if (velocity * end > 0) (2250 * abs(end - offset.floatValue) / abs(velocity)).toInt() else Leaves
+                                    animate(offset.floatValue, end, animationSpec = motionNow.tween(thrown.coerceIn(80, Leaves))) { x, _ -> offset.floatValue = x }
+                                    delay(WaitsFor)
                                     home(0f)
                                 }
                             } else home(velocity)
@@ -212,8 +229,8 @@ fun SwipeRow(right: SwipeAction?, left: SwipeAction?, modifier: Modifier = Modif
             },
     ) {
         val action = if (side > 0) right else if (side < 0) left else null
-        if (action != null) SwipeBackground(action, side, { offset.floatValue }, armed || showing && demo?.onStart != null, Modifier.matchParentSize())
-        Box(Modifier.absoluteOffset { IntOffset(offset.floatValue.roundToInt(), 0) }) { content() }
+        if (action != null) SwipeBackground(action, side, { offset.floatValue }, armed || removed != null || showing && demo?.onStart != null, Modifier.matchParentSize())
+        Box(Modifier.absoluteOffset { IntOffset(offset.floatValue.roundToInt(), 0) }.then(if (removed != null) Modifier.clearAndSetSemantics { } else Modifier)) { content() }
     }
 }
 

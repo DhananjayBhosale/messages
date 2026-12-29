@@ -70,6 +70,7 @@ internal fun Cursor.toMms(recipients: List<String>, addresses: List<MmsAddress>,
     recipients = recipients,
     addresses = addresses,
     parts = parts,
+    delivered = int(Mms.MESSAGE_BOX) == Box.SENT && int(Mms.STATUS) == MMS_FETCHED,
 )
 
 internal fun MmsRecord.toValues(threadId: Long) = ContentValues().apply {
@@ -89,6 +90,7 @@ internal fun MmsRecord.toValues(threadId: Long) = ContentValues().apply {
     size?.let { put(Mms.MESSAGE_SIZE, it) }
     priority?.let { put(Mms.PRIORITY, it) }
     messageClass?.let { put(Mms.MESSAGE_CLASS, it) }
+    if (delivered && box == Box.SENT) put(Mms.STATUS, MMS_FETCHED)
     put(Mms.TEXT_ONLY, if (textOnly) 1 else 0)
     put(Mms.LOCKED, if (locked) 1 else 0)
     put(Mms.SUBSCRIPTION_ID, -1)

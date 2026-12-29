@@ -360,4 +360,6 @@
         <item quantity="one">%1$d on</item>
         <item quantity="other">%1$d on</item>
     </plurals>
+    <string name="look_expand">Expand preview</string>
+    <string name="look_collapse">Shrink preview</string>
 </resources>

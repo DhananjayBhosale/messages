@@ -90,7 +90,7 @@ internal class IntelData(private val read: (String) -> ByteArray) {
     /** The names of companies and shops, which are searched in the text with the word lists. */
     fun phrases(add: (phrase: String, tag: Tag, value: Int) -> Unit) {
         brands.forEachIndexed { i, b ->
-            if (b.sector in CLAIMED_SECTORS) (b.aliases + b.name.lowercase()).filter { it.length > 2 && it !in AMBIGUOUS }.forEach { add(it, Tag.BRAND_NAME, i) }
+            if (b.sector in CLAIMED_SECTORS || b.name in CLAIMED_SHOPS) (b.aliases + b.name.lowercase()).filter { it.length > 2 && it !in AMBIGUOUS }.forEach { add(it, Tag.BRAND_NAME, i) }
         }
         shops.forEachIndexed { i, shop -> shop.words.forEach { add(it, Tag.SHOP, i) } }
     }
@@ -182,6 +182,8 @@ internal class IntelData(private val read: (String) -> ByteArray) {
     companion object {
         /** Companies that fraud messages like to claim to be. Only these names are searched in the text. */
         private val CLAIMED_SECTORS = setOf("bank", "card", "wallet", "telecom", "power", "gas", "courier", "gov", "loan", "insurance", "shop", "media")
+        /** Shops that count as Health, and not as a shop, for the spending. */
+        private val CLAIMED_SHOPS = setOf("Lenskart")
         private val MASKS = mapOf('0' to 'O', '1' to 'I', '3' to 'E', '4' to 'A', '5' to 'S', '8' to 'B')
         private val PROTECTED = setOf("bank", "card", "wallet", "gov")
         private val AMBIGUOUS = setOf(

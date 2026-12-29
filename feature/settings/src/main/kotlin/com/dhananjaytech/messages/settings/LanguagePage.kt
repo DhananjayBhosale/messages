@@ -34,7 +34,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppCard
+import com.dhananjaytech.messages.design.component.AppSheet
 import com.dhananjaytech.messages.design.component.AppText
+import com.dhananjaytech.messages.design.component.Closer
 import com.dhananjaytech.messages.design.component.RadioRow
 import com.dhananjaytech.messages.design.component.SelectCircle
 import com.dhananjaytech.messages.design.component.TileTint
@@ -62,6 +64,16 @@ fun Context.inLanguage(language: AppLanguage?): Context {
     val locale = Locale.forLanguageTag("${language.tag}-IN-u-nu-latn")
     val changed = Configuration(resources.configuration).apply { setLocale(locale) }
     return LanguageContext(this, createConfigurationContext(changed).resources)
+}
+
+/** The dialog window otherwise supplies the phone language again inside the sheet. */
+@Composable
+internal fun LocalizedSheet(onDismiss: () -> Unit, title: String, content: @Composable (Closer) -> Unit) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    AppSheet(onDismiss, title = title) { closer ->
+        CompositionLocalProvider(LocalContext provides context, LocalConfiguration provides configuration) { content(closer) }
+    }
 }
 
 /** Shows [content] in [language]. A change switches every text at once, without a restart of the screen. */

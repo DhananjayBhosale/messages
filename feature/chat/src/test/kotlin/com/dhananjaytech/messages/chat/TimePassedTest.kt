@@ -24,7 +24,7 @@ class TimePassedTest : Stage() {
     private fun chooseTime() {
         await("Attach")
         tap("Attach")
-        tap("Schedule")
+        tap("Schedule send")
         await("Use this time")
         tap("Use this time")
         await("Send now instead")
@@ -39,7 +39,7 @@ class TimePassedTest : Stage() {
         graph.clock.time += 30 * 24 * hour
         type("Happy birthday!")
         tap("Schedule")
-        await("That time has passed")
+        await("That time has passed, Airtel")
         shoot("chat_time_passed")
         assertEquals("nothing went out", emptyList<Any>(), graph.own())
         assertEquals(null, graph.undo.pending.value)
@@ -74,7 +74,7 @@ class TimePassedTest : Stage() {
         show { NewMessageScreen(graph, freshNav, to = listOf("+91 90000 00042"), body = "See you there") }
         await("Attach")
         tap("Attach")
-        tap("Schedule")
+        tap("Schedule send")
         await("Previous month")
         tap("Send ", part = true)
         await("Send with")

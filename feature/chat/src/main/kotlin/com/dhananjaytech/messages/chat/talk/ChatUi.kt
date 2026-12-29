@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,7 +64,8 @@ internal fun ChatUi.hidesAmounts(message: Message): Boolean = hideAmounts && !me
 /** What can be done with one message. */
 @Stable
 internal class MessageActions(
-    val hold: (Message, Rect) -> Unit,
+    /** With the place of the bubble on the screen, null when it is not there any more. */
+    val hold: (Message, () -> Rect?) -> Unit,
     val open: (MessageId) -> Unit,
     val link: (Message, TextLink) -> Unit,
     val part: (Message, MessagePart) -> Unit,
@@ -81,7 +83,10 @@ internal class MessageActions(
     /** The chosen messages, or null while nothing is being chosen. */
     val picked: () -> Set<MessageId>?,
     val pick: (Message) -> Unit,
-)
+) {
+    /** How many lines unfold or fold under a bubble because the user asked for it. The bubbles above go with it at once then. */
+    var unfolding by mutableIntStateOf(0)
+}
 
 /** The words of a message as the chat shows them. "Hide amounts" also covers the amounts in what a company writes. */
 @Composable

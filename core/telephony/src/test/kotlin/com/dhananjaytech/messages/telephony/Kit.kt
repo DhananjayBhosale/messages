@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Looper
 import android.provider.Settings
 import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import com.dhananjaytech.messages.fake.FakeAppGraph
 import com.dhananjaytech.messages.fake.FakeData
 import com.dhananjaytech.messages.intel.ModelReading
@@ -62,6 +63,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowAlarmManager
 import org.robolectric.shadows.ShadowSubscriptionManager
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowTelephony
 import java.util.concurrent.CountDownLatch
 import kotlin.test.assertTrue
@@ -142,6 +144,7 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
     val chats = MutableStateFlow<Map<ConversationId, Conversation>>(emptyMap())
     val indexed = java.util.concurrent.ConcurrentHashMap<MessageId, Message>()
     override val binned = kotlinx.coroutines.flow.MutableSharedFlow<List<StoredRef>>()
+    override val restored = kotlinx.coroutines.flow.MutableSharedFlow<List<StoredRef>>()
     /** Closed until the test opens a part. */
     override val lock = object : LockRepository {
         override val unlocked = MutableStateFlow(false)
@@ -177,7 +180,8 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
         val address = if (ref.store == Store.MMS) store.rows("addr", "msg_id=${ref.id} AND type=137").first()["address"]!! else row["address"]!!
         val body = if (ref.store == Store.MMS) store.rows("part", "mid=${ref.id} AND ct='text/plain'").firstOrNull()?.get("text").orEmpty() else row["body"].orEmpty()
         val at = row["date"]!!.toLong() * if (ref.store == Store.MMS) 1000 else 1
-        return sort(messageId(ref), address, body, at, row["sub_id"]?.toInt(), model = read[ref])
+        val arrival = sort(messageId(ref), address, body, at, row["sub_id"]?.toInt(), model = read[ref])
+        return arrival.copy(message = arrival.message.copy(read = row["read"] == "1"))
     }
 
     fun sort(id: MessageId, address: String, body: String, at: Long, sub: Int?, keep: Boolean = true, model: ModelReading? = null): Arrival {
@@ -209,6 +213,12 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
     @Volatile var knows: suspend (String) -> Conversation? = { address -> chats.value.values.firstOrNull { it.participants.singleOrNull()?.address == address } }
     override suspend fun known(address: String) = knows(address)
 
+    /** The numbers of a chat, as it was filed. */
+    @Volatile var filed: (Conversation) -> List<String> = { emptyList() }
+    override fun filedAs(chat: ConversationId) = chats.value[chat]?.let(filed).orEmpty()
+
+    /** The chat that these people have already, though it was written in another way. */
+    @Volatile var files: (List<String>) -> Conversation? = { null }
     /** Runs when the chat of these people is looked up; it may be slow. */
     @Volatile var finding: suspend () -> Unit = {}
     /** Runs when the index hears about a message; it may be slow. */
@@ -224,7 +234,7 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
     override val conversations: ConversationRepository = object : ConversationRepository by graph.conversations {
         override fun conversation(id: ConversationId) = chats.map { it[id] }
         override suspend fun apply(ids: Set<ConversationId>, action: ConversationAction) { chatActions += ids to action }
-        override suspend fun findOrCreate(recipients: List<String>) = finding().let { if (recipients.size == 1) person(recipients[0]) else group(*recipients.toTypedArray()) }.id
+        override suspend fun findOrCreate(recipients: List<String>) = finding().let { files(recipients) ?: if (recipients.size == 1) person(recipients[0]) else group(*recipients.toTypedArray()) }.id
     }
     @Volatile var readingMessage: () -> Unit = {}
     override val messages: MessageRepository = object : MessageRepository by graph.messages {
@@ -257,6 +267,7 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
         drafts.value = if (draft == null) drafts.value - id else drafts.value + (id to draft)
         afterDraft()
     }
+    override suspend fun draftFiles() = drafts.value.values.flatMapTo(HashSet()) { draft -> draft.attachments.map { it.uri } }
     /** How long "Undo" was offered. */
     @Volatile var undoMs = 0L
     override fun offerSendUndo(windowMs: Long, undo: suspend () -> Unit) { undoMs = windowMs; this.undo = undo }
@@ -287,6 +298,7 @@ class Phone {
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
         bootCount = 1
         sims(1 to "Airtel", 2 to "Jio")
+        shadowOf(app.getSystemService(TelephonyManager::class.java)).setSimCountryIso("in")
         start()
     }
 
@@ -294,6 +306,14 @@ class Phone {
         val list = sims.mapIndexed { slot, (id, name) -> ShadowSubscriptionManager.SubscriptionInfoBuilder.newBuilder().setId(id).setSimSlotIndex(slot).setCarrierName(name).setDisplayName(name).buildSubscriptionInfo() }
         shadowOf(app.getSystemService(SubscriptionManager::class.java)).setActiveSubscriptionInfoList(list)
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** The SIM [sub] is from this country, and its own number is [number]. */
+    fun simFrom(sub: Int, country: String, number: String? = null) {
+        // Robolectric keeps the countries by the SIM that the manager is for.
+        val own = Shadow.newInstance(TelephonyManager::class.java, arrayOf(Context::class.java, Int::class.javaPrimitiveType), arrayOf(app, sub))
+        shadowOf(own).run { setSimCountryIso(country); setLine1Number(number) }
+        shadowOf(app.getSystemService(TelephonyManager::class.java)).setTelephonyManagerForSubscriptionId(sub, own)
     }
 
     /** A new process. The one before it is dead. */

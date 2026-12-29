@@ -67,14 +67,15 @@ class Buttons(
         when (press.button) {
             // The code is copied, so its notification has done its work.
             Button.COPY -> { notifier.cancel(press); markRead(press.refs) }
-            Button.READ -> { markRead(press.refs); notifier.cancel(press) }
+            Button.READ -> { markRead(press.refs); notifier.cancelIfRead(press) }
             Button.REPLY -> {
                 val answer = text?.trim()?.ifEmpty { null } ?: return
+                val operation = "reply:${press.nonce}:${UUID.nameUUIDFromBytes(answer.toByteArray())}"
                 try {
-                    reply(press, answer, "reply:${press.nonce}:${UUID.nameUUIDFromBytes(answer.toByteArray())}")
+                    reply(press, answer, operation)
                 } catch (e: Exception) {
                     if (e !is SQLException && e !is NoRoomException) throw e
-                    return notifier.notKept(press.recipients, answer, press.conversation, press)
+                    return notifier.notKept(press.recipients, answer, press.conversation, press, operation)
                 }
                 notifier.replied(press, answer)
                 markRead(press.refs)
@@ -110,7 +111,7 @@ class Buttons(
 
     private suspend fun organise(press: ButtonPress, action: ConversationAction) {
         ports?.conversations?.apply(setOf(press.conversation ?: return), action) ?: return
-        markRead(press.refs)
+        if (action != ConversationAction.BLOCK || notifier.allowed(press.copy(button = Button.READ))) markRead(press.refs)
         // Nothing of a blocked sender stays.
         if (action == ConversationAction.BLOCK) notifier.cancel(press.tag) else notifier.cancel(press)
     }

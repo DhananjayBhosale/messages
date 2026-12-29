@@ -12,6 +12,8 @@ import com.dhananjaytech.messages.chat.common.forwarded
 import com.dhananjaytech.messages.chat.common.isPayment
 import com.dhananjaytech.messages.chat.common.quietly
 import com.dhananjaytech.messages.chat.common.words
+import com.dhananjaytech.messages.chat.write.SharedFiles
+import com.dhananjaytech.messages.chat.write.copyOutboxFiles
 import com.dhananjaytech.messages.chat.talk.report
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.Money
@@ -71,15 +73,16 @@ internal data class DetailState(val message: Message, val chat: Conversation?, v
                 base.copy(amount = it.amount, incoming = it.incoming, counterparty = it.counterparty ?: base.counterparty, at = it.at, spendCategory = it.spendCategory, status = it.status,
                     directionSure = it.directionSure || correction?.incoming != null)
             } ?: base
-            is Detail.Bill -> (reminder?.let { base.copy(amount = it.amount ?: base.amount, minimumDue = it.minimumDue ?: base.minimumDue, dueAt = it.at ?: base.dueAt, paid = base.paid || it.done) } ?: base).let { if (spend == null) it else it.copy(spendCategory = spend) }
-            is Detail.Parcel -> if (reminder?.done == true) base.copy(stage = Detail.Parcel.Stage.DELIVERED) else base
+            is Detail.Bill -> (reminder?.let { base.copy(amount = it.amount ?: base.amount, minimumDue = it.minimumDue ?: base.minimumDue, dueAt = it.at ?: base.dueAt, paid = base.paid || it.settled) } ?: base).let { if (spend == null) it else it.copy(spendCategory = spend) }
+            // A parcel that went back is settled too, but nobody received it.
+            is Detail.Parcel -> if (reminder?.settled == true && base.stage != Detail.Parcel.Stage.RETURNED) base.copy(stage = Detail.Parcel.Stage.DELIVERED) else base
             else -> base
         }
     }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class DetailModel(private val graph: AppGraph, val id: MessageId) : ViewModel() {
+internal class DetailModel(private val graph: AppGraph, val id: MessageId, private val shared: SharedFiles? = null) : ViewModel() {
     /** Null while it is read; a value of null means the message is gone. */
     val state: StateFlow<Loaded<DetailState?>?> = graph.messages.message(id).flatMapLatest { message ->
         if (message == null) return@flatMapLatest flowOf(Loaded(null))
@@ -137,7 +140,9 @@ internal class DetailModel(private val graph: AppGraph, val id: MessageId) : Vie
     fun forward(to: List<String>, group: ConversationId?, open: (ConversationId) -> Unit) = act {
         val message = now?.message ?: return@act
         val chat = group ?: graph.conversations.findOrCreate(to)
-        graph.addToDraft(chat, listOf(message).forwarded(graph.settings.settings.value.sending.signature))
+        val words = listOf(message).forwarded(graph.settings.settings.value.sending.signature).copyOutboxFiles(shared)
+            ?: run { problem = R.string.chat_file_problem; return@act }
+        graph.addToDraft(chat, words)
         open(chat)
     }
 
@@ -157,7 +162,8 @@ internal class DetailModel(private val graph: AppGraph, val id: MessageId) : Vie
             is Detail.Transaction -> graph.money.correct(id, Correction(spendCategory = key), remember)
             is Detail.Bill -> {
                 graph.money.setSpendCategory(id, key)
-                if (state.reminder != null) graph.reminders.save(state.asReminder(detail.copy(spendCategory = key)))
+                // Only the category: the title, the day and the alerts can be the user's own.
+                state.reminder?.let { graph.reminders.save(it.copy(detail = (it.detail as? Detail.Bill ?: detail).copy(spendCategory = key))) }
             }
             else -> graph.money.setSpendCategory(id, key)
         }
@@ -172,8 +178,11 @@ internal class DetailModel(private val graph: AppGraph, val id: MessageId) : Vie
         graph.reminders.setDone(reminder, done)
     }
 
+    /** What the user left alone in the sheet stays as the reminder has it: they can have changed it there. */
     private fun DetailState.asReminder(detail: Detail): Reminder {
         val old = reminder
+        val was = this.detail
+        fun <T> own(of: (Detail?) -> T, theirs: (Reminder) -> T): T = if (old != null && of(detail) == of(was)) theirs(old) else of(detail)
         val kind = when (detail) {
             is Detail.Bill -> ReminderKind.BILL
             is Detail.Trip -> when (detail.mode) {
@@ -184,25 +193,38 @@ internal class DetailModel(private val graph: AppGraph, val id: MessageId) : Vie
             is Detail.Parcel -> ReminderKind.PARCEL
             else -> ReminderKind.EVENT
         }
-        val title = when (detail) {
-            is Detail.Bill -> detail.biller
-            is Detail.Trip -> listOfNotNull(detail.from, detail.to).joinToString(" → ").takeIf { it.isNotEmpty() } ?: detail.name
-            is Detail.Parcel -> detail.item
-            is Detail.Event -> detail.title
-            else -> null
-        } ?: old?.title ?: chat?.title ?: message.address
-        val at = when (detail) {
-            is Detail.Bill -> detail.dueAt
-            is Detail.Trip -> detail.departsAt
-            is Detail.Parcel -> detail.expectedAt
-            is Detail.Event -> detail.at
-            else -> null
-        }
-        val amount: Money? = (detail as? Detail.Bill)?.amount
+        val title = own({ it?.heading }) { it.title } ?: old?.title ?: chat?.title ?: message.address
+        val at = own({ it?.moment }) { it.at }
+        val amount = own({ (it as? Detail.Bill)?.amount }) { it.amount }
+        val minimum = own({ (it as? Detail.Bill)?.minimumDue }) { it.minimumDue }
         val day = detail is Detail.Bill
+        // A visit or a journey that had only a day has a time now, or the other way round.
+        val onlyDay = when (detail) {
+            is Detail.Trip -> at == null || detail.dayOnly
+            is Detail.Event -> at == null || detail.dayOnly
+            else -> null
+        }.takeUnless { old != null && at == old.at && detail.hasNoTime == this.detail.hasNoTime }
         return (old ?: Reminder(ReminderId(""), kind, title, at, allDay = day, alerts = listOf(ReminderAlert(if (day) 1 else 0, 9 * 60, automatic = true)), sourceMessageId = message.id))
-            .copy(title = title, at = at, allDay = old?.allDay ?: day, amount = amount ?: old?.amount, minimumDue = (detail as? Detail.Bill)?.minimumDue ?: old?.minimumDue, detail = detail)
+            .copy(title = title, at = at, allDay = onlyDay ?: old?.allDay ?: day, amount = amount ?: old?.amount, minimumDue = minimum ?: old?.minimumDue, detail = detail)
     }
+
+    private val Detail.heading: String? get() = when (this) {
+        is Detail.Bill -> biller
+        is Detail.Trip -> listOfNotNull(from, to).joinToString(" → ").takeIf { it.isNotEmpty() } ?: name
+        is Detail.Parcel -> item
+        is Detail.Event -> title
+        else -> null
+    }
+
+    private val Detail.moment: Long? get() = when (this) {
+        is Detail.Bill -> dueAt
+        is Detail.Trip -> departsAt
+        is Detail.Parcel -> expectedAt
+        is Detail.Event -> at
+        else -> null
+    }
+
+    private val Detail?.hasNoTime get() = this is Detail.Trip && dayOnly || this is Detail.Event && dayOnly
 
     // ---------- scam ----------
 

@@ -22,8 +22,10 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +35,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -68,6 +71,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import com.dhananjaytech.messages.design.motion.AppMotion
 import com.dhananjaytech.messages.design.motion.Springs
 import com.dhananjaytech.messages.design.motion.catches
 import com.dhananjaytech.messages.design.text.asTextSize
@@ -264,7 +268,7 @@ fun SimSwitch(allLabel: String, sims: List<SimStyle>, selected: Int, onSelect: (
                         // On its own colour the mark is written in the ink of the name.
                         if (sim != null) SimMark { if (on) ink else if (colors.isDark) colors.tones(sim.color).ink else sim.color }
                         val style = AppTheme.type.label.capped(maxText)
-                        if (sim == null) AppText(allLabel, style = style, color = ink, maxLines = 1) else SimName(sim, ink, style)
+                        if (sim == null) WholeWords(allLabel, style, { ink }) else SimName(sim, ink, style)
                     }
                 }
             }
@@ -353,6 +357,29 @@ class RailState {
     internal var rail: LayoutCoordinates? = null
     internal val landed = mutableStateMapOf<String, Int>()
 
+    /** Where the pill stands now, with its colour. */
+    internal var pill: Pair<Rect, Color>? = null
+
+    /** The place that the pill comes from while it goes to a tab that is not the next one, and how much of the way is done. */
+    internal var from by mutableStateOf<Pair<Rect, Color>?>(null)
+        private set
+    internal val way = Animatable(1f)
+
+    /** The pager [jump]s to a tab that is not the next one. The pill goes there in one move, from where it is. */
+    suspend fun leap(motion: AppMotion, jump: suspend () -> Unit) {
+        val start = pill
+        if (!motion.full || start == null) return jump()
+        way.snapTo(0f)
+        from = start
+        try {
+            jump()
+            way.animateTo(1f, motion.tween(AppMotion.Slow))
+        } finally {
+            // Not when a new leap has taken over.
+            if (from === start) from = null
+        }
+    }
+
     /** The middle of a tab in the root. For a tab that is scrolled away it is the nearer end of the rail. */
     fun centre(id: String): Offset? {
         val seen = rail?.takeIf { it.isAttached }?.boundsInRoot() ?: return null
@@ -411,7 +438,7 @@ fun CategoryRail(
     val places = remember { mutableStateMapOf<Int, Rect>() }
     val currentPosition by rememberUpdatedState(position)
     val last = tabs.lastIndex
-    fun pill(): Pair<Rect, Float>? {
+    fun pill(): Pair<Rect, Color>? {
         val p = currentPosition().coerceIn(0f, last.coerceAtLeast(0).toFloat())
         val i = p.toInt().coerceAtMost((last - 1).coerceAtLeast(0))
         val a = places[i] ?: return null
@@ -420,7 +447,10 @@ fun CategoryRail(
         val stretch = (sin(PI * f) * 14).toFloat()
         val left = a.left + (b.left - a.left) * f - stretch / 2
         val width = a.width + (b.width - a.width) * f + stretch
-        return Rect(left, a.top, left + width, a.bottom) to p
+        val here = Rect(left, a.top, left + width, a.bottom)
+        val hue = lerp(tabs[i].color, tabs[(i + 1).coerceAtMost(last)].color, f)
+        val (start, colour) = state.from ?: return here to hue
+        return lerp(start, here, state.way.value) to lerp(colour, hue, state.way.value)
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     LaunchedEffect(tabs.size, rtl) {
@@ -439,9 +469,7 @@ fun CategoryRail(
                 .horizontalScroll(scroll)
                 .padding(horizontal = 12.dp)
                 .drawBehind {
-                    val (m, p) = pill() ?: return@drawBehind
-                    val i = p.toInt().coerceIn(0, last)
-                    val hue = lerp(tabs[i].color, tabs[(i + 1).coerceAtMost(last)].color, p - i)
+                    val (m, hue) = pill()?.also { state.pill = it } ?: return@drawBehind
                     val inset = 8.dp.toPx()
                     val r = CornerRadius(16.dp.toPx())
                     val box = Size(m.width, m.height - 2 * inset)

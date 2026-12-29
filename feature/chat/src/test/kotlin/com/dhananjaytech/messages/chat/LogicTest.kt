@@ -12,6 +12,7 @@ import com.dhananjaytech.messages.chat.text.parseAmount
 import com.dhananjaytech.messages.chat.text.text
 import com.dhananjaytech.messages.chat.text.typed
 import com.dhananjaytech.messages.chat.talk.places
+import com.dhananjaytech.messages.chat.talk.replies
 import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.model.settings.CodeGrouping
 import java.time.ZoneId
@@ -28,6 +29,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class LogicTest {
+    /** Settings lets the user write as many as wanted. */
+    @Test fun everyReplyOfTheUserIsThere() {
+        val own = List(9) { "Own $it" }
+        assertEquals(own, replies(own, listOf("Yes")))
+        assertEquals(listOf("Yes", "No"), replies(listOf("Yes"), listOf("Yes", "No", "No")))
+        assertEquals(8, replies(own.take(3), List(9) { "$it" }).size)
+    }
+
     private fun links(text: String) = findLinks(text).map { it.kind to text.substring(it.range) }
 
     @Test fun linksEndWhereTheSentenceEnds() {
@@ -43,6 +52,9 @@ class LogicTest {
 
     @Test fun theRealSiteOfALinkIsShown() {
         assertEquals("evil.example", hostOf("https://hdfcbank.com@evil.example/login"))
+        for (trick in listOf("""https://evil.example\@hdfcbank.com/kyc""", """https://evil.example\.hdfcbank.com""", "https://evil.example?@hdfcbank.com", "https://evil.example#@hdfcbank.com", "https://evil.example/@hdfcbank.com", "www.evil.example/?next=https://hdfcbank.com/kyc"))
+            assertEquals(trick, "evil.example", findLinks("Update now $trick").first { it.kind == LinkKind.WEB }.host!!.removePrefix("www."))
+        assertEquals("https://http.evil.com/kyc", findLinks("http.evil.com/kyc").single().target)
         assertTrue(hostOf("https://hdfcbаnk.com/")!!.startsWith("xn--"))
         assertNull(hostOf("https://localhost"))
     }

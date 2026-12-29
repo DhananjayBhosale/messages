@@ -13,9 +13,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.design.component.AppIcon
 import com.dhananjaytech.messages.design.component.AppText
+import com.dhananjaytech.messages.design.component.WholeWords
 import com.dhananjaytech.messages.design.component.tap
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
@@ -44,7 +46,7 @@ internal fun RowScope.Place(icon: ImageVector, name: String, count: Int, onClick
         Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally,
     ) {
         AppIcon(icon, size = 21.dp, tint = colors.inkSoft)
-        AppText(name, style = AppTheme.type.section, color = colors.inkSoft, maxLines = 1)
+        WholeWords(name, AppTheme.type.section.copy(textAlign = TextAlign.Center), { colors.inkSoft }, maxLines = if (AppTheme.bigText) 2 else 1)
         AppText(count.toString(), style = AppTheme.type.section, color = colors.ink, maxLines = 1)
     }
 }

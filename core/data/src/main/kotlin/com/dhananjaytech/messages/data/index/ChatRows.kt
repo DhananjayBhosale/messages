@@ -8,6 +8,7 @@ import com.dhananjaytech.messages.data.db.DraftRow
 import com.dhananjaytech.messages.data.db.GroupCount
 import com.dhananjaytech.messages.data.db.MessageRow
 import com.dhananjaytech.messages.data.db.MessagesDb
+import com.dhananjaytech.messages.data.db.MetaRow
 import com.dhananjaytech.messages.data.db.SimKey
 import com.dhananjaytech.messages.data.db.SortInput
 import com.dhananjaytech.messages.data.db.UnreadOf
@@ -58,6 +59,7 @@ internal class ChatRows(db: MessagesDb, private val senders: Senders, private va
     /** Returns the chats that took over the pin, archive or draft of one that is empty now: they are worked out after it. */
     private suspend fun count(ids: List<String>, placed: Boolean): List<String> {
         val groups = messages.groups(ids).groupBy { it.id }
+        val since = groups.filterValues { all -> all.any { it.binned } }.keys.let { if (it.isEmpty()) emptyMap() else messages.binnedSince(it.toList()).associate { one -> (one.conversation to one.sim) to one.since } }
         val old = conversations.rows(ids).groupBy { it.id }
         val states = user.states(ids).associateByTo(HashMap()) { it.conversation }
         val drafts = user.drafts(ids).associateBy { it.conversation }
@@ -69,11 +71,17 @@ internal class ChatRows(db: MessagesDb, private val senders: Senders, private va
             // A draft that found no other place keeps its chat.
             id in drafts && heir?.draftToo != true
         }
-        for (id in here) if (id !in old && id !in states && startsMuted(id) && user.state(id) == null) ChatState(id, Senders.chatOf(id), muted = true).let { user.put(it); states[id] = it }
+        for (id in here) if (id !in old && id !in states) {
+            val from = mutedFrom(id) ?: continue
+            if (user.state(id) != null) continue
+            val state = ChatState(id, Senders.chatOf(id), muted = true)
+            user.put(state)
+            user.put(MetaRow("mutedFrom:$id", from))
+            states[id] = state
+        }
         val wrote = messages.senders(here).groupBy({ it.conversation }, { it.address })
         val moved = here.associateWith { id -> states[id]?.movedTo?.takeIf { categories.exists(it) } }
         val newest = newestIncoming(here.filter { id -> Senders.isOneChat(id) && moved[id] == null && groups[id].orEmpty().any { !it.binned && it.heardAt != null } }).associateBy { it.conversation }
-        val binnedAt = groups.values.flatten().filter { it.binned }.map { it.lastRow }.chunked(500).flatMap { messages.binnedAt(it) }.associate { it.row to it.binnedAt }
         val places = Places()
         val out = ArrayList<ConversationRow>()
         for (id in here) {
@@ -82,7 +90,9 @@ internal class ChatRows(db: MessagesDb, private val senders: Senders, private va
             val chat = Senders.chatOf(id)
             val own = groups[id].orEmpty()
             val from = wrote[id].orEmpty().take(MOST)
-            val people = if (Senders.isGroup(chat)) groupPeople(chat, state) else listOfNotNull(from.firstOrNull() ?: messages.newestAddress(id) ?: stringsOf(state?.recipients).firstOrNull())
+            // A draft can outlive the last message of its chat: then the row before, or the id, still says who it is.
+            val people = (if (Senders.isGroup(chat)) groupPeople(chat, state) else listOfNotNull(from.firstOrNull() ?: messages.newestAddress(id) ?: stringsOf(state?.recipients).firstOrNull()))
+                .ifEmpty { stringsOf(old[id]?.firstOrNull()?.participants) }.ifEmpty { Senders.filedAs(id) }
             val sent = own.any { it.sent > 0 }
             val category = if (!Senders.isOneChat(chat)) Senders.tabOf(id) else {
                 val last = newest[id]
@@ -104,9 +114,9 @@ internal class ChatRows(db: MessagesDb, private val senders: Senders, private va
             )
             for ((binned, sims) in own.groupBy { it.binned }) {
                 val last = sims.maxWith(compareBy(GroupCount::lastAt, GroupCount::lastRow))
-                val side = base.copy(binned = binned, lastBinnedAt = if (binned) binnedAt[last.lastRow] else null)
+                val side = base.copy(binned = binned, lastBinnedAt = if (binned) sims.mapNotNull { since[id to it.sim] }.minOrNull() else null)
                 out += side.copy(lastRow = last.lastRow, lastAt = last.lastAt, unread = if (binned) 0 else sims.sumOf { it.unread }, total = sims.sumOf { it.total })
-                for (one in sims) out += side.copy(sim = one.sim, lastRow = one.lastRow, lastAt = one.lastAt, lastBinnedAt = if (binned) binnedAt[one.lastRow] else null, unread = if (binned) 0 else one.unread, total = one.total)
+                for (one in sims) out += side.copy(sim = one.sim, lastRow = one.lastRow, lastAt = one.lastAt, lastBinnedAt = if (binned) since[id to one.sim] else null, unread = if (binned) 0 else one.unread, total = one.total)
             }
             if (draft != null && own.none { !it.binned }) out += base
         }
@@ -116,9 +126,13 @@ internal class ChatRows(db: MessagesDb, private val senders: Senders, private va
     }
 
     /** A new chat in Health or Food is as quiet as the chat its messages would be in without this tab. [from] = the tabs of its messages. */
-    suspend fun startsMuted(id: String, from: List<String>? = null): Boolean {
-        if (Senders.isOneChat(id) || Senders.tabOf(id) !in categories.topics()) return false
-        return (from ?: messages.fallbacksOf(id)).any { user.state(Senders.conversation(Senders.chatOf(id), it))?.muted == true }
+    suspend fun startsMuted(id: String, from: List<String>? = null) = mutedFrom(id, from) != null
+
+    private suspend fun mutedFrom(id: String, from: List<String>? = null): String? {
+        if (Senders.isOneChat(id) || Senders.tabOf(id) !in categories.topics()) return null
+        return (from ?: messages.fallbacksOf(id)).firstNotNullOfOrNull {
+            Senders.conversation(Senders.chatOf(id), it).takeIf { before -> user.state(before)?.muted == true }
+        }
     }
 
     /** Before the list of chats is made again: one that the user hears beside a muted one is not new. */
@@ -131,9 +145,15 @@ internal class ChatRows(db: MessagesDb, private val senders: Senders, private va
 
     private suspend fun heir(id: String, state: ChatState?, draft: DraftRow?): Heir? {
         val next = renamed[id]?.lastOrNull() ?: return null
-        val takesState = state != null && user.state(next) == null
+        val there = if (state == null) null else user.state(next)
+        val takesState = state != null && (there == null || there == ChatState(next, Senders.chatOf(next), muted = true) && user.meta("mutedFrom:$next") == id)
         val takesDraft = draft != null && user.draft(next) == null
-        if (takesState) { user.put(state!!.copy(conversation = next, chat = Senders.chatOf(next))); user.removeState(id) }
+        if (takesState) {
+            user.put(state.copy(conversation = next, chat = Senders.chatOf(next)))
+            user.removeState(id)
+            user.removeMeta("mutedFrom:$next")
+            user.removeMeta("mutedFrom:$id")
+        }
         if (takesDraft) { user.put(draft!!.copy(conversation = next)); user.removeDraft(id) }
         return if (takesState || takesDraft) Heir(next, takesDraft) else null
     }

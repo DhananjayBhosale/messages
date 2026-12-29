@@ -46,6 +46,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.dhananjaytech.messages.design.component.RailState
 import com.dhananjaytech.messages.design.component.SwipeAction
 import com.dhananjaytech.messages.design.component.SwipeDemo
 import com.dhananjaytech.messages.design.component.SwipeDeparture
@@ -650,7 +651,7 @@ class ReviewTest : Stage() {
             HorizontalPager(pager) { Box(Modifier.size(100.dp)) }
         }
         rule.mainClock.autoAdvance = false
-        rule.runOnIdle { scope.launch { pager.go(5, AppMotion(MotionLevel.Full, 1f), androidx.compose.animation.core.Animatable(1f)) } }
+        rule.runOnIdle { scope.launch { pager.go(5, AppMotion(MotionLevel.Full, 1f), androidx.compose.animation.core.Animatable(1f), RailState()) } }
         repeat(22) {
             rule.mainClock.advanceTimeByFrame()
             rule.runOnIdle { assertTrue(pager.layoutInfo.visiblePagesInfo.all { it.index == 0 || it.index == 5 }) }
@@ -680,7 +681,7 @@ class ReviewTest : Stage() {
             rule.runOnIdle { checkNotNull(operation).reverse() }
             rule.mainClock.advanceTimeBy(96)
             assertTrue(x() <= before + 1f)
-            rule.mainClock.advanceTimeBy(320)
+            rule.mainClock.advanceTimeBy(480)
             assertEquals(0f, x(), 0.5f)
         }
         assertEquals(4, actions)

@@ -22,7 +22,7 @@ internal object Loose {
         val clock = day?.let { m.time.timeFor(it) } ?: m.time.times.firstOrNull()
         val at = if (day == null && clock == null) null else if (clock == null) m.time.dayOf(day!!.date) else m.time.moment(day, clock)
         val seats = m.hits.all(Tag.SEAT_WORD).firstNotNullOfOrNull { h -> Seats.after(m, h.end).ifEmpty { null } } ?: emptyList()
-        return Detail.Event(null, m.sender.brand?.name, at, seats, null, dayOnly = clock == null, dayGuessed = day == null && clock != null, type = EventType.of(m, seats.isNotEmpty()))
+        return Detail.Event(null, m.sender.brand?.name, at, seats, Readers.events.bookingReference(m), dayOnly = clock == null, dayGuessed = day == null && clock != null, type = EventType.of(m, seats.isNotEmpty()))
     }
 
     fun parcel(m: Message): Detail.Parcel {

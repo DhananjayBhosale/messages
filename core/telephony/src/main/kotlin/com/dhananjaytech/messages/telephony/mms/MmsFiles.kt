@@ -36,13 +36,16 @@ class MmsFiles(private val context: Context) {
 
     fun deleteAll(message: String) { folder.listFiles { file -> file.name.startsWith(message) }?.forEach { it.delete() } }
 
-    /** [inUse] = message files that are still needed. Others stay for some time: a draft may show their pictures. */
-    fun clean(inUse: Set<String>, now: Long) {
+    /** The time after which [clean] may take the files of this message starts again. */
+    fun renew(message: String, now: Long) = pictures(message).forEach { it.setLastModified(now) }
+
+    /** [inUse] = message files that are still needed. Others stay for some time. [shown] = addresses of files in drafts: those stay. */
+    fun clean(inUse: Set<String>, now: Long, shown: Set<String> = emptySet()) {
         val names = inUse.map { it.substringBefore('.') }
         val incoming by lazy {
             runCatching { TelephonyDb.of(context).readableDatabase.rows("SELECT id FROM incoming WHERE kind='MMS' AND step<>'DONE'") { "in-${it.getLong(0)}.pdu" }.toSet() }.getOrNull()
         }
-        folder.listFiles()?.filter { file -> now - file.lastModified() > KEEP && names.none { file.name.startsWith(it) } }?.forEach {
+        folder.listFiles()?.filter { file -> now - file.lastModified() > KEEP && names.none { file.name.startsWith(it) } && uri(file).toString() !in shown }?.forEach {
             if (!it.name.startsWith("in-") || incoming?.contains(it.name) == false) it.delete()
         }
     }

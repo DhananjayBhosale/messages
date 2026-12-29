@@ -61,9 +61,10 @@ internal fun PersonSheet(model: SearchModel, onDismiss: () -> Unit) {
         SearchField(name, { name = it; model.ask(it) }, stringResource(DesignR.string.common_name_or_number), Modifier.fillMaxWidth().padding(bottom = 10.dp))
         AppCard(Modifier.weight(1f, fill = false)) {
             LazyColumn {
-                items(people.size, { people[it].id.value }) { n ->
-                    val row = LocalLocks.current.row(people[n])
-                    SettingRow(row.title, leading = { PictureTile(row.picture, 36.dp) }, divider = n > 0, arrow = false, onClick = { model.change { it.copy(person = row.id to row.title) }; closer.close { } })
+                items(people.size, { people[it].row.id.value }) { n ->
+                    val person = people[n]
+                    val row = LocalLocks.current.row(person.row)
+                    SettingRow(row.title, leading = { PictureTile(row.picture, 36.dp) }, divider = n > 0, arrow = false, onClick = { model.change { it.copy(person = PersonFilter(row.id, row.title, person.groupKey)) }; closer.close { } })
                 }
                 if (people.isEmpty()) item { AppText(stringResource(DesignR.string.common_nothing_found), Modifier.padding(18.dp), AppTheme.type.body, AppTheme.colors.inkSoft) }
             }

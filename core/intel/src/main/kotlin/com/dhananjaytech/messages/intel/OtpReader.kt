@@ -28,7 +28,7 @@ internal class OtpReader {
         var second = 0
         val free = ArrayList<String>(2)
         fun consider(start: Int, end: Int, code: String, isPlain: Boolean) {
-            if (isTaken(m, start, end)) return
+            if (isTaken(m, start, end) || isTime(m, end)) return
             var score = 0
             val lead = m.before(start, 24)
             for (w in strong) score = maxOf(score, near(m, w, start, end, 8))
@@ -70,7 +70,7 @@ internal class OtpReader {
     private fun machine(m: Message): OtpFound? {
         WEB.findInText(m.f)?.groups?.get(1)?.let { return OtpFound(it.value, it.range.first, it.range.last + 1, SURE, OtpFound.Use.SIGN_IN, sure = true) }
         if (!m.low.startsWith("<#>") && !m.low.startsWith("[#]")) return null
-        val found = digits.findAllInText(m.f).filterNot { d -> CodePlace.isOther(m, d.range.first, d.range.last + 1) || m.amounts.any { it.start <= d.range.last && d.range.first < it.end } }.distinctBy { it.value }.toList()
+        val found = digits.findAllInText(m.f).filterNot { d -> CodePlace.isOther(m, d.range.first, d.range.last + 1) || m.amounts.any { it.start <= d.range.last && d.range.first < it.end } || isTime(m, d.range.last + 1) }.distinctBy { it.value }.toList()
         val one = found.singleOrNull() ?: return null
         return OtpFound(one.groupValues[1].filter { it.isDigit() }, one.range.first, one.range.last + 1, SURE, OtpFound.Use.SIGN_IN, sure = true)
     }
@@ -82,6 +82,9 @@ internal class OtpReader {
     fun isTaken(m: Message, start: Int, end: Int): Boolean =
         m.amounts.any { it.start < end && start < it.end } || m.links.any { it.start < end && start < it.end } || m.time.dates.any { !it.relative && it.start < end && start < it.end } ||
             m.time.times.any { it.exact && it.start < end && start < it.end } || TOLL_FREE.findAll(m.f).any { it.range.first < end && start <= it.range.last } || MOVED.containsMatchIn(m.f, m.after(end, 24))
+
+    /** "Valid for 1800 seconds". */
+    private fun isTime(m: Message, end: Int) = TIME.containsMatchIn(m.f, m.after(end, 12))
 
     private fun use(m: Message, found: OtpFound): OtpFound.Use {
         val order = m.has(Tag.ORDER_WORD, Tag.ORDER_OUT)
@@ -151,8 +154,11 @@ internal class OtpReader {
         return m.time.moment(m.time.dates.firstOrNull { kotlin.math.abs(it.start - clock.end) < 24 || kotlin.math.abs(clock.start - it.end) < 24 }, clock)
     }
 
+    /** What is to be paid with the code. A balance, a limit or an offer beside it is not. */
+    fun amount(m: Message): Amount? = m.labels.first(Label.EVENT) ?: m.labels.first(Label.TOTAL_DUE)
+
     fun purpose(m: Message): String? {
-        val amount = m.amounts.firstOrNull()
+        val amount = amount(m)
         val shop = amount?.let { a ->
             m.hits.all(Tag.SHOP).firstOrNull { it.start >= a.end && m.data.shops[it.value].name != null }?.let { m.data.shops[it.value].name }
                 ?: AT.findInText(m.f, a.end)?.takeIf { it.range.first - a.end < 40 }?.let { Names.readAt(m.text, it.range.last + 1) }
@@ -187,6 +193,7 @@ internal class OtpReader {
         val AADHAAR = listOf("aadh", "आधार", "આધાર", "ஆதார்", "ఆధార్", "আধার", "ಆಧಾರ್", "ആധാര്", "ਆਧਾਰ")
         val AT = Rx("""\s(?:at|to|on|towards|with|@)\s(?=[A-Z])""")
         val UNITS = listOf("day", "min", "hour", "hrs", "gb", "mb", "km", "%", "point", "sms", "people", "seats", "times", "/-", "rs")
+        val TIME = Rx("""^[ -]?(?:sec(?:s|onds?)?|min(?:s|utes?)?|h(?:ou)?rs?)\b""")
         /** "5000 credited" is an amount without its currency. */
         val MOVED = Rx("""^ ?(?:is |was |has been )?(?:credited|debited|received|paid|spent)\b""")
         val OTHER_CODES = listOf("promo", "coupon", "offer", "voucher", "pin", "qr", "ifsc", "referral", "invite", "discount", "zip", "area", "country", "bar", "dress", "station", "sharing", "postal", "using", "service", "error")

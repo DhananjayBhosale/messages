@@ -139,7 +139,7 @@ fun SmallButton(
             Alignment.CenterVertically,
         ) {
             if (icon != null) AppIcon(icon, ink, size = 14.dp)
-            AppText(text, ink, style = AppTheme.type.buttonSmall, maxLines = if (AppTheme.bigText) 2 else 1, align = TextAlign.Center)
+            WholeWords(text, AppTheme.type.buttonSmall.copy(textAlign = TextAlign.Center), ink, maxLines = if (AppTheme.bigText) 2 else 1)
         }
     }
 }

@@ -62,7 +62,10 @@ class RuleIntel : SmsIntel {
     }
 
     override fun join(input: SmsInput, rules: SmsInsight, model: ModelReading?): SmsInsight =
-        Join.join(input, rules, model).let { if (it.kind == rules.kind && it.detail == rules.detail) it else SpendRules.again(input, it) }
+        Join.join(input, rules, model).let { if (it.kind == rules.kind && it.detail == rules.detail) it else if (it.kind == MessageKind.BILL && rules.kind != MessageKind.BILL && isNoBill(input)) rules else SpendRules.again(input, it) }
+
+    /** The model knows a bill by its look. The words of an offer say that nobody asks for money. */
+    private fun isNoBill(input: SmsInput) = Message(input, data, senders.read(input.sender, input.region), money).let { m -> BillProof.read(m).let { it == BillProof.Verdict.OFFER || it == BillProof.Verdict.NOTICE } && !BillProof.isPaid(m) }
 
     /**
      * "Rs 4,300 credited to A/c XX4821. Your loan EMI is due on 5 January": the bank tells about a payment first. The
@@ -114,19 +117,20 @@ class RuleIntel : SmsIntel {
         val offerScore = offerScore(m)
         val clue = if (promo) null else if (phone) clues.read(m) else (if (otp == null) clues.handover(m) else null) ?: clues.read(m)
         // An advertisement needs none of these three, and a message from a person seldom the last one.
-        val r by lazy(LazyThreadSafetyMode.NONE) { readings(m, labels, otp, clue, offerScore) }
-        val read by lazy(LazyThreadSafetyMode.NONE) { structured(m, r) }
-        val view by lazy(LazyThreadSafetyMode.NONE) { view(m, r) }
+        val proof by lazy(LazyThreadSafetyMode.NONE) { PlanProof(m, readings(m, labels, otp, clue, offerScore)) }
+        val read by lazy(LazyThreadSafetyMode.NONE) { structured(m, proof.left) }
+        val view by lazy(LazyThreadSafetyMode.NONE) { view(m, proof) }
         if (!promo) {
             if (phone) {
                 val read = read
-                if (read != null && read.confidence >= 0.8f) return read
+                // Companies in India may not write from a mobile number: who asks for money in the name of one gets no reminder.
+                if (read != null && read.confidence >= 0.8f && !(read.kind == MessageKind.BILL && scam.score > 0f && isIndianMobile(m))) return read
                 // A bank abroad may write from a plain number. People do not name an amount and an account ending.
-                if (!chat && !pitch && topic == null && scam.score < 1f && m.amounts.isNotEmpty() && Accounts.find(m, false) != null && view.share >= PHONE_SURE && view.kind != MessageKind.SERVICE && view.kind != MessageKind.OFFER) return judged(m, labels, r, read, view)
+                if (!chat && !pitch && topic == null && scam.score < 1f && m.amounts.isNotEmpty() && Accounts.find(m, false) != null && view.share >= PHONE_SURE && view.kind != MessageKind.SERVICE && view.kind != MessageKind.OFFER) return judged(m, labels, proof, read, view)
             } else if (view.share < CHAT_BEATS && !sender.isRegistered && sender.brand == null && m.amounts.isEmpty() && isChat(m) && m.has(Tag.CHAT_FIRST) && !m.has(Tag.SERVICE_DATA, Tag.SERVICE_SCHOOL)) {
                 // A header that no list knows, but the text talks like a person.
                 return Choice(MessageKind.PERSONAL, 0.55f, null, listOf(Why(WhyCode.UNSURE)))
-            } else if (view.kind != MessageKind.SERVICE && view.kind != MessageKind.OFFER && !(topic != null && view.share < 0.8f)) return judged(m, labels, r, read, view)
+            } else if (view.kind != MessageKind.SERVICE && view.kind != MessageKind.OFFER && !(topic != null && view.share < 0.8f)) return judged(m, labels, proof, read, view)
         }
         if (topic != null && (topic == Tag.SPAM_BET || sender.brand == null && !(verified && offerScore < 2 && !(m.has(Tag.SCAM_CONTACT) && (m.links.isNotEmpty() || m.hasPhone))))) {
             // One topic word alone is a weak sign: a real shop or a school uses it too.
@@ -166,7 +170,12 @@ class RuleIntel : SmsIntel {
      * for money that moves, and no word that speaks for another kind. Else it is never sure, and without a clear lead
      * the second best kind wins.
      */
-    private fun view(m: Message, r: Readings): KindJudge.View {
+    private fun view(m: Message, proof: PlanProof): KindJudge.View {
+        val first = weighed(m, proof.read)
+        return proof.instead(first.kind)?.let(first::to) ?: first
+    }
+
+    private fun weighed(m: Message, r: Readings): KindJudge.View {
         val first = judge.judge(m, r)
         val moved = r.payment != null || (m.has(*MOVED) || m.side != null) && !m.has(*OTHER_KINDS)
         // A message about a code has a number that can be the code.
@@ -185,20 +194,21 @@ class RuleIntel : SmsIntel {
     }
 
     /** The kind from the judge with the details of the reader for that kind. */
-    private fun judged(m: Message, labels: LabelledAmounts, r: Readings, read: Choice?, view: KindJudge.View): Choice {
+    private fun judged(m: Message, labels: LabelledAmounts, plan: PlanProof, read: Choice?, view: KindJudge.View): Choice {
+        val r = plan.left
         val sure = sureness(view)
         if (read != null && read.kind == view.kind && r.otp == null) return Choice(read.kind, sure, read.detail, read.why)
         val proof = judge.evidence(m, view.kind)
         return when (view.kind) {
             MessageKind.OTP -> r.otp?.let { otpChoice(m, it) }?.let { Choice(it.kind, minOf(it.confidence, maxOf(sure, 0.5f)), it.detail, it.why) } ?: fromClue(r, view.kind, sure) ?: Choice(view.kind, minOf(sure, 0.55f), null, listOf(Why(WhyCode.OTP_CODE, proof)))
             MessageKind.TRANSACTION -> (r.payment ?: transactions.read(m, sure = true))?.shown.let { Choice(view.kind, sure, it, listOf(Why(MONEY_CODES.getValue(it?.status ?: Status.DONE), proof))) }
-            MessageKind.BILL -> Choice(view.kind, sure, r.bill?.detail ?: bills.loose(m, labels), listOf(Why(WhyCode.BILL_DUE, proof)))
-            MessageKind.TRAVEL -> if (r.otp?.use == OtpFound.Use.RIDE) otpChoice(m, r.otp)!!.let { Choice(it.kind, sure, it.detail, it.why) } else Choice(view.kind, sure, r.trip?.detail ?: Loose.trip(m), listOf(Why(WhyCode.TICKET, proof)))
-            MessageKind.APPOINTMENT -> Choice(view.kind, sure, r.event?.detail ?: Loose.visit(m), listOf(Why(WhyCode.APPOINTMENT, proof)))
+            MessageKind.BILL -> Choice(view.kind, sure, r.bill?.detail ?: plan.bill(bills.loose(m, labels)), listOf(Why(WhyCode.BILL_DUE, proof)))
+            MessageKind.TRAVEL -> if (r.otp?.use == OtpFound.Use.RIDE) otpChoice(m, r.otp)!!.let { Choice(it.kind, sure, it.detail, it.why) } else Choice(view.kind, sure, r.trip?.detail ?: Loose.trip(m)?.let(plan::trip), listOf(Why(WhyCode.TICKET, proof)))
+            MessageKind.APPOINTMENT -> Choice(view.kind, sure, r.event?.detail ?: plan.visit(Loose.visit(m)), listOf(Why(WhyCode.APPOINTMENT, proof)))
             MessageKind.ORDER -> r.otp?.takeIf { it.use == OtpFound.Use.DELIVERY }?.let { otpChoice(m, it) }?.let { Choice(it.kind, sure, it.detail, it.why) }
                 ?: (if (r.otp != null) Choice(view.kind, sure, (r.parcel?.detail ?: Loose.parcel(m)).copy(deliveryCode = r.otp.code), listOf(Why(WhyCode.DELIVERY_CODE, r.otp.code))) else null)
                 ?: fromClue(r, view.kind, sure)?.takeIf { (it.detail as? Detail.Parcel)?.deliveryCode != null }
-                ?: Choice(view.kind, sure, r.parcel?.detail ?: Loose.parcel(m), listOf(Why(WhyCode.PARCEL, proof)))
+                ?: Choice(view.kind, sure, r.parcel?.detail ?: plan.loose(Loose.parcel(m)), listOf(Why(WhyCode.PARCEL, proof)))
             else -> Choice(MessageKind.SERVICE, sure, null, listOf(Why(WhyCode.SERVICE_WORDS, proof)))
         }
     }
@@ -222,8 +232,7 @@ class RuleIntel : SmsIntel {
             OtpFound.Use.VISIT -> events.read(m)?.let { return Choice(MessageKind.APPOINTMENT, it.confidence, it.detail, listOf(Why(WhyCode.VISIT_CODE, otp.code))) }
             OtpFound.Use.SIGN_IN -> Unit
         }
-        val amount = m.amounts.firstOrNull()?.money
-        val detail = Detail.Otp(otp.code, otpReader.purpose(m), amount, otpReader.expiry(m, otp))
+        val detail = Detail.Otp(otp.code, otpReader.purpose(m), otpReader.amount(m)?.money, otpReader.expiry(m, otp))
         return Choice(MessageKind.OTP, if (otp.score >= 12) 0.99f else if (otp.score >= 9) 0.95f else if (otp.score >= 7) 0.8f else 0.65f, detail.takeIf { otp.clear }, listOf(Why(WhyCode.OTP_CODE, m.text.substring(otp.start, otp.end))))
     }
 
@@ -359,7 +368,7 @@ class RuleIntel : SmsIntel {
     }
 
     companion object {
-        const val VERSION = 22
+        const val VERSION = 26
         private const val SURE = 0.6f
         /** Where a refund arrives. "Order returned" alone brings no money. */
         private val moneyPlace = Rx("""\b(?:to|in|into|on|aapke|apke|your)\b[^.!?\n]{0,40}\b(?:card|khat[ae]|account|a/c|wallet|balance|bank|source)\b""")

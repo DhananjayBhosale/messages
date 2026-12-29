@@ -2,7 +2,6 @@ package com.dhananjaytech.messages.design.theme
 
 import android.os.Build
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -32,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import com.dhananjaytech.messages.design.motion.AppHaptics
 import com.dhananjaytech.messages.design.motion.AppMotion
+import com.dhananjaytech.messages.design.motion.Curves
 import com.dhananjaytech.messages.design.motion.LocalHaptics
 import com.dhananjaytech.messages.design.motion.LocalMotion
 import com.dhananjaytech.messages.design.motion.phoneAllowsMotion
@@ -75,12 +75,21 @@ fun AppTheme(spec: DesignSpec, content: @Composable () -> Unit) {
     if (motion.off || inspection) SideEffect { colors.show(target, mode) }
     LaunchedEffect(target, mode, motion) {
         val from = colors.set
+        val dusk = colors.night
+        val night = if (mode == ThemeMode.Light) 0f else 1f
         colors.isDark = mode != ThemeMode.Light
         colors.isBlack = mode == ThemeMode.Black
-        if (from == target) return@LaunchedEffect
+        if (from == target || motion.off) {
+            if (from != target) colors.set = target
+            colors.night = night
+            return@LaunchedEffect
+        }
         val millis = if (motion.full) motion.millis(260) else motion.millis(100)
-        if (motion.off) colors.set = target
-        else Animatable(0f).animateTo(1f, tween(millis, easing = LinearEasing)) { colors.set = lerp(from, target, value) }
+        // Quick in the middle, where the words and their ground meet in the same grey.
+        Animatable(0f).animateTo(1f, tween(millis, easing = Curves.Beat)) {
+            colors.set = lerp(from, target, value)
+            colors.night = dusk + (night - dusk) * value
+        }
     }
 
     val density = LocalDensity.current
@@ -119,6 +128,7 @@ private fun accentsOf(spec: DesignSpec, wallpaper: AccentPair?): AccentPair =
 
 private fun AppColors.show(target: ColorSet, mode: ThemeMode) {
     if (set != target) set = target
+    night = if (mode == ThemeMode.Light) 0f else 1f
     isDark = mode != ThemeMode.Light
     isBlack = mode == ThemeMode.Black
 }

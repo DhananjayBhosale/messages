@@ -308,4 +308,6 @@
         <item quantity="one">%1$d ચાલુ</item>
         <item quantity="other">%1$d ચાલુ</item>
     </plurals>
+    <string name="look_expand">પ્રિવ્યૂ મોટો કરો</string>
+    <string name="look_collapse">પ્રિવ્યૂ નાનો કરો</string>
 </resources>

@@ -1,6 +1,7 @@
 package com.dhananjaytech.messages.data
 
 import com.dhananjaytech.messages.intel.AccountHint
+import com.dhananjaytech.messages.data.repo.UserData
 import com.dhananjaytech.messages.intel.AccountType
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.Detail.Parcel.Stage
@@ -165,6 +166,42 @@ class IgnoredTest : DataTest() {
         assertTrue(all().single().done)
     }
 
+    /** "Not paid" in Reminders counts in Money too, until the next statement. */
+    @Test fun theUsersNotPaidCountsForTheCardToo() = test {
+        says("statement", bill(50_000, day(30), "1234", 500, "HDFC Bank"))
+        says("confirmation", bill(50_000, null, "1234", 500, "HDFC Bank").copy(paid = true))
+        says("next statement", bill(70_000, day(30, 1, 2027), "1234", 700, "HDFC Bank"))
+        says("next confirmation", bill(70_000, null, "1234", 700, "HDFC Bank").copy(paid = true))
+        suspend fun paidAt() = data.money.accounts.first().single().paidAt
+        arrive("VM-HDFCBK-S", "statement", NOW - 2 * DAY); arrive("VM-HDFCBK-S", "confirmation", NOW - DAY)
+        assertEquals(NOW - DAY, paidAt())
+        data.reminders.setDone(all().single().id, false)
+        assertNull(paidAt())
+        data.reminders.setDone(all().single().id, true)
+        assertEquals(NOW - DAY, paidAt())
+        data.reminders.setDone(all().single().id, false)
+        arrive("VM-HDFCBK-S", "next statement", day(10, 1, 2027)); arrive("VM-HDFCBK-S", "next confirmation", day(20, 1, 2027))
+        assertEquals(day(20, 1, 2027), paidAt())
+    }
+
+    /** The day to pay by is not always in the statement, and the next one can come before that day. */
+    @Test fun theNotPaidOfOneStatementIsNotForTheNextOne() = test {
+        says("statement", bill(50_000, null, "1234", 500, "HDFC Bank"))
+        says("confirmation", bill(50_000, null, "1234", 500, "HDFC Bank").copy(paid = true))
+        says("next statement", bill(70_000, day(15, 2, 2027), "1234", 700, "HDFC Bank"))
+        says("another statement", bill(60_000, day(5, 2, 2027), "1234", 600, "HDFC Bank"))
+        says("another confirmation", bill(70_000, null, "1234", 700, "HDFC Bank").copy(paid = true))
+        suspend fun paidAt() = data.money.accounts.first().single().paidAt
+        arrive("VM-HDFCBK-S", "statement", NOW - 2 * DAY); arrive("VM-HDFCBK-S", "confirmation", NOW - DAY)
+        assertEquals(NOW - DAY, paidAt())
+        data.reminders.setDone(all().single().id, false)
+        assertNull(paidAt(), "without a day to pay by")
+        arrive("VM-HDFCBK-S", "another statement", day(10, 1, 2027))
+        data.reminders.setDone(all().single { it.amount == Money(60_000) }.id, false)
+        arrive("VM-HDFCBK-S", "next statement", day(20, 1, 2027)); arrive("VM-HDFCBK-S", "another confirmation", day(25, 1, 2027))
+        assertEquals(day(25, 1, 2027), paidAt(), "the next statement came before the day of the one before")
+    }
+
     @Test fun ignoredPaymentFallsBackToThePreviousBalanceAndCreditAndKeepsChoices() = test {
         close()
         start(object : SmsIntel by intel {
@@ -212,6 +249,43 @@ class IgnoredTest : DataTest() {
         undo()
         assertNotNull(data.money.entry(other.id).first())
         assertEquals(Money(90_00), balance())
+    }
+
+    /** The restore stopped after the Ignore of the first message was here. The user corrects the second one, and the restore goes on. */
+    @Test fun aCorrectionMadeWhileARestoreIsStoppedIsJoinedWithTheOneOfTheBackup() = test {
+        val first = wrongBill()
+        says("follow up", bill(100_000, day(28)))
+        val last = arrive("VM-MYNTRA-S", "follow up", NOW)
+        val (a, b) = listOf(first, last).map { data.ref(it.id)!! }
+        data.money.correct(last.id, Correction(amount = Money(90_00), counterparty = "Shoes"), remember = false)
+        data.ignored.ignore(first.id)
+        val saved = data.userData.marks(listOf(a, b))
+        close()
+        dbName = "other-${UUID.randomUUID()}.db"
+        start()
+        data.syncer.sync()
+        data.userData.keepMarks(mapOf(a to saved.getValue(a)))
+        data.money.setSpendCategory(last.id, "food")
+        restart()
+        repeat(2) { data.userData.keepMarks(mapOf(b to saved.getValue(b))) }
+        assertTrue(data.ignored.isIgnored(last.id).first())
+        data.ignored.bringBack(last.id)
+        assertEquals(Correction(amount = Money(90_00), counterparty = "Shoes", spendCategory = "food"), data.money.correction(last.id).first())
+    }
+
+    /** What the user said here is never turned round by a backup. */
+    @Test fun aBackupOnlyFillsWhatACorrectionLeftOpen() = test {
+        val pay = arrive("VM-HDFCBK-S", "Rs.500 debited XX1234 to Zomato", NOW)
+        val ref = data.ref(pay.id)!!
+        suspend fun keep(fix: Correction) = data.userData.keepMarks(mapOf(ref to UserData.Mark(correction = fix)))
+        data.money.setSpendCategory(pay.id, "food")
+        keep(Correction(spendCategory = "travel", counterparty = "Dinner"))
+        assertEquals(Correction(spendCategory = "food", counterparty = "Dinner"), data.money.correction(pay.id).first())
+        keep(Correction(notMoney = true, ignored = true))
+        assertEquals(Correction(spendCategory = "food", counterparty = "Dinner"), data.money.correction(pay.id).first())
+        data.ignored.ignore(pay.id)
+        keep(Correction(amount = Money(90_00)))
+        assertTrue(data.ignored.isIgnored(pay.id).first())
     }
 
     @Test fun aLaterBackupBatchFillsAnInheritedIgnoreButKeepsLocalChoices() = test {

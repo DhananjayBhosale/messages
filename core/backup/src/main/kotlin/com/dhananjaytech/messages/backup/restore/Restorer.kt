@@ -2,12 +2,11 @@ package com.dhananjaytech.messages.backup.restore
 
 import com.dhananjaytech.messages.backup.BackupException
 import com.dhananjaytech.messages.backup.BackupProblem
+import com.dhananjaytech.messages.backup.appdata.AppContent
 import com.dhananjaytech.messages.backup.appdata.MessageMarks
 import com.dhananjaytech.messages.backup.format.MessageFeed
 import com.dhananjaytech.messages.backup.format.MessageVisitor
-import com.dhananjaytech.messages.backup.format.isMedia
 import com.dhananjaytech.messages.backup.store.KnownMessages
-import com.dhananjaytech.messages.backup.store.MessageKey
 import com.dhananjaytech.messages.backup.store.MessageRef
 import com.dhananjaytech.messages.backup.store.MessageStore
 import com.dhananjaytech.messages.backup.store.MmsRecord
@@ -41,6 +40,7 @@ data class MessageCount(
     val fillable: Int,
     /** Of the pictures that would be written, not of all in the file. */
     val pictureBytes: Long,
+    val hasMarks: Boolean,
 )
 
 /**
@@ -58,26 +58,28 @@ internal class Restorer(
         var skipped = 0
         var fillable = 0
         var pictureBytes = 0L
+        var hasMarks = false
         var first: Long? = null
         var last: Long? = null
-        fun see(isNew: Boolean, date: Long) {
+        fun see(isNew: Boolean, date: Long, marks: MessageMarks) {
             messages++
+            if (marks.starred || marks.category != null || marks.correction != null) hasMarks = true
             if (isNew) new++
             first = minOf(first ?: date, date)
             last = maxOf(last ?: date, date)
         }
         feed.read(object : MessageVisitor {
-            override suspend fun onSms(sms: SmsRecord) = see(known.take(MessageKey.of(sms)) == null, sms.date)
+            override suspend fun onSms(sms: SmsRecord) = see(known.take(sms) == null, sms.date, sms.marks)
             override suspend fun onMms(mms: MmsRecord, parts: PartSource) {
                 val existing = known.take(mms)
                 val fills = existing.lacksPicturesOf(mms)
                 if (fills) fillable++
                 if (fills || existing == null) pictureBytes += parts.size()
-                see(existing == null, mms.date)
+                see(existing == null, mms.date, mms.marks)
             }
             override suspend fun onSkipped() { skipped++ }
         })
-        return MessageCount(messages, new, first, last, skipped, fillable, pictureBytes)
+        return MessageCount(messages, new, first, last, skipped, fillable, pictureBytes, hasMarks)
     }
 
     private suspend fun PartSource.size(): Long {
@@ -90,7 +92,7 @@ internal class Restorer(
     }
 
     private fun MessageRef?.lacksPicturesOf(mms: MmsRecord) =
-        this?.kind == MessageRef.Kind.MMS && mms.parts.any { it.file != null && it.contentType.isMedia() } && store.lacksPictures(id)
+        this?.kind == MessageRef.Kind.MMS && mms.parts.any { it.file != null && !it.cut && it.isFile } && store.lacksPictures(id)
 
     /** Returns the messages of the phone, new ones included, so that reminders can find theirs. */
     suspend fun restore(
@@ -119,12 +121,20 @@ internal class Restorer(
         private var alreadyThere = 0
         private var filled = 0
         private val waiting = mutableListOf<SmsRecord>()
+        private val waitingLinks = mutableMapOf<Int, KnownMessages.SmsCopy>()
         private var waitingChars = 0
         private val marks = HashMap<MessageRef, MessageMarks>()
 
+        override suspend fun onApp(name: String, json: String) {
+            if (name == AppContent.REMINDERS) AppContent.reminders(json).forEach {
+                it.source?.let(known::track)
+                it.paidBy?.let(known::track)
+            }
+        }
+
         override suspend fun onSms(sms: SmsRecord) {
             // Also for a message before the place of the stop: an equal one after it must not take the same copy.
-            val existing = known.take(MessageKey.of(sms))
+            val existing = known.take(sms) { if (position >= resumeAt) waitingLinks[waiting.size] = it }
             if (position++ < resumeAt) return
             if (existing != null) { alreadyThere++; mark(existing, sms.marks, isNew = false) }
             else { waiting += sms; waitingChars += sms.body.length }
@@ -170,6 +180,7 @@ internal class Restorer(
                     if (id == null) return@forEachIndexed
                     saved++
                     val ref = MessageRef(MessageRef.Kind.SMS, id)
+                    waitingLinks[index]?.ref = ref
                     known.add(waiting[index], ref, taken = true)
                     mark(ref, waiting[index].marks, isNew = true)
                 }
@@ -184,7 +195,7 @@ internal class Restorer(
                 failed = progress.failed + lost + failed,
                 filled = progress.filled + filled,
             )
-            waiting.clear(); waitingChars = 0; marks.clear(); alreadyThere = 0; filled = 0
+            waiting.clear(); waitingLinks.clear(); waitingChars = 0; marks.clear(); alreadyThere = 0; filled = 0
             save(progress)
         }
 

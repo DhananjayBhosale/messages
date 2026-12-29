@@ -39,6 +39,7 @@ import com.dhananjaytech.messages.design.icon.CategoryIcon
 import com.dhananjaytech.messages.design.icon.IconArt
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.icon.TileIcon
+import com.dhananjaytech.messages.design.icon.picture
 import com.dhananjaytech.messages.design.motion.Springs
 import com.dhananjaytech.messages.design.theme.AppTheme
 
@@ -178,7 +179,7 @@ fun AppIcon(icon: ImageVector, tint: () -> Color, modifier: Modifier = Modifier,
 fun AppIcon(icon: IconRef, modifier: Modifier = Modifier, size: Dp = 22.dp, tint: Color = Color.Unspecified, label: String? = null) {
     when (icon) {
         is IconRef.Line -> AppIcon(icon.image, modifier, size, tint, label)
-        is IconRef.Category -> Image(painterResource(icon.category.image), label, modifier.size(size), contentScale = ContentScale.Fit)
+        is IconRef.Category -> Image(picture(icon.category), label, modifier.size(size), contentScale = ContentScale.Fit)
         is IconRef.Tile -> Image(painterResource(icon.tile.image), label, modifier.size(size), contentScale = ContentScale.Fit)
     }
 }

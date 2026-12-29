@@ -88,6 +88,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
@@ -145,8 +146,10 @@ internal class NotRecognisedModel(private val graph: AppGraph) : ViewModel() {
     val problems = Problems(viewModelScope)
     val state = graph.whileMoneyOpen(Load.Loading) {
         loadFlow(retries) {
-            combine(graph.money.notRecognised, graph.money.corrections, graph.money.accounts) { items, corrections, accounts ->
-                UnreadUi(items.sortedByDescending { it.message.at }, corrections.sortedByDescending { it.madeAt }, accounts)
+            // The same SIM as on the page of Money, whose card counts them.
+            val filter = combine(graph.settings.settings, graph.sims.sims) { settings, sims -> usable(settings.sims.filter, sims) }.distinctUntilChanged()
+            combine(graph.money.notRecognised, graph.money.corrections, graph.money.accounts, filter) { items, corrections, accounts, sim ->
+                UnreadUi(items.filter { it.message.simId.matches(sim) }.sortedByDescending { it.message.at }, corrections.sortedByDescending { it.madeAt }, accounts)
             }
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Load.Loading)
@@ -204,7 +207,7 @@ private fun Unlocked(graph: AppGraph, openMessage: (MessageId) -> Unit) {
                     }
                 }
                 ui.items.firstOrNull { it.message.id.value == fixing }?.let { item ->
-                    FixSheet(item, { fixing = null }) { fix, keep -> model.correct(item.message.id, fix, keep) }
+                    FixSheet(item, { fixing = null }) { fix -> model.correct(item.message.id, fix, false) }
                 }
             }
         }

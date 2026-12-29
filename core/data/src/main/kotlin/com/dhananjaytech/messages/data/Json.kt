@@ -54,7 +54,7 @@ internal sealed interface DetailJson {
         val mode: Detail.Trip.Mode, val number: String? = null, val name: String? = null, val from: String? = null, val to: String? = null,
         val departs: Long? = null, val arrives: Long? = null, val seats: List<String> = emptyList(), val ref: String? = null, val status: String? = null, val day: Boolean = false,
     ) : DetailJson
-    @Serializable @SerialName("event") data class Event(val title: String? = null, val place: String? = null, val at: Long? = null, val seats: List<String> = emptyList(), val ref: String? = null, val day: Boolean = false, val guess: Boolean = false, val what: Detail.Event.Type? = null) : DetailJson
+    @Serializable @SerialName("event") data class Event(val title: String? = null, val place: String? = null, val at: Long? = null, val seats: List<String> = emptyList(), val ref: String? = null, val day: Boolean = false, val guess: Boolean = false, val what: Detail.Event.Type? = null, val off: Boolean = false, val was: Long? = null, val wasDay: Boolean = true) : DetailJson
     @Serializable @SerialName("parcel") data class Parcel(
         val item: String? = null, val courier: String? = null, val tracking: String? = null, val stage: Detail.Parcel.Stage,
         val expected: Long? = null, val code: String? = null, val day: Boolean = false, val order: String? = null, val amount: MoneyJson? = null,
@@ -68,7 +68,7 @@ internal fun Detail.json(): DetailJson = when (this) {
     is Detail.Transaction -> DetailJson.Txn(amount.json(), incoming, counterparty, accountEnding, instrument, balance?.json(), at, spendCategory, reference, status, dayOnly, directionSure, teller)
     is Detail.Bill -> DetailJson.Bill(biller, amount?.json(), minimumDue?.json(), dueAt, accountEnding, spendCategory, paid, dueDayOnly)
     is Detail.Trip -> DetailJson.Trip(mode, number, name, from, to, departsAt, arrivesAt, seats, reference, status, dayOnly)
-    is Detail.Event -> DetailJson.Event(title, place, at, seats, reference, dayOnly, dayGuessed, type)
+    is Detail.Event -> DetailJson.Event(title, place, at, seats, reference, dayOnly, dayGuessed, type, cancelled, movedFrom, movedFromDayOnly)
     is Detail.Parcel -> DetailJson.Parcel(item, courier, trackingId, stage, expectedAt, deliveryCode, dayOnly, orderId, amount?.json())
     is Detail.Offer -> DetailJson.Offer(title, coupon, expiresAt, dayOnly)
     is Detail.Balance -> DetailJson.Balance(balance.json(), accountEnding, at)
@@ -79,7 +79,7 @@ internal fun DetailJson.model(): Detail = when (this) {
     is DetailJson.Txn -> Detail.Transaction(amount.model(), incoming, with, ending, by, balance?.model(), at, spend, ref, status, day, sure, teller)
     is DetailJson.Bill -> Detail.Bill(biller, amount?.model(), minimum?.model(), due, ending, spend, paid, day)
     is DetailJson.Trip -> Detail.Trip(mode, number, name, from, to, departs, arrives, seats, ref, status, day)
-    is DetailJson.Event -> Detail.Event(title, place, at, seats, ref, day, guess, what)
+    is DetailJson.Event -> Detail.Event(title, place, at, seats, ref, day, guess, what, off, was, wasDay)
     is DetailJson.Parcel -> Detail.Parcel(item, courier, tracking, stage, expected, code, day, order, amount?.model())
     is DetailJson.Offer -> Detail.Offer(title, coupon, expires, day)
     is DetailJson.Balance -> Detail.Balance(balance.model(), ending, at)

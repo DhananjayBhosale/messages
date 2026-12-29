@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 
 internal enum class ListKind { ARCHIVE, STARRED, BIN }
@@ -71,10 +70,15 @@ internal class ListModel(private val graph: AppGraph, val kind: ListKind, privat
     )
 
     fun reveal(id: ConversationId) { revealed = if (id in revealed) revealed - id else revealed + id }
-    fun act(ids: Set<ConversationId>, action: ConversationAction) { if (ids.isNotEmpty()) writes.write { graph.conversations.apply(ids, action) } }
+    val all = graph.conversations.ids(filter)
+    fun act(ids: Set<ConversationId>, action: ConversationAction) {
+        if (ids.isNotEmpty()) writes.write {
+            val here = ids intersect all.first()
+            if (here.isNotEmpty()) graph.conversations.apply(here, action)
+        }
+    }
     fun act(id: MessageId, action: MessageAction) = writes.write { graph.messages.apply(setOf(id), action) }
     fun empty() = writes.write { graph.messages.emptyBin() }
-    fun all(then: (Set<ConversationId>) -> Unit) { viewModelScope.launch { then(graph.conversations.ids(filter).first()) } }
 
     /** What lies in the bin from one chat. */
     fun binned(id: ConversationId): Flow<PagingData<Message>> = graph.messages.paged(id, binned = true)

@@ -233,13 +233,21 @@ class Syncer(
     }
 
     /** The last time everything was compared, and by how much the numbers of the two sides differed after it (a message that cannot be read). */
-    private data class Compared(val boot: Int, val ms: Long, val gap: List<Gap>) {
-        fun text() = (listOf("$boot $ms") + gap.map { (listOf(it.total, it.newest) + it.unread).joinToString(" ") }).joinToString("|")
+    private data class Compared(val boot: Int, val ms: Long, val gap: List<Gap>, val pictures: Map<Long, Picture>) {
+        fun text() = (listOf("$boot $ms") + gap.map { (listOf(it.total, it.newest) + it.unread).joinToString(" ") }).joinToString("|") +
+            pictures.entries.joinToString("") { (id, p) -> "#$id ${p.thread} ${p.members} ${p.next} ${p.tries}" }
         companion object {
             fun of(text: String): Compared? {
-                val parts = text.split('|').map { part -> part.split(' ').mapNotNull { it.toLongOrNull() } }
+                val lines = text.split('#')
+                val pictures = lines.drop(1).associate { line ->
+                    val values = line.split(' ').mapNotNull(String::toLongOrNull)
+                    if (values.size != 5) return null
+                    val (id, thread, members, next, tries) = values
+                    id to Picture(thread, members.toInt(), next, tries.toInt())
+                }
+                val parts = lines.first().split('|').map { part -> part.split(' ').mapNotNull { it.toLongOrNull() } }
                 if (parts.size != 1 + SOURCES.size || parts.any { it.size < 2 }) return null
-                return Compared(parts[0][0].toInt(), parts[0][1], parts.drop(1).map { Gap(it[0].toInt(), it[1], it.drop(2).toSet()) })
+                return Compared(parts[0][0].toInt(), parts[0][1], parts.drop(1).map { Gap(it[0].toInt(), it[1], it.drop(2).toSet()) }, pictures)
             }
         }
     }
@@ -254,9 +262,6 @@ class Syncer(
         return theirs.zip(ours) { a, b -> a - b }
     }
 
-    /** Null = Android does not say. */
-    private suspend fun gapNow(): List<Gap>? = try { gapTo(SOURCES.map { store.numbers(it) }) } catch (_: StoreUnavailable) { null }
-
     private val counts = MutableStateFlow<Pair<Int, Int>?>(null)
     /** How many messages Android has, and how many of them are here. Null = not counted yet. */
     val counted: StateFlow<Pair<Int, Int>?> = counts
@@ -267,8 +272,11 @@ class Syncer(
         val last = compared ?: user.meta(COMPARED)?.let(Compared::of) ?: return false
         val now = uptime()
         if (now.boot != last.boot || now.ms - last.ms !in 0..DAY || losses.nextIn() != null || !store.access.canRead()) return false
-        if (gapNow() != last.gap) return false // Also when there are no numbers.
+        val theirs = try { SOURCES.map { store.numbers(it) } } catch (_: StoreUnavailable) { return false }
+        if (gapTo(theirs) != last.gap) return false
+        if (compared == null) for ((id, picture) in last.pictures) pictures.putIfAbsent(id, picture)
         compared = last
+        if (pictures.isNotEmpty()) retryPictures(last, theirs)
         return true
     }
 
@@ -306,7 +314,8 @@ class Syncer(
     /** After a comparison that did not work, the next look is some time later. Without the right to read there is none: [accessChanged] goes on. */
     @Synchronized private fun lookAgain(worked: Boolean) {
         failed = if (worked) 0 else failed + 1
-        val wait = losses.nextIn() ?: if (worked) return else 0
+        val next = pictures.values.minOfOrNull { it.next }?.takeIf { it != Long.MAX_VALUE }
+        val wait = listOfNotNull(losses.nextIn(), next?.let { it - uptime().ms }).minOrNull() ?: if (worked) return else 0
         if (!started || look?.isActive == true || !store.access.canRead()) return
         look = scope.launch { delay(if (worked) wait else maxOf(wait, minOf(pause shl minOf(failed - 1, 10), HOUR))); compareAt = 0; compareSignals.trySend(Unit) }
     }
@@ -349,6 +358,9 @@ class Syncer(
         val answers = here.mapNotNull { (source, ours) -> try { Answer(source, ours, store.heads(source)) } catch (_: StoreUnavailable) { null } }
         if (answers.isEmpty()) throw StoreUnavailable()
         val whole = answers.size == SOURCES.size
+        answers.firstOrNull { it.source == Source.MMS }?.let { answer ->
+            if (pictures.isNotEmpty()) pictures.keys.retainAll(answer.theirs.mapTo(HashSet()) { it.id })
+        }
         val firstTime = user.meta(IMPORTED) == null
         // Nothing here was read by an older engine.
         if (here.all { (_, ours) -> ours.isEmpty() } && !upToDate()) user.put(MetaRow(READ_BY, version))
@@ -381,7 +393,7 @@ class Syncer(
         if (rest && whole && !unsure) scope.launch { safely { indexer.finishChats(); true } }
         // Against the lists of the beginning. What came or went since then is a difference, and the next look finds it.
         // Not when a message was in the list and then nowhere: it may come back, and would look like the gap of today.
-        compared = if (whole && !unsure) uptime().let { now -> Compared(now.boot, now.ms, gapTo(answers.map { it.numbers() })) } else null
+        compared = if (whole && !unsure) uptime().let { now -> Compared(now.boot, now.ms, gapTo(answers.map { it.numbers() }), pictures.toMap()) } else null
         // Not while Android hides messages: the next process must look for them again.
         compared?.takeIf { !rest && losses.nextIn() == null }?.let { user.put(MetaRow(COMPARED, it.text())) } ?: user.removeMeta(COMPARED)
         if (new.size > QUIET) Log.i("MessagesIndex", "${new.size} messages in ${(System.nanoTime() - from) / 1_000_000} ms: $times")
@@ -462,9 +474,35 @@ class Syncer(
         return read
     }
 
-    /** Unresolved MMS recipients need another look. [read] has already accounted for unreadable provider rows. */
+    /** A chat that does not name the sender can be incomplete, or wrong for good. */
+    private data class Picture(val thread: Long, val members: Int, val next: Long, val tries: Int)
+    private val pictures = ConcurrentHashMap<Long, Picture>()
+
     private suspend fun analyse(raw: List<RawMessage>, said: Said? = null, arrived: Boolean = true, history: Boolean = false) =
-        indexer.analyse(raw, said = said, arrived = arrived, history = history).also { if (it.size < raw.size) unsure = true }
+        indexer.analyse(raw, said = said, arrived = arrived, history = history) { message, members ->
+            val now = uptime().ms
+            pictures.compute(message.id) { _, old ->
+                val same = old?.thread == message.threadId && old.members == members.hashCode()
+                if (same && old!!.next > now) old else {
+                    val tries = if (same) old!!.tries + 1 else 1
+                    val next = when (tries) { 1 -> now + pause; 2 -> now + 10 * pause; else -> Long.MAX_VALUE }
+                    Picture(message.threadId, members.hashCode(), next, tries)
+                }
+            }
+        }.also { ready -> for (one in ready) if (one.raw.source == Source.MMS) pictures.remove(one.raw.id) }
+
+    private suspend fun retryPictures(last: Compared, theirs: List<Numbers>) {
+        val now = uptime().ms
+        val members = try { store.threads() } catch (_: StoreUnavailable) { null }
+        val ids = pictures.filterValues { it.next <= now || members != null && members[it.thread].hashCode() != it.members }.keys.toList()
+        if (ids.isEmpty()) return
+        val before = ids.associateWith { pictures[it] }
+        syncIds(Source.MMS, ids)
+        // A missing or unreadable row must not leave an overdue timer running.
+        for ((id, old) in before) if (old != null && old.next <= now) pictures.remove(id, old)
+        compared = last.copy(gap = gapTo(theirs), pictures = pictures.toMap())
+        user.put(MetaRow(COMPARED, compared!!.text()))
+    }
 
     private val version get() = "${indexer.engineVersion}.${SearchText.VERSION}"
     private suspend fun upToDate() = (user.meta(READ_BY) == version).also { if (it) indexer.readBy = indexer.engineVersion }
@@ -474,18 +512,19 @@ class Syncer(
         val marked = messages.marked()
         val updated = !upToDate()
         val place = if (!updated) null else user.meta(READ_UNTIL)?.split(' ')?.takeIf { it.size == 3 && it[0] == version }?.let { it[1].toLong() to it[2].toLong() } ?: (Long.MAX_VALUE to Long.MAX_VALUE)
+        val zones = if (updated || marked.isNotEmpty()) indexer.reminders.zones() else emptyMap()
         val total = marked.size + if (place == null) 0 else messages.countUntil(place.first)
         var done = 0
         fun progress(more: Int) { done += more; if (total > QUIET && kind != IndexPhase.IDLE) show(kind, minOf(done, total), total) }
         for (part in marked.chunked(BATCH)) {
-            val read = indexer.analyseRows(messages.byRows(part))
-            indexer.change { indexer.replace(read, all = true); indexer.settleFacts() }
+            val read = indexer.analyseRows(messages.byRows(part), zones = zones)
+            indexer.change { indexer.replace(read, all = true, zones = zones); indexer.settleFacts() }
             progress(part.size)
         }
         val before = if (place == null) null else user.meta(READ_BY)
         // What an older engine found about accounts can be wrong: this one finds everything again. Not when it goes on after a stop.
         if (place != null && place.first == Long.MAX_VALUE && before?.substringBefore('.') != indexer.engineVersion.toString()) indexer.change { indexer.db.money().clearFacts(); indexer.money.forget() }
-        if (place != null) if (before?.substringBefore('.') == indexer.engineVersion.toString()) writeWords(place, ::progress) else readAgain(place, before?.substringAfter('.') != SearchText.VERSION.toString(), ::progress)
+        if (place != null) if (before?.substringBefore('.') == indexer.engineVersion.toString()) writeWords(place, ::progress) else readAgain(place, zones, before?.substringAfter('.') != SearchText.VERSION.toString(), ::progress)
         if (marked.isNotEmpty() || place != null) indexer.change {
             if (place != null) { indexer.settleAllFacts(); user.put(MetaRow(READ_BY, version)); user.removeMeta(READ_UNTIL) }
             indexer.dropWrongWallets()
@@ -497,16 +536,20 @@ class Syncer(
     }
 
     /** Reads on after [place]. Where it is stands in the same change as what it wrote, so a stopped process goes on there. */
-    private suspend fun readAgain(place: Pair<Long, Long>, words: Boolean, progress: (Int) -> Unit) {
+    private suspend fun readAgain(place: Pair<Long, Long>, zones: Map<Long, String>, words: Boolean, progress: (Int) -> Unit) {
         var (at, row) = place
         if (words) indexer.change { indexer.writeTextOfOutbox() }
         while (true) {
-            // New words are for every message, also for one that this engine has read already.
-            val rows = messages.older(at, row, if (words) NO_ENGINE else indexer.engineVersion, AGAIN_BATCH)
+            // Account facts were cleared even for arrivals and marked rows read by this engine.
+            val rows = messages.older(at, row, AGAIN_BATCH)
             if (rows.isEmpty()) return
-            val read = indexer.analyseRows(rows, quietly = true)
+            val read = indexer.analyseRows(rows, quietly = true, zones = zones)
             at = rows.last().at; row = rows.last().row
-            indexer.change { indexer.replace(read, words = words); user.put(MetaRow(READ_UNTIL, "$version $at $row")) }
+            indexer.change {
+                indexer.replace(read, words = words, zones = zones)
+                indexer.money.settle(replay = true)
+                user.put(MetaRow(READ_UNTIL, "$version $at $row"))
+            }
             progress(rows.size)
         }
     }
@@ -517,7 +560,7 @@ class Syncer(
         indexer.change { indexer.writeTextOfOutbox() }
         do {
             val rows = indexer.change {
-                messages.older(at, row, NO_ENGINE, AGAIN_BATCH).also { rows ->
+                messages.older(at, row, AGAIN_BATCH).also { rows ->
                     indexer.writeText(rows)
                     rows.lastOrNull()?.let { at = it.at; row = it.row; user.put(MetaRow(READ_UNTIL, "$version $at $row")) }
                 }
@@ -654,8 +697,6 @@ class Syncer(
         /** How far a new engine has come: version, time and row of the last message. */
         private const val READ_UNTIL = "readUntil"
         private const val COMPARED = "compared"
-        /** No row was read by it. */
-        private const val NO_ENGINE = -2
         private const val FIRST_BATCH = 80
         /** So many messages are read together, and at first written together; later up to [LARGEST]. */
         private const val BATCH = 400

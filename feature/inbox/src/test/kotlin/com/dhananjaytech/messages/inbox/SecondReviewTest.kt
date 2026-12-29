@@ -194,7 +194,9 @@ class SecondReviewTest : Stage() {
         val large = paged(Proto, 0, 300)
         val graph = object : AppGraph by small {
             override val search = object : SearchRepository by small.search {
-                override fun search(query: SearchQuery) = (if (query.text == "a") small else large).search.search(query)
+                private fun store(query: SearchQuery) = if (query.text == "a") small.search else large.search
+                override fun search(query: SearchQuery) = store(query).search(query)
+                override suspend fun all(query: SearchQuery) = store(query).all(query)
             }
         }
         graph.lock.lockNow()
@@ -398,7 +400,8 @@ class SecondReviewTest : Stage() {
         val owner = object : FullyDrawnReporterOwner { override val fullyDrawnReporter = reporter }
         show { CompositionLocalProvider(LocalFullyDrawnReporterOwner provides owner) { InboxScreen(base.with(chats), nav, contentPadding = bars) } }
         await("Rohan Kulkarni", true)
-        rule.waitUntil(8_000) { reporter.isFullyDrawnReported }
+        // The rows can answer after the pinned chats. They come through the main thread, so it must run while the test waits.
+        rule.waitUntil(8_000) { rule.waitForIdle(); reporter.isFullyDrawnReported }
     }
 
     // ---------- 15 ----------

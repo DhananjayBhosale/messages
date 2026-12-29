@@ -26,10 +26,11 @@ class IgnoredInBackupTest {
 
     @Test fun anIgnoredReminderKeepsItsEditsAndOlderFilesDefaultToVisible() {
         val reminder = Reminder(ReminderId("bill:shop"), ReminderKind.BILL, "Annual plan", 12345L,
-            alerts = listOf(ReminderAlert(1, 600)), repeat = Repeat.YEARLY, edited = true, ignored = true)
+            alerts = listOf(ReminderAlert(1, 600)), repeat = Repeat.YEARLY, edited = true, ignored = true, sender = "hdr:SHOP")
         val text = backupJson.encodeToString(ReminderData.serializer(), reminder.toData(7L, null))
         assertEquals(reminder, backupJson.decodeFromString(ReminderData.serializer(), text).toModel())
         val old = """{"id":"bill:shop","kind":"BILL","title":"Annual plan"}"""
         assertEquals(false, backupJson.decodeFromString(ReminderData.serializer(), old).toModel().ignored)
+        assertEquals(null, backupJson.decodeFromString(ReminderData.serializer(), old).toModel().sender)
     }
 }

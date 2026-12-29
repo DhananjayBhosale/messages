@@ -17,12 +17,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppButton
@@ -45,14 +49,17 @@ import com.dhananjaytech.messages.design.component.Page
 import com.dhananjaytech.messages.design.component.PageHeader
 import com.dhananjaytech.messages.design.component.smallTap
 import com.dhananjaytech.messages.design.icon.LineIcons
+import com.dhananjaytech.messages.design.phone.rememberOwnerKey
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.ReminderId
+import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.plan.common.AskForAlarms
 import com.dhananjaytech.messages.plan.common.FailedState
 import com.dhananjaytech.messages.plan.common.Load
 import com.dhananjaytech.messages.plan.common.LockedMoney
+import com.dhananjaytech.messages.plan.common.attempt
 import com.dhananjaytech.messages.plan.common.failure
 import com.dhananjaytech.messages.plan.common.moneyLocked
 import com.dhananjaytech.messages.plan.common.shouldAskForAlarms
@@ -62,6 +69,7 @@ import com.dhananjaytech.messages.plan.text.homeCurrency
 import com.dhananjaytech.messages.plan.text.rememberDates
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -77,20 +85,36 @@ private fun rememberForm(start: EditStart, zone: ZoneId, shown: String? = null):
     return rememberSaveable(saver = EditForm.saver(start, zone, home, shown)) { EditForm(start, zone, home, shown) }
 }
 
+@Composable
+private fun UnlockSource(graph: AppGraph) {
+    val unlock = stringResource(DesignR.string.common_unlock)
+    AppButton(unlock, rememberOwnerKey(unlock) { graph.lock.unlock(LockScope.CHOSEN_CHATS) }, icon = LineIcons.Lock)
+}
+
 /** Editing in place, over the list. [name] is what the card calls the reminder. */
 @Composable
 internal fun EditSheet(graph: AppGraph, id: ReminderId?, day: LocalDate?, name: String?, openMessage: (MessageId) -> Unit, onDismiss: () -> Unit) {
     val dates = graphDates(graph)
     var retry by remember { mutableIntStateOf(0) }
+    // The SMS opens over this page. The sheet goes down then, and comes back with what was typed.
+    var reading by rememberSaveable { mutableStateOf(false) }
+    var down by rememberSaveable { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) { reading = false; down = false; onPauseOrDispose { } }
+    val draft = rememberSaveableStateHolder()
     // The sheet opens with its content, so it does not grow while it rises.
     when (val load = rememberEditStart(graph, id, null, day, dates.zone, retry)) {
+        null -> if (!down) AppSheet(onDismiss, title = stringResource(DesignR.string.common_locked)) { UnlockSource(graph) }
         Load.Loading -> Unit
-        Load.Failed -> AppSheet(onDismiss) { FailedState({ retry++ }) }
-        is Load.Ready -> {
+        Load.Failed -> {
+            // Ignored or deleted meanwhile, for example on the page of its SMS: nothing is left to edit.
+            val gone by produceState<Boolean?>(null, retry) { attempt({ value = false }) { value = id != null && graph.reminders.reminder(id).first() == null } }
+            if (gone == true) LaunchedEffect(Unit) { onDismiss() } else if (gone == false) AppSheet(onDismiss) { FailedState({ retry++ }) }
+        }
+        is Load.Ready -> draft.SaveableStateProvider("form") {
             val form = rememberForm(load.value, dates.zone, name)
-            AppSheet(onDismiss, title = if (load.value.isNew) stringResource(DesignR.string.common_new_reminder) else name ?: load.value.reminder.title, scrolls = false) { closer ->
+            if (!down) AppSheet({ if (reading) down = true else onDismiss() }, title = if (load.value.isNew) stringResource(DesignR.string.common_new_reminder) else name ?: load.value.reminder.title, scrolls = false) { closer ->
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    EditFields(graph, form, remember { graph.clock.now() }, graph.clock::now, dates) { closer.act { openMessage(it) } }
+                    EditFields(graph, form, remember { graph.clock.now() }, graph.clock::now, dates) { reading = form.changed; closer.act { openMessage(it) } }
                 }
                 EditButtons(graph, form, Modifier.padding(top = 12.dp)) { then -> closer.close(then) }
             }
@@ -105,12 +129,19 @@ internal fun EditPage(graph: AppGraph, back: () -> Unit, modifier: Modifier, id:
     var retry by remember { mutableIntStateOf(0) }
     val load = rememberEditStart(graph, id, fromMessage, null, dates.zone, retry)
     val start = (load as? Load.Ready)?.value
+    val draft = rememberSaveableStateHolder()
     Page(modifier) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)), horizontalAlignment = Alignment.CenterHorizontally) {
-            PageHeader(if (start == null || start.isNew) stringResource(DesignR.string.common_new_reminder) else start.reminder.title, Modifier.widthIn(max = PageWidth), onBack = back)
+            val title = when {
+                load == null -> stringResource(DesignR.string.common_locked)
+                start == null || start.isNew -> stringResource(DesignR.string.common_new_reminder)
+                else -> start.reminder.title
+            }
+            PageHeader(title, Modifier.widthIn(max = PageWidth), onBack = back)
             when {
+                load == null -> UnlockSource(graph)
                 load is Load.Failed -> FailedState({ retry++ })
-                start != null -> {
+                start != null -> draft.SaveableStateProvider("form") {
                     val form = rememberForm(start, dates.zone)
                     val gone = { then: () -> Unit -> back(); then() }
                     // The form stays in memory behind the lock, with everything typed.

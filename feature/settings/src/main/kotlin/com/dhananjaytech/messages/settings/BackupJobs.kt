@@ -17,8 +17,11 @@ import com.dhananjaytech.messages.model.BackupRepository
 import com.dhananjaytech.messages.model.BackupTarget
 import com.dhananjaytech.messages.model.ImportResult
 import java.util.WeakHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 
 /** What came of the jobs of the Backup page. It outlives the page, so a result waits there until the user has seen it. */
@@ -41,8 +44,9 @@ private val newsOf = WeakHashMap<BackupRepository, JobNews>()
 /** The backup or restore that the user started on this page, from the tap to its result. */
 @Stable
 internal class BackupJobs(
-    private val backup: BackupRepository, private val news: JobNews, private val writes: SafeWrites, private val scope: CoroutineScope, private val haptics: AppHaptics,
+    private val graph: AppGraph, private val news: JobNews, private val writes: SafeWrites, private val scope: CoroutineScope, private val haptics: AppHaptics,
 ) {
+    private val backup = graph.backup
     /** Tapped and not yet at its end. */
     val saving get() = news.backup != null
     val restoring get() = news.restore != null
@@ -66,6 +70,10 @@ internal class BackupJobs(
         writes.write(onFull = { if (news.backup === run) news.backup = null }) {
             var good = true
             for (target in targets) {
+                if (target == BackupTarget.GOOGLE_DRIVE && !graph.settings.settings.value.backup.toDrive) {
+                    good = false
+                    continue
+                }
                 val before = lastAt(target)
                 backup.backUp(target)
                 // Cancelled in the meantime: there is nothing to celebrate.
@@ -97,6 +105,14 @@ internal class BackupJobs(
         }
     }
 
+    /** Only a finished job has a result. Cancel on the page stops the file job, not the caller. */
+    suspend fun <T : Any> fileResult(work: suspend () -> T): T? = try {
+        work().takeIf { backup.state.value.jobProblem == null }
+    } catch (e: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        null
+    }
+
     fun show(result: ImportResult?, fromBackup: Boolean) {
         news.fromBackup = fromBackup
         news.restored = result
@@ -122,7 +138,7 @@ internal class BackupJobs(
 internal fun rememberBackupJobs(graph: AppGraph, page: PageState): BackupJobs {
     val scope = rememberCoroutineScope()
     val haptics = AppTheme.haptics
-    val jobs = remember(graph, page) { BackupJobs(graph.backup, newsOf.getOrPut(graph.backup) { JobNews() }, page.writes, scope, haptics) }
+    val jobs = remember(graph, page) { BackupJobs(graph, newsOf.getOrPut(graph.backup) { JobNews() }, page.writes, scope, haptics) }
     LaunchedEffect(jobs, jobs.saved) { if (jobs.saved) { delay(2_000); jobs.tickSeen() } }
     return jobs
 }

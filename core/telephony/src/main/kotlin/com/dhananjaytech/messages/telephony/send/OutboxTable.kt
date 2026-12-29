@@ -38,8 +38,12 @@ class OutboxTable(private val helper: TelephonyDb, private val now: () -> Long, 
             change("INSERT INTO target(outbox, position, address, state, due_at) VALUES(?,?,?,'PENDING',?)", id, i, address, sendAt ?: now())
         }
         if (message.draft != null && message.conversationId != null) note(Drafts.SENT + id, Drafts.write(message.conversationId, message.draft))
+        message.session?.let { note(SESSION + it, now().toString()) }
         item(id)!! to true
     }
+
+    /** True when the message of this session came into the outbox, whatever happened to it since. */
+    fun hadSession(session: String): Boolean = helper.note(SESSION + session) != null
 
     fun item(id: Long): OutboxItem? = items("id=?", id).firstOrNull()
 
@@ -177,8 +181,8 @@ class OutboxTable(private val helper: TelephonyDb, private val now: () -> Long, 
             ReportStatus.WAITING -> target.delivered
             ReportStatus.FAILED -> target.delivered.learn(part, 'F')
         }
-        // It is on the other phone, so it was sent, whatever we believed before. A picture message has one mark here for all its recipients.
-        val sent = if (status == ReportStatus.DELIVERED) target.sent.learn(minOf(part, target.sent.lastIndex), 'S') else target.sent
+        // The message centre has it, so it was sent, whatever we believed before. A picture message has one mark here for all its recipients.
+        val sent = if (status != ReportStatus.FAILED) target.sent.learn(minOf(part, target.sent.lastIndex), 'S') else target.sent
         val changed = mark(id, target, sent)
         if (delivered != target.delivered) {
             change("UPDATE target SET delivered=? WHERE outbox=? AND position=?", delivered, id, position)
@@ -227,16 +231,20 @@ class OutboxTable(private val helper: TelephonyDb, private val now: () -> Long, 
     fun partsSince(since: Long): Int =
         db.rows("SELECT COALESCE(SUM(LENGTH(sent)), 0) FROM target WHERE claimed_at>?", since) { it.getInt(0) }.first()
 
+    fun sentElsewhere(id: Long) = db.change("UPDATE target SET state='SENT', error=NULL WHERE outbox=? AND state<>'SENT'", id)
+
     fun unbind(id: Long) = db.change("UPDATE outbox SET store_id=NULL WHERE id=?", id)
 
     /** Finished messages stay for the delivery report, failed ones longer for a retry. Returns the files still in use. */
     fun purge(): Set<String> = db.atomic {
         change(
-            """DELETE FROM outbox WHERE phase='CLOSED' AND created_at<? AND (created_at<? OR
-            NOT EXISTS (SELECT 1 FROM target WHERE outbox=outbox.id AND state='FAILED'))""",
-            now() - KEEP_SENT, now() - KEEP_FAILED,
+            """DELETE FROM outbox WHERE phase='CLOSED' AND
+            MAX(created_at, COALESCE((SELECT MAX(claimed_at) FROM target WHERE outbox=outbox.id), 0)) <
+            CASE WHEN EXISTS (SELECT 1 FROM target WHERE outbox=outbox.id AND state='FAILED') THEN ? ELSE ? END""",
+            now() - KEEP_FAILED, now() - KEEP_SENT,
         )
         change("DELETE FROM report WHERE at<?", now() - KEEP_SENT)
+        change("DELETE FROM note WHERE name LIKE '$SESSION%' AND CAST(value AS INTEGER)<?", now() - KEEP_SESSION)
         rows("SELECT file FROM outbox WHERE file IS NOT NULL") { it.getString(0) }.toSet()
     }
 
@@ -245,6 +253,9 @@ class OutboxTable(private val helper: TelephonyDb, private val now: () -> Long, 
         const val BETTER = ".FS"
         const val KEEP_SENT = 4L * 86_400_000
         const val KEEP_FAILED = 60L * 86_400_000
+        /** A page that was not opened since may still have the text. */
+        const val KEEP_SESSION = 365L * 86_400_000
+        const val SESSION = "session:"
         const val KEEP_REPORTS = 50
     }
 }

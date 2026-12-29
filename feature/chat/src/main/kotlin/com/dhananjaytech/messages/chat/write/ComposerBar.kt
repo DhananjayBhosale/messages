@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -56,6 +57,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -78,6 +80,7 @@ import com.dhananjaytech.messages.chat.talk.hiddenWhenShared
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppIcon
 import com.dhananjaytech.messages.design.component.AppText
+import com.dhananjaytech.messages.design.component.SimTag
 import com.dhananjaytech.messages.design.component.cardSurface
 import com.dhananjaytech.messages.design.component.pressScale
 import com.dhananjaytech.messages.design.component.reach
@@ -109,7 +112,10 @@ internal fun ComposerBar(
     focus: FocusRequester = remember { FocusRequester() }, textPlace: (Rect) -> Unit = {},
     /** The message is on its way out: nothing in it changes any more. */
     frozen: Boolean = false,
+    /** A file that could not be copied is tapped, and a file is removed. */
+    onCopyAgain: (Attachment) -> Unit = {}, onRemoved: (Attachment) -> Unit = {},
 ) {
+    val context = LocalContext.current
     val colors = AppTheme.colors
     val motion = AppTheme.motion
     val window = LocalWindowInfo.current.containerDpSize
@@ -146,9 +152,20 @@ internal fun ComposerBar(
                 stringResource(R.string.chat_not_sent_full), Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp).semantics { liveRegion = LiveRegionMode.Assertive },
                 AppTheme.type.label, colors.error,
             )
-            if (composer.files.isNotEmpty()) FilesRow(composer.files) { if (!frozen) composer.files.remove(it) }
+            if (composer.files.isNotEmpty()) FilesRow(composer.files, composer.uncopied, { if (!frozen) onCopyAgain(it) }) {
+                if (!frozen && composer.files.remove(it)) {
+                    SharedFiles(context).drop(listOf(it))
+                    onRemoved(it)
+                }
+            }
             if (sims.isEmpty()) AppText(stringResource(R.string.chat_no_sim), Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp), AppTheme.type.section, colors.error)
-            CostLine(composer, cost, group, chip?.takeIf { tall }?.let { { it(Modifier, false) } })
+            // While preparing a scheduled message show the full SIM name, even on a one-SIM phone.
+            val above = tall || chosenTime != null
+            CostLine(composer, cost, group, when {
+                above && chip != null -> ({ chip(Modifier, false) })
+                chosenTime != null && sim != null -> ({ SimTag(sim.style, short = false) })
+                else -> null
+            })
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.Bottom) {
                 if (onAttach != null) RowButton(LineIcons.Plus, stringResource(R.string.chat_attach), onAttach)
                 else if (onSendLater != null) RowButton(LineIcons.Clock, stringResource(R.string.chat_send_later), onSendLater)
@@ -179,7 +196,7 @@ internal fun ComposerBar(
                         }
                     },
                 )
-                if (chip != null && !tall) chip(Modifier.padding(end = 10.dp, bottom = 10.dp), narrow && sim != null)
+                if (chip != null && !above) chip(Modifier.padding(end = 10.dp, bottom = 10.dp), narrow && sim != null)
                 SendButton({ composer.hasContent }, composer.sends, chosenTime != null, onSend, onSendLater)
             }
         }
@@ -215,7 +232,11 @@ private fun SendButton(ready: () -> Boolean, sent: Int, later: Boolean, onSend: 
             },
         Alignment.Center,
     ) {
-        AppIcon(if (later) LineIcons.Clock else LineIcons.Send, Modifier.sendsOff(sent).graphicsLayer { scaleX = scale.value; scaleY = scale.value }, 19.dp, if (on) colors.onAccent else colors.inkSoft)
+        // It turns white as the disc grows under it: white on the grey disc cannot be seen.
+        AppIcon(
+            if (later) LineIcons.Clock else LineIcons.Send, { lerp(colors.inkSoft, colors.onAccent, (grown.value * 1.6f - 0.3f).coerceIn(0f, 1f)) },
+            Modifier.sendsOff(sent).graphicsLayer { scaleX = scale.value; scaleY = scale.value }, 19.dp,
+        )
     }
 }
 
@@ -298,31 +319,40 @@ private fun TimeChip(text: String, onChange: () -> Unit, onClear: () -> Unit) {
         Modifier.padding(vertical = 6.dp).drawBehind { drawRoundRect(colors.accentSoft, cornerRadius = CornerRadius(size.height / 2)) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.weight(1f, fill = false).smallTap(stringResource(R.string.chat_change_time), onClick = onChange).heightIn(min = 36.dp).padding(start = 14.dp, end = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Row(Modifier.weight(1f, fill = false).smallTap(stringResource(R.string.chat_change_time), onClick = onChange).heightIn(min = 48.dp).padding(start = 14.dp, end = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             AppIcon(LineIcons.Clock, size = 17.dp, tint = colors.onAccentSoft)
             AppText(text, style = AppTheme.type.label, color = colors.onAccentSoft)
         }
         val clear = stringResource(R.string.chat_send_now_instead)
-        Box(Modifier.smallTap(onClick = onClear).size(36.dp).semantics { contentDescription = clear }, Alignment.Center) { AppIcon(LineIcons.Close, size = 16.dp, tint = colors.onAccentSoft) }
+        Box(Modifier.smallTap(onClick = onClear).size(48.dp).semantics { contentDescription = clear }, Alignment.Center) { AppIcon(LineIcons.Close, size = 16.dp, tint = colors.onAccentSoft) }
     }
 }
 
 @Composable
-private fun FilesRow(files: List<Attachment>, onRemove: (Attachment) -> Unit) {
+private fun FilesRow(files: List<Attachment>, uncopied: List<Attachment>, onAgain: (Attachment) -> Unit, onRemove: (Attachment) -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 12.dp), Arrangement.spacedBy(8.dp)) {
-        files.forEach { FileChip(it) { onRemove(it) } }
+        files.forEach { FileChip(it, if (it in uncopied) ({ onAgain(it) }) else null) { onRemove(it) } }
     }
 }
 
+/** [onAgain]: the file could not be copied, and a tap tries again. */
 @Composable
-private fun FileChip(file: Attachment, onRemove: () -> Unit) {
+private fun FileChip(file: Attachment, onAgain: (() -> Unit)?, onRemove: () -> Unit) {
     val colors = AppTheme.colors
     val shape = RoundedCornerShape(16.dp)
     val visual = file.mime.startsWith("image/") || file.mime.startsWith("video/")
     val name = file.name ?: stringResource(DesignR.string.common_file)
     val remove = stringResource(DesignR.string.common_remove_named, name)
     Box(Modifier.clip(shape).drawBehind { drawRect(colors.track) }) {
-        if (visual) {
+        if (onAgain != null) {
+            Row(Modifier.tap(onClick = onAgain).heightIn(min = 84.dp).widthIn(max = 220.dp).padding(start = 12.dp, end = 48.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                AppIcon(LineIcons.Alert, tint = colors.inkSoft)
+                Column {
+                    AppText(name, style = AppTheme.type.value, maxLines = 2)
+                    AppText(stringResource(DesignR.string.common_try_again), style = AppTheme.type.label)
+                }
+            }
+        } else if (visual) {
             val picture = rememberPicture(file.uri, 84.dp, video = file.mime.startsWith("video/"))
             Box(Modifier.size(84.dp).semantics { contentDescription = name }, Alignment.Center) {
                 if (picture is Picture.Ready) Image(picture.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

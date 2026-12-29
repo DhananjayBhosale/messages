@@ -186,6 +186,22 @@ class RestorerTest {
         assertEquals(MessageKey.of(to("+919000000001;+919000000002")), MessageKey.of(to("9000000002; 90000 00001;")))
     }
 
+    @Test fun `the message to a person of another country with the same last digits is not already there`() = runBlocking {
+        fun to(address: String) = sms(1, "On my way", address = address, type = Box.SENT)
+        val file = FakePhone().apply { store.add(to("+919000000001")) }.write()
+        val phone = FakePhone().apply { store.add(to("+989000000001")) }
+        assertEquals(1, Restorer(phone.store, phone.content::mergeMarks).preview(feed(file)).new)
+        assertEquals(listOf(1, 0), phone.restore(file).run { listOf(added, alreadyThere) })
+        assertEquals(listOf(0, 1), phone.restore(file).run { listOf(added, alreadyThere) })
+        assertEquals(listOf("+989000000001", "+919000000001"), phone.store.sms.values.map { it.address })
+
+        // Both are there: each one finds its own, whatever their order is, and one without a country still finds its message.
+        val both = FakePhone().apply { store.add(to("+919000000001")); store.add(to("+989000000001")) }.write()
+        assertEquals(listOf(0, 2), phone.restore(both).run { listOf(added, alreadyThere) })
+        val bare = FakePhone().apply { store.add(to("90000 00001")) }
+        assertEquals(listOf(0, 1), bare.restore(file).run { listOf(added, alreadyThere) })
+    }
+
     @Test fun `a photo that could not be written has no link, not even to its twin`() {
         val known = KnownMessages()
         val photo = MmsRecord(date = 1_710_000_000_000L, box = Box.SENT, messageType = 128, recipients = listOf("+919000012345"), parts = listOf(MmsPart("image/jpeg", name = "a.jpg")))

@@ -95,12 +95,15 @@ internal fun rememberStageState(first: SampleStage?): StageState {
 @Composable
 internal fun LookPreview(
     spec: DesignSpec, paint: PreviewPaint, wallpaper: ChatWallpaper, categories: List<Category>, options: PreviewOptions, now: StageState,
-    modifier: Modifier = Modifier, switch: Boolean = true, send: Int = 0,
+    modifier: Modifier = Modifier, switch: Boolean = true, send: Int = 0, compact: Boolean = false, onExpand: () -> Unit = {},
 ) {
     val stage = now.stage
     val opened = now.opened
-    val sample = Samples.inbox.getOrNull(opened)
-    val open = { it: Sample -> now.opened = Samples.inbox.indexOf(it) }
+    val sample = Samples.inbox.getOrNull(opened).takeUnless { compact }
+    val open = { it: Sample ->
+        if (compact) onExpand()
+        now.opened = Samples.inbox.indexOf(it)
+    }
     LaunchedEffect(send) {
         if (send > 0) {
             now.opened = -1
@@ -112,11 +115,11 @@ internal fun LookPreview(
     Column(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
         PreviewFrame(spec, paint, Modifier.weight(1f).fillMaxWidth()) {
             Arrive(stage to opened, Modifier.fillMaxSize()) {
-                places.SaveableStateProvider("$stage$opened") {
+                places.SaveableStateProvider("$stage$opened$compact") {
                     when {
                         sample != null -> OpenedSample(sample, options, wallpaper, { now.opened = -1 }, Modifier.fillMaxSize())
-                        stage == SampleStage.INBOX -> InboxSample(categories, options, open, Modifier.fillMaxSize())
-                        stage == SampleStage.CHAT -> ChatSample(stringResource(R.string.look_s_aai), options, wallpaper, Modifier.fillMaxSize(), send = send)
+                        stage == SampleStage.INBOX -> InboxSample(categories, options, open, Modifier.fillMaxSize(), compact)
+                        stage == SampleStage.CHAT -> ChatSample(stringResource(R.string.look_s_aai), options, wallpaper, Modifier.fillMaxSize(), send = send, compact = compact)
                         else -> CodeSample(options, open, Modifier.fillMaxSize())
                     }
                 }

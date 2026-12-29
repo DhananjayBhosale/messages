@@ -166,7 +166,7 @@ internal fun ChatRow(
             modifier = (if (row.secret && LocalCodesHiddenWhenShared.current) modifier.sensitiveContent(true) else modifier)
                 .then(if (spoken.isEmpty() || selecting) Modifier else Modifier.semantics { customActions = spoken }),
             unread = dot.count, bold = bold, badgeModifier = dot.modifier, pinned = row.pinned, starred = row.starred, muted = row.muted, sim = row.sim, simName = row.simName, selecting = selecting, selected = selected, divider = divider,
-            spoken = row.spokenOld?.takeIf { over } ?: row.spoken, titleModifier = if (travels) Modifier.shared("name-" + row.id.value) else Modifier,
+            spoken = row.spokenOld?.takeIf { over } ?: row.spoken, titleModifier = if (travels) Modifier.shared("name-" + row.id.value, text = true) else Modifier,
             trailing = if (!below && (fact == null || lineAmount)) null else ({
                 // A code hangs out of its line, so the time keeps away from it.
                 if (below) Column(verticalArrangement = Arrangement.spacedBy(if (fact is Fact.Code) 6.dp else 0.dp), horizontalAlignment = Alignment.End) {

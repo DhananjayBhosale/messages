@@ -308,4 +308,6 @@
         <item quantity="one">%1$d എണ്ണം ഓൺ</item>
         <item quantity="other">%1$d എണ്ണം ഓൺ</item>
     </plurals>
+    <string name="look_expand">പ്രിവ്യൂ വലുതാക്കുക</string>
+    <string name="look_collapse">പ്രിവ്യൂ ചെറുതാക്കുക</string>
 </resources>

@@ -71,16 +71,19 @@ class FakeStore : ContentProvider() {
         val place = place(uri)
         before("update $place")
         if (refuses) return 0
-        return synchronized(this) { db.update(uri.authority!!, values, "_id=${uri.lastPathSegment}", null) }.also { after("update $place") }
+        return synchronized(this) { db.update(uri.authority!!, values, listOfNotNull(where, "_id=${uri.lastPathSegment}").joinToString(" AND "), args) }.also { after("update $place") }
     }
 
     override fun delete(uri: Uri, where: String?, args: Array<String>?): Int {
         val place = place(uri)
         before("delete $place")
         return synchronized(this) { when (place) {
-            "mms/#/part" -> db.delete("part", "mid=${uri.pathSegments[0]}", null)
-            "mms/#/addr" -> db.delete("addr", "msg_id=${uri.pathSegments[0]}", null)
-            "sms/#", "mms/#" -> db.delete(uri.authority!!, "_id=${uri.lastPathSegment}", null)
+            "mms/#/part" -> db.delete("part", listOfNotNull(where, "mid=${uri.pathSegments[0]}").joinToString(" AND "), args)
+            "mms/#/addr" -> db.delete("addr", listOfNotNull(where, "msg_id=${uri.pathSegments[0]}").joinToString(" AND "), args)
+            "mms/part/#" -> db.delete("part", "_id=${uri.lastPathSegment}", null)
+            // As in Android: a single SMS goes whatever the condition says.
+            "sms/#" -> db.delete("sms", "_id=${uri.lastPathSegment}", null)
+            "mms/#" -> db.delete("mms", listOfNotNull(where, "_id=${uri.lastPathSegment}").joinToString(" AND "), args)
             else -> 0
         } }
     }

@@ -118,7 +118,7 @@ class UserData(
     }
 
     suspend fun reminders(): List<LinkedReminder> = withContext(Dispatchers.Default) {
-        val list = reminders.ofUser()
+        val list = reminders.ofUser(settings.settings.value.lock.chats.mapTo(HashSet()) { it.value })
         val places = list.flatMap { listOfNotNull(it.second, it.third) }.distinct().chunked(500).flatMap { messages.places(it) }
             .filter { it.source != Source.OUTBOX && it.providerId > 0 }.associate { it.fingerprint to Ref(it.source, it.providerId) }
         list.map { (reminder, source, paidBy) -> LinkedReminder(reminder, source?.let(places::get), paidBy?.let(places::get)) }

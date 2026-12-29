@@ -3,6 +3,7 @@ package com.dhananjaytech.messages.chat.talk
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -197,6 +198,8 @@ internal fun MessageList(
     val company = ui.chat.kind == ConversationKind.COMPANY
     val around = rememberAround(graph, model, items, state, company, closed)
     val far by remember { derivedStateOf { state.firstVisibleItemIndex > 5 } }
+    val picking by remember(ui.actions) { derivedStateOf { ui.actions.picked() != null } }
+    val aside = animateFloatAsState(if (picking) 1f else 0f, motion.tween(AppMotion.Quick), label = "picking")
     Box(modifier) {
         LazyColumn(
             Modifier.fillMaxSize().graphicsLayer { alpha = shown }, state, PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp), reverseLayout = true,
@@ -210,7 +213,7 @@ internal fun MessageList(
             val keys = items.itemKey { sends[it.id]?.key ?: it.id.value }
             items(ahead + items.itemCount, { if (it < ahead) waiting[it].key else keys(it - ahead) }, { if (peek(it)?.outgoing == true) 1 else 0 }) { index ->
                 val message = if (index < ahead) waiting[index].message else items[index - ahead]
-                val moves = Modifier.animateItem(fadeInSpec = null, placementSpec = motion.spring(Springs.Settle), fadeOutSpec = motion.fade(140))
+                val moves = Modifier.animateItem(fadeInSpec = null, placementSpec = if (ui.actions.unfolding > 0) null else motion.spring(Springs.Settle), fadeOutSpec = motion.fade(140))
                 val place = if (message?.isPayment == true) moves.payment(graph) else moves
                 if (message == null) {
                     // Not loaded yet, because of a far jump.
@@ -227,10 +230,10 @@ internal fun MessageList(
                 val reminder = known.reminder(message)
                 if (company && !message.outgoing) {
                     val detail = remember(message, known) { known.detail(message) }
-                    Pickable(message, ui, place) { CompanyItem(message, older, ui, detail, reminder, firstCode = first.code == message.id, flash = flash == message.id) }
+                    Pickable(message, ui, aside, place) { CompanyItem(message, older, ui, detail, reminder, firstCode = first.code == message.id, flash = flash == message.id) }
                 } else {
                     val tap = (if (index < ahead) waiting[index] else sends[message.id])?.takeIf { it.shows }
-                    Pickable(message, ui, place) {
+                    Pickable(message, ui, aside, place) {
                         MessageItem(
                             message, older, newer, ui, arrives = tap == null && index == 0 && arrivals.fresh == message.id, reminder = reminder, offersReminder = first.remind == message.id,
                             flash = flash == message.id, landing = if (tap != null) Modifier.sendLanding(lift, tap.key) else Modifier,

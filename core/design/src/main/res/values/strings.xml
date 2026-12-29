@@ -15,6 +15,7 @@
     <string name="common_allow_notifications">Allow notifications</string>
     <string name="common_already_here">Already here</string>
     <string name="common_also_restore_my_look_and_settings">Also restore my look and settings</string>
+    <string name="common_locks_need_screen_lock">This phone has no screen lock, so anyone can open what you locked</string>
     <!-- The name of a shop, person or company: "Always for Airtel". -->
     <string name="common_always_for">Always for %1$s</string>
     <string name="common_amount">Amount</string>

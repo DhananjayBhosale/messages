@@ -10,6 +10,7 @@ import com.dhananjaytech.messages.design.phone.rememberSafeWrites
 import com.dhananjaytech.messages.design.text.rememberTimes
 import com.dhananjaytech.messages.design.phone.OwnerCheck
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
@@ -117,6 +119,20 @@ internal class PageShots(private val screen: Screen, private val look: Look) : S
 internal class StateShots : Stage() {
     private fun tap(text: String) { rule.onNodeWithText(text).performClick(); rule.waitForIdle() }
 
+    private fun repairs(look: Look, language: AppLanguage? = null) {
+        val base = graph(used)
+        base.system.current.value = base.system.state.value.copy(granted = emptySet())
+        val g = SpiedGraph(base)
+        g.backup.failed(BackupTarget.LOCAL_FILE, BackupError.FOLDER_LOST)
+        show(look, language) { SettingsScreen(g, nav, contentPadding = underBar) }
+        shoot("repairs_${language ?: look}")
+    }
+
+    @Test fun repairsLight() = repairs(Look.LIGHT)
+    @Test fun repairsDark() = repairs(Look.DARK)
+    @Test fun repairsBig() = repairs(Look.BIG)
+    @Test fun repairsHindi() = repairs(Look.LIGHT, AppLanguage.HINDI)
+
     @Test fun homeNotAllowed() {
         val graph = graph(AppSettings(startDone = true, developer = DeveloperSettings(shown = true)))
         graph.system.current.value = graph.system.state.value.copy(isDefaultSmsApp = false, granted = emptySet())
@@ -181,7 +197,20 @@ internal class StateShots : Stage() {
     @Test fun lockText() { val g = graph(used); show(Look.LIGHT) { LockSettingsScreen(g, {}) }; tap("On the lock screen"); shoot("sheet_lock_text") }
     @Test fun quiet() { val g = graph(); show(Look.LIGHT) { NotificationsScreen(g, {}) }; rule.onNodeWithText("10 PM to 7 AM").performScrollTo(); tap("10 PM to 7 AM"); shoot("state_quiet") }
     @Test fun languageNow() { val g = graph(); show(Look.LIGHT) { LanguageScreen(g, {}) }; shoot("state_language_only_english") }
-    @Test fun policy() { val g = graph(); show(Look.LIGHT) { AboutScreen(g, {}, {}) }; tap("Privacy policy"); shoot("sheet_policy") }
+    private fun policy(look: Look, language: AppLanguage? = null) {
+        val g = SpiedGraph(graph())
+        show(look, language) { AboutScreen(g, {}, {}) }
+        shoot("about_${language ?: look}_drive")
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        rule.onNodeWithText(context.inLanguage(language).getString(R.string.settings_policy)).performScrollTo().performClick()
+        if (language == AppLanguage.HINDI) rule.onNodeWithText("ऐप आपके मैसेज", substring = true).assertExists()
+        shoot("policy_${language ?: look}")
+    }
+
+    @Test fun policy() = policy(Look.LIGHT)
+    @Test fun policyDark() = policy(Look.DARK)
+    @Test fun policyBig() = policy(Look.BIG)
+    @Test fun policyHindi() = policy(Look.LIGHT, AppLanguage.HINDI)
     @Test fun aboutNow() { val g = graph(); versionName("1.0"); show(Look.LIGHT) { AboutScreen(g, {}, {}) }; shoot("state_about_without_addresses") }
     @Test fun reset() { val g = graph(); show(Look.LIGHT) { AboutScreen(g, {}, {}) }; rule.onNodeWithText("Reset all settings").performScrollTo(); tap("Reset all settings"); shoot("dialog_reset") }
     @Test fun binOff() { val g = graph(); show(Look.LIGHT) { CleanUpScreen(g, {}) }; rule.onNodeWithText("Recycle bin").performScrollTo(); tap("Recycle bin"); shoot("dialog_bin_off") }
@@ -282,6 +311,8 @@ internal class StateShots : Stage() {
     @Test fun backupErrors() = backup("state_backup_errors") { bothFailed() }
     @Test fun backupErrorsDark() = backup("state_backup_errors_dark", look = Look.DARK) { bothFailed() }
     @Test @Config(qualifiers = "w320dp-h1400dp-xhdpi") fun backupErrorsBig() = backup("state_backup_errors_big_320", look = Look.BIG) { bothFailed() }
+    @Test fun backupIncomplete() = backup("state_backup_incomplete") { signedIn(); failed(BackupTarget.LOCAL_FILE, BackupError.INCOMPLETE) }
+    @Test @Config(qualifiers = "w320dp-h1400dp-xhdpi") fun backupIncompleteBig() = backup("state_backup_incomplete_big_320", look = Look.BIG) { signedIn(); failed(BackupTarget.GOOGLE_DRIVE, BackupError.INCOMPLETE) }
     @Test fun backupNotDefault() = backup("state_backup_not_default") { failed(BackupTarget.LOCAL_FILE, BackupError.NOT_DEFAULT_APP) }
     @Test fun backupNoAccess() = backup("state_backup_no_access") { failed(BackupTarget.LOCAL_FILE, BackupError.SMS_ACCESS_OFF) }
     @Test fun backupWaiting() = backup("state_backup_waiting") { signedIn(); waits(WaitingBackup(BackupTarget.GOOGLE_DRIVE, 0, 62)) }
@@ -328,6 +359,22 @@ internal class StateShots : Stage() {
         sheet("part_restore_not_default") { RestoreBody("content://x", g.backup, rememberTimes(g.clock, null), g.clock.now(), false, {}) {} }
     }
 
+    private fun wifi(look: Look, language: AppLanguage? = null) {
+        val g = SpiedGraph(graph()).also { it.backup.unreadable = BackupError.NO_NETWORK }
+        show(look, language) {
+            LocalizedSheet({}, title = stringResource(R.string.settings_restore_ask)) {
+                RestoreBody("drive:a", g.backup, rememberTimes(g.clock, null), g.clock.now(), true, {}, wifiOnly = true) {}
+            }
+        }
+        if (language == AppLanguage.HINDI) rule.onNodeWithText("Wi-Fi कनेक्शन नहीं है").assertExists()
+        shoot("wifi_${language ?: look}")
+    }
+
+    @Test fun wifiLight() = wifi(Look.LIGHT)
+    @Test fun wifiDark() = wifi(Look.DARK)
+    @Test fun wifiBig() = wifi(Look.BIG)
+    @Test fun wifiHindi() = wifi(Look.LIGHT, AppLanguage.HINDI)
+
     @Test fun previewNoAccess() {
         val g = SpiedGraph(graph()).also { it.backup.unreadable = BackupError.SMS_ACCESS_OFF }
         sheet("part_restore_no_access") { RestoreBody("content://x", g.backup, rememberTimes(g.clock, null), g.clock.now(), true, {}) {} }
@@ -337,6 +384,25 @@ internal class StateShots : Stage() {
         val g = SpiedGraph(graph()).also { it.backup.locked = "right" }
         sheet("part_restore_locked") { RestoreBody("content://x", g.backup, rememberTimes(g.clock, null), g.clock.now(), true, {}) {} }
     }
+
+    /** The backup brings locks, and this phone cannot ask who holds it. */
+    private fun previewWithLock(name: String, look: Look, ready: Boolean) {
+        val g = graph()
+        val backup = object : com.dhananjaytech.messages.model.BackupRepository by g.backup {
+            override suspend fun prepareRestore(uri: String?, secret: String?) = g.backup.prepareRestore(uri, secret)?.copy(hasLock = true)
+        }
+        sheet(name, look) {
+            androidx.compose.runtime.CompositionLocalProvider(com.dhananjaytech.messages.design.phone.LocalOwnerCheck provides SaidYes(ready)) {
+                RestoreBody("content://x", backup, rememberTimes(g.clock, null), g.clock.now(), true, {}) {}
+            }
+        }
+        val warning = rule.onAllNodesWithText("This phone has no screen lock, so anyone can open what you locked").fetchSemanticsNodes()
+        kotlin.test.assertEquals(if (ready) 0 else 1, warning.size)
+    }
+
+    @Test fun previewLockWithoutScreenLock() = previewWithLock("part_restore_no_screen_lock", Look.LIGHT, ready = false)
+    @Test fun previewLockWithoutScreenLockBig() = previewWithLock("part_restore_no_screen_lock_big", Look.BIG, ready = false)
+    @Test fun previewLockWithScreenLock() = previewWithLock("part_restore_screen_lock", Look.LIGHT, ready = true)
 
     @Test fun previewWithoutPictures() {
         val g = graph()

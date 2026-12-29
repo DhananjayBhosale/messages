@@ -156,7 +156,7 @@ internal fun Upcoming(
             items(agenda.rows.size, key = { agenda.rows[it].key }, contentType = { if (agenda.rows[it].reminder == null) "nothing" else "card" }) { i ->
                 val row = agenda.rows[i]
                 val place = Modifier.agendaItem(this)
-                if (row.day == null) AgendaCard(row.reminder!!, naming, model, world, sync.list, place.padding(start = 66.dp, end = 12.dp))
+                if (row.day == null) AgendaCard(row.reminder!!, naming, model, world, sync.list, place.padding(start = 12.dp + 46.dp.withText(1.35f), end = 12.dp))
                 else Row(place.fillMaxWidth().padding(horizontal = 12.dp)) {
                     DayLabel(row, row.day, head.size + i, head.size + row.last, ui.today, dates, sync.list, model.leaving)
                     if (row.reminder == null) EmptyDay({ onAdd(row.day.date) }, Modifier.padding(bottom = 12.dp))

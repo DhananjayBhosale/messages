@@ -142,7 +142,7 @@ YOU Broadband | broadband | YOUBRB, YOUBBD | youbroadband.in |
 
 # --- Power, gas, water
 Tata Power | power | TATAPW, TATPWR, TPDDLD, TATAPOWER | tatapower.com, tatapower-ddl.com, cp.tatapower.com |
-MSEDCL | power | MSEDCL, MAHADC, MAHVIT, MAHDIS | mahadiscom.in | mahavitaran, mahadiscom
+MSEDCL | power | MSEDCL, MAHADC, MAHVIT, MAHDIS | mahadiscom.in | mahavitaran, mahadiscom, महावितरण
 Adani Electricity | power | ADANIE, ADNIEL, ADNELE | adanielectricity.com |
 BESCOM | power | BESCOM, BSCOMM | bescom.co.in, bescom.org |
 BSES Rajdhani | power | BSESRP, BSESRJ | bsesdelhi.com | bses
@@ -192,7 +192,7 @@ Vijay Sales | shop | VIJAYS, VJSALE | vijaysales.com |
 Decathlon | shop | DCTHLN, DECATH | decathlon.in |
 IKEA | shop | IKEAIN, IKEAAA | ikea.com |
 FirstCry | shop | FRSTCR, FIRSTC | firstcry.com |
-Lenskart | shop | LNSKRT, LENSKT, LENSKA | lenskart.com |
+Lenskart | health | LNSKRT, LENSKT, LENSKA | lenskart.com |
 Pepperfry | shop | PPRFRY, PEPRFY | pepperfry.com |
 Reliance Trends | shop | TRENDS, RTREND | reliancetrends.com, trends.ajio.com |
 Westside | shop | WSTSDE, WESTSD | westside.com |

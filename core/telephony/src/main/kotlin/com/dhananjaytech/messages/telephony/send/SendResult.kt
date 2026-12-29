@@ -51,8 +51,9 @@ enum class ReportStatus {
 
     companion object {
         fun of(status: Int): ReportStatus = when {
-            status == 0 || status in 1..2 -> DELIVERED
-            status in 0x20..0x3F -> WAITING
+            status == 0 -> DELIVERED
+            // 1: passed on, and nobody knows whether it came. 2: replaced by another one. Neither is a proof.
+            status in 1..2 || status in 0x20..0x3F -> WAITING
             else -> FAILED
         }
     }

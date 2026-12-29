@@ -80,7 +80,8 @@ internal object Links {
         var end = rawEnd
         while (end > start && f.low[end - 1] in ".,;:!?)]}'\"*>\u0964") end--
         if (end - start < 4) return
-        val host = f.low.substring(start, end).substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@').substringBefore(':').removePrefix("www.")
+        // For a browser a "\" ends the site like a "/": "evil.example\@bank.example" opens the first one.
+        val host = f.low.substring(start, end).let { if (it.startsWith("http://") || it.startsWith("https://")) it.substringAfter("://") else it }.takeWhile { it !in "/\\?#" }.substringAfterLast('@').substringBefore(':').removePrefix("www.")
         if (host.isNotEmpty()) out += Link(start, end, f.text.substring(start, end), host)
     }
 

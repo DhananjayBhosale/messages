@@ -22,11 +22,13 @@ import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.icon.TileIcon
 import com.dhananjaytech.messages.design.phone.SafeWrites
 import com.dhananjaytech.messages.design.phone.rememberOwnerCheck
+import com.dhananjaytech.messages.design.phone.rememberSettingsImport
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.look.R
 import com.dhananjaytech.messages.look.common.GroupHead
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.BackupError
+import com.dhananjaytech.messages.model.SettingsImport
 import com.dhananjaytech.messages.model.settings.LockScope
 import kotlinx.coroutines.launch
 
@@ -69,18 +71,23 @@ internal fun AllSettings(graph: AppGraph, writes: SafeWrites, toast: ToastState,
             toast.show(if (backup.state.value.jobError == null) saved else notSaved)
         }
     }
-    val import = rememberLauncherForActivityResult(OpenDocument()) { uri: Uri? ->
-        if (uri != null) writes.write {
+    val importLabel = stringResource(R.string.look_all_import)
+    val onFile = rememberSettingsImport(backup, importLabel) { read ->
+        writes.write {
             val old = graph.settings.export()
-            if (backup.importSettings(uri.toString())) toast.show(loaded, undo) { undoTo(old) }
-            else toast.show(if (backup.state.value.jobError == BackupError.NO_SPACE) full else wrong)
+            when (read()) {
+                SettingsImport.IMPORTED -> toast.show(loaded, undo) { undoTo(old) }
+                SettingsImport.FAILED -> toast.show(if (backup.state.value.jobError == BackupError.NO_SPACE) full else wrong)
+                SettingsImport.CONFIRM_LOCK -> Unit
+            }
         }
     }
+    val import = rememberLauncherForActivityResult(OpenDocument(), onResult = onFile)
     GroupHead(stringResource(R.string.look_all_title), modifier = modifier)
     AppCard {
         SettingRow(stringResource(R.string.look_all_export), leading = { RowIcon(TileIcon.BackupFileExport.ref) }, onClick = { owner { export.launch("messages-settings.json") } })
         SettingRow(
-            stringResource(R.string.look_all_import), leading = { RowIcon(TileIcon.BackupFileImport.ref) }, divider = true,
+            importLabel, leading = { RowIcon(TileIcon.BackupFileImport.ref) }, divider = true,
             onClick = { owner { import.launch(arrayOf("application/json", "text/*", "application/octet-stream")) } },
         )
         SettingRow(

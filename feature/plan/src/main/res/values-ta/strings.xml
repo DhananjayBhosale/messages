@@ -116,7 +116,7 @@
     <string name="plan_type_unknown">உங்கள் மெசேஜ்களில் இல்லை</string>
     <string name="plan_recent">சமீபத்தியவை</string>
     <string name="plan_show_more">மேலும்</string>
-    <string name="plan_no_money">பேங்க் மெசேஜ்கள் இல்லை</string>
+    <string name="plan_no_money">பணம் செலுத்திய பதிவுகள் எதுவும் இல்லை</string>
     <string name="plan_no_payments">பேமெண்ட்கள் இல்லை</string>
     <string name="plan_account_gone">இந்தக் கணக்கு இப்போது இல்லை</string>
     <string name="plan_rename">பெயர் மாற்று</string>
@@ -138,4 +138,6 @@
     <string name="plan_corrections">திருத்தங்கள்</string>
     <string name="plan_forget_named">%1$s திருத்தத்தை மறந்துவிடு</string>
     <string name="plan_all_recognised">எல்லா மெசேஜ்களும் புரிந்தன</string>
+    <string name="plan_track">கண்காணி</string>
+    <string name="plan_review_messages">செய்திகளைச் சரிபார்</string>
 </resources>

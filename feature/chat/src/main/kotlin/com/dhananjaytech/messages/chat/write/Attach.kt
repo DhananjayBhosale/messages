@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +36,7 @@ import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppSheet
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.IconTile
+import com.dhananjaytech.messages.design.component.SettingRow
 import com.dhananjaytech.messages.design.component.TileTint
 import com.dhananjaytech.messages.design.component.cardSurface
 import com.dhananjaytech.messages.design.component.ref
@@ -45,28 +45,42 @@ import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.Attachment
+import com.dhananjaytech.messages.model.Draft
 import com.dhananjaytech.messages.model.Participant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 private class Kind(val label: Int, val icon: ImageVector, val color: Color, val onClick: () -> Unit)
 
-/** Photo, camera, file, contact and a later time. The system's own pickers open; the app needs no storage permission. */
+/**
+ * Photo, camera, file, contact and a later time. The system's own pickers open; the app needs no storage permission.
+ * [onWait]: files were chosen and are being read. [onAdd] follows each of them, with no file when none could be read.
+ */
 @Composable
-internal fun AttachSheet(graph: AppGraph, onAdd: (List<Attachment>) -> Unit, onSchedule: (() -> Unit)?, onProblem: (Int) -> Unit, onDismiss: () -> Unit) {
+internal fun AttachSheet(graph: AppGraph, onAdd: (List<Attachment>) -> Unit, onSchedule: (() -> Unit)?, onProblem: (Int) -> Unit, onDismiss: () -> Unit, onWait: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var contact by remember { mutableStateOf(false) }
     var shot by rememberSaveable { mutableStateOf<String?>(null) }
     fun add(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        scope.launch {
-            val files = withContext(Dispatchers.IO) { uris.mapNotNull { context.describe(it) } }
-            onAdd(files)
-            if (files.size < uris.size) onProblem(R.string.chat_file_problem)
+        onWait()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            // To its end, also when the page goes: a file in the cloud can take a while, and the user has chosen it.
+            withContext(NonCancellable) {
+                val files = withContext(Dispatchers.IO) { uris.mapNotNull { context.describe(it) } }
+                onAdd(files)
+                if (files.size < uris.size) onProblem(R.string.chat_file_problem)
+            }
             onDismiss()
         }
     }
@@ -78,32 +92,39 @@ internal fun AttachSheet(graph: AppGraph, onAdd: (List<Attachment>) -> Unit, onS
     fun start(launch: () -> Unit) = try { launch() } catch (_: ActivityNotFoundException) { onProblem(R.string.chat_no_app) } catch (_: SecurityException) { onProblem(R.string.chat_no_app) }
     if (contact) {
         PeopleSheet(graph, stringResource(R.string.chat_attach_contact), { contact = false; onDismiss() }, onPerson = { person ->
-            scope.launch {
-                val card = withContext(Dispatchers.IO + NonCancellable) { runCatching { context.contactCard(person) }.getOrNull() }
-                if (card == null) onProblem(R.string.chat_file_problem) else onAdd(listOf(card))
+            onWait()
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                withContext(NonCancellable) {
+                    val card = withContext(Dispatchers.IO) { runCatching { context.contactCard(person) }.getOrNull() }
+                    onAdd(listOfNotNull(card))
+                    if (card == null) onProblem(R.string.chat_file_problem)
+                }
                 onDismiss()
             }
         })
         return
     }
     AppSheet(onDismiss, title = stringResource(R.string.chat_attach)) { closer ->
-        val kinds = listOfNotNull(
+        val kinds = listOf(
             Kind(DesignR.string.common_photo, LineIcons.Image, TileTint.Pink) { start { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) } },
             Kind(R.string.chat_attach_camera, LineIcons.Camera, TileTint.Green) {
                 start { val uri = context.cameraFile(); shot = uri.toString(); camera.launch(uri) }
             },
             Kind(DesignR.string.common_file, LineIcons.File, TileTint.Sky) { start { files.launch(arrayOf("*/*")) } },
             Kind(R.string.chat_attach_contact, LineIcons.User, TileTint.Teal) { contact = true },
-            onSchedule?.let { schedule -> Kind(R.string.chat_attach_schedule, LineIcons.Clock, TileTint.Violet) { closer.close(schedule) } },
         )
-        val columns = if (AppTheme.bigText) 2 else 3
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            kinds.chunked(columns).forEach { row ->
+            kinds.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { AttachTile(it, Modifier.weight(1f)) }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            if (onSchedule != null) SettingRow(
+                stringResource(R.string.chat_attach_schedule),
+                modifier = Modifier.cardSurface(AppTheme.shapes.menu),
+                leading = { IconTile(LineIcons.Clock.ref, color = TileTint.Violet) },
+                onClick = { closer.close(onSchedule) },
+            )
         }
     }
 }
@@ -116,7 +137,7 @@ private fun AttachTile(kind: Kind, modifier: Modifier) {
         Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
     ) {
         IconTile(kind.icon.ref, color = kind.color)
-        AppText(stringResource(kind.label), style = AppTheme.type.label, maxLines = 1)
+        AppText(stringResource(kind.label), style = AppTheme.type.label)
     }
 }
 
@@ -134,10 +155,9 @@ private fun Context.describe(uri: Uri): Attachment? = runCatching {
     Attachment(uri.toString(), contentResolver.getType(uri) ?: "application/octet-stream", name, size)
 }.getOrNull()
 
-private fun Context.outbox(name: String): Uri {
-    val folder = File(filesDir, "chat-files").apply { mkdirs() }
-    return FileProvider.getUriForFile(this, "$packageName.chat.files", File(folder, name))
-}
+private val Context.chatFiles: File get() = File(filesDir, "chat-files").apply { mkdirs() }
+
+private fun Context.outbox(name: String): Uri = FileProvider.getUriForFile(this, "$packageName.chat.files", File(chatFiles, name))
 
 private fun Context.cameraFile(): Uri = outbox("photo-${System.currentTimeMillis()}.jpg")
 
@@ -148,4 +168,62 @@ private fun Context.contactCard(person: Participant): Attachment {
     val uri = outbox("contact-${System.currentTimeMillis()}.vcf")
     contentResolver.openOutputStream(uri)?.use { it.write(card.toByteArray()) } ?: error("No file")
     return Attachment(uri.toString(), "text/x-vcard", "$name.vcf", card.toByteArray().size.toLong())
+}
+
+/** The scheduled message takes its files with it when it goes. The forwarded draft needs its own. */
+internal suspend fun Draft.copyOutboxFiles(shared: SharedFiles?): Draft? {
+    val copies = ArrayList<Attachment>()
+    val files = attachments.map { file ->
+        if (Uri.parse(file.uri).authority?.endsWith(".telephony.files") != true) return@map file
+        val kept = shared?.copy(file)?.await()
+        if (kept == null) {
+            shared?.drop(copies)
+            return null
+        }
+        copies += kept
+        kept
+    }
+    return copy(attachments = files)
+}
+
+/** Files that another app shared. Its right to read them ends with the page, so the app has a copy until the message is sent or thrown away. */
+internal class SharedFiles(context: Context) {
+    private val context = context.applicationContext
+
+    /** Our copy of [file], with its address. Null = the file cannot be read, or is too large for any message. An app that never answers holds nobody: the copy can be cancelled. */
+    fun copy(file: Attachment): Deferred<Attachment?> {
+        val result = CompletableDeferred<Attachment?>()
+        reading.launch {
+            val copy = File(context.chatFiles, "$SHARED${UUID.randomUUID()}")
+            val done = runCatching {
+                context.contentResolver.openInputStream(Uri.parse(file.uri))!!.use { from ->
+                    copy.outputStream().use { to ->
+                        val part = ByteArray(65_536)
+                        while (true) {
+                            val count = from.read(part)
+                            if (count < 0) break
+                            to.write(part, 0, count)
+                            check(copy.length() <= LARGEST && result.isActive)
+                        }
+                    }
+                }
+                file.copy(uri = context.outbox(copy.name).toString(), sizeBytes = copy.length())
+            }.getOrNull()
+            if (!result.complete(done) || done == null) copy.delete()
+        }
+        return result
+    }
+
+    /** Deletes our copies among [files]. The outbox has its own. */
+    fun drop(files: List<Attachment>) = files.forEach { file ->
+        val uri = Uri.parse(file.uri)
+        val name = uri.lastPathSegment.orEmpty()
+        if (uri.authority == "${context.packageName}.chat.files" && name.startsWith(SHARED)) File(context.chatFiles, name).delete()
+    }
+
+    private companion object {
+        const val SHARED = "shared-"
+        const val LARGEST = 64L * 1_048_576
+        val reading = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
 }

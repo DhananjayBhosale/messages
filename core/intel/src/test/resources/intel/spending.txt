@@ -129,7 +129,14 @@ ORDER~VM-MEDORD-S~Health~Your prescription medicines order MD104 has been dispat
 ORDER~VM-LNCHBX-S~Food~Your lunch order FD281 is being prepared. Delivery in 25 minutes.
 ORDER~VM-GROCRY-S~Groceries~Your grocery order GR544 is out for delivery.
 ORDER~VM-BOOKSH-S~Education~Your school textbook order ED617 has shipped.
-ORDER~VM-OPTICL-S~Shopping~Your spectacles order OP731 will be delivered tomorrow.
+ORDER~VM-OPTICL-S~Health~Your spectacles order OP731 will be delivered tomorrow.
+ORDER~VM-LENSKT-S~Health~Your Lenskart order 4400812 has been shipped and will arrive by 30 Dec.
+APPOINTMENT~VM-LENSKT-S~Health~Your eye test at Lenskart, FC Road is booked for 27 Dec at 4 PM. Show this message at the store.
+TRANSACTION~VM-ZENBNK-S~Health~Txn of INR 2,200 authorised at Mehta Opticals. Card 7712. Avl limit INR 61,400.
+TRANSACTION~VM-ZENBNK-S~Health~Rs 4,599 spent on your card ending 7712 at TITAN EYE on 25 Dec.
+TRANSACTION~VM-ZENBNK-S~Shopping~Rs 6,500 spent on your card ending 7712 at TITAN on 25 Dec.
+TRANSACTION~VM-ZENBNK-S~Shopping~Rs 640 spent on your card ending 7712 at Lotus Book Store on 25 Dec.
+BILL~VM-JIOFBR-S~-~Your optical fibre broadband bill of Rs 943 is due on 5 Jan.
 BILL~VM-INSURE-S~Health~Health insurance renewal premium Rs 8,400 due by 28 Jan.
 BILL~VM-CTYHSP-S~Health~Hospital invoice H814 for Rs 1,850 is due on 14 Jan.
 BILL~VM-MDNSCH-S~Education~School term fees Rs 18,500 payable before 20 Jan.
@@ -145,3 +152,8 @@ BILL~VM-CABLTV-S~-~Your cable television renewal is due on 8 Jan.
 TRAVEL~VM-RAILTK-S~-~Your railway ticket is confirmed for 14 Jan.
 TRANSACTION~JM-IDFCFB-S~Subscriptions~Rs.130 debited from A/c XX4821 to GOOGLE PLAY for your monthly subscription on 12-12-26. UPI Ref 512345678947
 BILL~VM-HDFCBK-S~Subscriptions~Your Google Play subscription of Rs 130 will renew on 05-01-2027 by AutoPay from HDFC Bank Card x9004.
+TRANSACTION~VM-HDFCBK-S~Groceries~Rs 499 debited from A/c XX4821 via UPI to FLIPKARTMINUTES.
+TRANSACTION~VM-HDFCBK-S~Groceries~Rs 499 debited from A/c XX4821 via UPI to FLIPKARTGROCERY.
+TRANSACTION~VM-HDFCBK-S~Groceries~Rs 499 debited from A/c XX4821 via UPI to AMAZONNOW.
+TRANSACTION~VM-HDFCBK-S~Health~Rs 499 debited from A/c XX4821 via UPI to AMAZONPHARMACY.
+TRANSACTION~VM-HDFCBK-S~Shopping~Rs 499 debited from A/c XX4821 via UPI to FLIPKART.

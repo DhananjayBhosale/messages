@@ -308,4 +308,6 @@
         <item quantity="one">%1$d सुरू</item>
         <item quantity="other">%1$d सुरू</item>
     </plurals>
+    <string name="look_expand">पूर्वदृश्य मोठे करा</string>
+    <string name="look_collapse">पूर्वदृश्य लहान करा</string>
 </resources>

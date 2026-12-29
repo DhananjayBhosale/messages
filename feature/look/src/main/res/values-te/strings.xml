@@ -308,4 +308,6 @@
         <item quantity="one">%1$d ఆన్</item>
         <item quantity="other">%1$d ఆన్</item>
     </plurals>
+    <string name="look_expand">ప్రివ్యూను విస్తరించండి</string>
+    <string name="look_collapse">ప్రివ్యూను కుదించండి</string>
 </resources>

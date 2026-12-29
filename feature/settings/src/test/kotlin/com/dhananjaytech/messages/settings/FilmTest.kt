@@ -29,6 +29,9 @@ import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.Playfulness
 import com.dhananjaytech.messages.model.BlockKind
 import com.dhananjaytech.messages.model.BlockRule
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -39,6 +42,15 @@ import org.junit.Test
 /** Moving parts as film strips, `film_*.png`: Calm, Normal and Playful from top to bottom, time from left to right. */
 internal class FilmTest : Stage() {
     private val folder = "build/outputs/roborazzi"
+
+    /** The assertions need the pixels even in a plain unit test run. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun frame(name: String): Bitmap {
+        val file = File("$folder/film_frame_$name.png")
+        file.delete()
+        rule.onNodeWithTag("stage").captureRoboImage(file.path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+        return checkNotNull(BitmapFactory.decodeFile(file.path)).also { file.delete() }
+    }
 
     /** The upper rule is a new block, the lower one a new "always allow". */
     @Test fun gateCloses() {
@@ -69,12 +81,9 @@ internal class FilmTest : Stage() {
             var now = 0
             times.map { time ->
                 while (now + 8 < time) { rule.mainClock.advanceTimeByFrame(); rule.waitForIdle(); now += 16 }
-                val file = File("$folder/film_frame.png")
-                rule.onNodeWithTag("stage").captureRoboImage(file.path)
-                BitmapFactory.decodeFile(file.path)
+                frame("gate")
             }
         }
-        File("$folder/film_frame.png").delete()
         val first = strips.first().first()
         val sheet = Bitmap.createBitmap((first.width + 8) * times.size, (first.height + 8) * strips.size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(sheet).apply { drawColor(0xFF8A8D9A.toInt()) }
@@ -103,9 +112,7 @@ internal class FilmTest : Stage() {
         var now = 0
         val frames = times.map { time ->
             while (now + 8 < time) { rule.mainClock.advanceTimeByFrame(); rule.waitForIdle(); now += 16 }
-            val file = File("$folder/film_frame_$name.png")
-            rule.onNodeWithTag("stage").captureRoboImage(file.path)
-            BitmapFactory.decodeFile(file.path).also { file.delete() }
+            frame(name)
         }
         val first = frames.first()
         val sheet = Bitmap.createBitmap((first.width + 8) * frames.size, first.height, Bitmap.Config.ARGB_8888)

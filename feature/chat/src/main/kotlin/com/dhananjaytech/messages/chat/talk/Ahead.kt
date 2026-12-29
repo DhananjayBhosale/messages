@@ -10,6 +10,7 @@ import com.dhananjaytech.messages.chat.common.HeaderPhoto
 import com.dhananjaytech.messages.chat.common.closedBy
 import com.dhananjaytech.messages.chat.common.moneyClosed
 import com.dhananjaytech.messages.chat.common.readPhotoOf
+import com.dhananjaytech.messages.chat.write.DraftChoices
 import com.dhananjaytech.messages.design.component.photo
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.Conversation
@@ -32,7 +33,7 @@ private const val Keep = 5_000L
  * header and the one behind the chat; its answer is held until the page is there.
  */
 @Stable
-class ChatAhead internal constructor(private val graph: AppGraph, private val photos: suspend (Conversation) -> Any?) {
+class ChatAhead internal constructor(private val graph: AppGraph, private val choices: DraftChoices? = null, private val photos: suspend (Conversation) -> Any?) {
     private class Ready(val model: ChatModel, val work: Job)
 
     private var ready: Ready? = null
@@ -42,7 +43,7 @@ class ChatAhead internal constructor(private val graph: AppGraph, private val ph
         if (chat != null && ready?.model?.id == chat) return
         drop()
         if (chat == null || graph.closedBy(chat) != null) return
-        val model = ChatModel(graph, chat)
+        val model = ChatModel(graph, chat, choices)
         ready = Ready(model, model.ahead(photos) { withTimeoutOrNull(Keep) { lockMoves(chat) }; if (ready?.model === model) drop() })
     }
 
@@ -73,7 +74,7 @@ fun rememberChatAhead(graph: AppGraph): ChatAhead {
     val context = LocalContext.current.applicationContext
     val header = with(LocalDensity.current) { HeaderPhoto.roundToPx() }
     val ahead = remember(graph, header) {
-        ChatAhead(graph) { chat ->
+        ChatAhead(graph, DraftChoices(context)) { chat ->
             readPhotoOf(chat, context, header)
             val settings = graph.settings.settings.value
             (settings.look.with(settings.chat(chat.id).look).chatWallpaper as? ChatWallpaper.Photo)?.let { photo(context, it.uri) }

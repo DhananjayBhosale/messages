@@ -39,9 +39,12 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onStart
 
-/** Words, dates and times in the user's language and clock. Safe on any thread: rows are written in the background. */
+/**
+ * Words, dates and times in the user's language and clock. Safe on any thread: rows are written in the background.
+ * Equal when made from the same: a page that comes back must not write all its rows again.
+ */
 @Stable
-internal class Words(private val context: Context, val zone: ZoneId, locale: Locale, use24Hour: Boolean) {
+internal data class Words(private val context: Context, val zone: ZoneId, private val locale: Locale, private val use24Hour: Boolean) {
     /** The formats are those of the whole app. */
     private val times = Times(context, zone, use24Hour, locale)
 

@@ -32,14 +32,30 @@ internal class Composer(text: String = "") {
     /** Grows with each send, for the arrow that flies off. */
     var sends by mutableIntStateOf(0)
 
+    /** The files that another app shared, by our copy that took their place. For the user it is the same file. */
+    private val originals = HashMap<Attachment, Attachment>()
+    private fun chosenFiles(): List<Attachment> = files.map { originals[it] ?: it }
+
+    /** Files that another app shared and that could not be copied: that app may take them back at any time. */
+    val uncopied = mutableStateListOf<Attachment>()
+
+    /** Puts our [copy] in the place of [file]. False: the message has it no more. */
+    fun swap(file: Attachment, copy: Attachment): Boolean {
+        val at = files.indexOf(file)
+        if (at < 0) return false
+        originals[copy] = file
+        if (copy in files) files.removeAt(at) else files[at] = copy
+        return true
+    }
+
     /** What did not fit on the phone at "send". */
     private var unsent by mutableStateOf<Pair<String, List<Attachment>>?>(null)
 
     /** True from a send that failed because the phone is full until the user changes the message or sends it. */
-    val phoneFull: Boolean get() = unsent.let { it != null && box.text.contentEquals(it.first) && files.toList() == it.second }
+    val phoneFull: Boolean get() = unsent.let { it != null && box.text.contentEquals(it.first) && chosenFiles() == it.second }
 
     fun didNotFit() {
-        unsent = text to files.toList()
+        unsent = text to chosenFiles()
     }
 
     val text: String get() = box.text.toString()
@@ -51,6 +67,14 @@ internal class Composer(text: String = "") {
     /** The user's choice for several people on this page. Null = as the setting says; the setting itself stays as it is. */
     private var asGroup by mutableStateOf<Boolean?>(null)
 
+    /** The time and the way to several people, as far as the user chose them. */
+    var choice: Choice?
+        get() = Choice(sendAt, asGroup).takeIf { it.sendAt != null || it.asGroup != null }
+        set(value) {
+            sendAt = value?.sendAt
+            asGroup = value?.asGroup
+        }
+
     fun swapGroupMms() {
         asGroup = saysMms != true
     }
@@ -59,13 +83,13 @@ internal class Composer(text: String = "") {
     private var came = 0
 
     /** What the page shows before a sheet covers it. [sim] is null while the user has to choose one. */
-    fun seen(sim: Sim?): Seen = Seen(saysMms, came, sim?.id)
+    fun seen(sim: Sim?): Seen = Seen(saysMms, came, chosenFiles(), sim?.id)
 
-    /** False when something else would go out than the page showed [before] a sheet came over it: another way or SIM, or a draft that came in since. */
+    /** False when something else would go out than the page showed [before] a sheet came over it: another way or SIM, a draft that came in since, or other files. */
     fun stillAs(before: Seen, with: Sim): Boolean =
-        came == before.came && (before.saysMms == null || saysMms == null || saysMms == before.saysMms) && (before.sim == null || before.sim == with.id)
+        came == before.came && chosenFiles() == before.files && (before.saysMms == null || saysMms == null || saysMms == before.saysMms) && (before.sim == null || before.sim == with.id)
 
-    class Seen(val saysMms: Boolean?, val came: Int, val sim: SimId?)
+    class Seen(val saysMms: Boolean?, val came: Int, val files: List<Attachment>, val sim: SimId?)
 
     /** [cost] with the user's choice, where there is one to make. */
     fun chosen(cost: SendCost, people: Int): SendCost = if (people < 2 || cost.fixedMms) cost else cost.copy(asMms = asGroup ?: cost.asMms)
@@ -81,7 +105,7 @@ internal class Composer(text: String = "") {
     fun take(draft: Draft) {
         val typed = text
         val had = text to files.toList()
-        set(if (typed.isBlank() || typed == draft.body) draft.body else draft.body + "\n" + typed)
+        if (draft.body.isNotBlank()) set(if (typed.isBlank() || typed == draft.body) draft.body else draft.body + "\n" + typed)
         draft.attachments.forEach { if (it !in files) files += it }
         if (pickedSim == null) pickedSim = draft.simId
         if (text to files.toList() != had) came++
@@ -91,6 +115,7 @@ internal class Composer(text: String = "") {
         unsent = null
         set("")
         files.clear()
+        uncopied.clear()
         sendAt = null
     }
 

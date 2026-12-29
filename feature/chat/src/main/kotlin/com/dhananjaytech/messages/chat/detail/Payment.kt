@@ -177,7 +177,7 @@ internal fun BillTop(ui: DetailUi, detail: Detail.Bill) {
             detail.minimumDue?.takeIf { !detail.paid }?.let { amountFact(ui, LineIcons.Card.ref, colors.accentTone, stringResource(R.string.chat_minimum_due), it) },
             consumer?.let { copyFact(ui, stringResource(R.string.chat_copy_consumer), it) },
             if (detail.paid) null else remindFact(ui),
-            if (detail.paid && ui.state.reminder?.done == true) Fact(LineIcons.Reset.ref, TileTint.Orange, stringResource(R.string.chat_not_paid)) { ui.model.done(false) } else null,
+            if (detail.paid && ui.state.reminder?.settled == true) Fact(LineIcons.Reset.ref, TileTint.Orange, stringResource(R.string.chat_not_paid)) { ui.model.done(false) } else null,
             similarFact(ui), correctFact(ui),
         ),
     )

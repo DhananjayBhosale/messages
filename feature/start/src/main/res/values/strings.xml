@@ -151,6 +151,7 @@
     <!-- %1$s is a number. Example: "12 are not on this phone yet". -->
     <string name="start_restore_new">%1$s are not on this phone yet</string>
     <string name="start_restore_none_new">All of them are on this phone already</string>
+    <string name="start_restore_incomplete">Some pictures could not be read</string>
     <string name="start_restore_other">Choose another file</string>
     <string name="start_restore_wrong">That did not open the backup</string>
     <string name="start_restore_bad">This file is not a backup of this app</string>

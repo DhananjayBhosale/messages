@@ -75,7 +75,7 @@
     <string name="chat_attach">இணை</string>
     <string name="chat_attach_camera">கேமரா</string>
     <string name="chat_attach_contact">தொடர்பு</string>
-    <string name="chat_attach_schedule">திட்டமிடு</string>
+    <string name="chat_attach_schedule">அனுப்பும் நேரத்தைத் திட்டமிடு</string>
     <string name="chat_sending_with">%1$s மூலம் அனுப்பப்படும்</string>
     <string name="chat_change_sim">SIM மாற்று</string>
     <string name="chat_send_with">எந்த SIM-ல் அனுப்ப</string>
@@ -94,6 +94,7 @@
     <string name="chat_change">மாற்று</string>
     <string name="chat_change_time">நேரத்தை மாற்று</string>
     <string name="chat_time_passed">அந்த நேரம் கடந்துவிட்டது</string>
+    <string name="chat_country_needed">இந்த SIM வேறு நாட்டுடையது. எண்ணை + மற்றும் நாட்டுக் குறியீட்டுடன் எழுதி புதிய மெசேஜ் அனுப்பவும்.</string>
     <string name="chat_send_now_instead">இப்போதே அனுப்பு</string>
     <string name="chat_not_sent">மெசேஜ் அனுப்பப்படவில்லை</string>
     <string name="chat_not_sent_full">அனுப்பப்படவில்லை: ஃபோனில் இடமில்லை</string>

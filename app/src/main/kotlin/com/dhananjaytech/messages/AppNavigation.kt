@@ -216,12 +216,13 @@ fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLin
     val opened by rememberUpdatedState(onLinkOpened)
     // A chat is read while the finger is still on its row, or while its link opens. Its page takes over what is there.
     val ahead = rememberChatAhead(graph)
+    val chats = remember(nav) { OpenChats(nav) }
     LaunchedEffect(link) {
         val target = link ?: return@LaunchedEffect
         instant.value = true
         if (target is DeepLink.Compose) shared.value = target.attachments
-        if (target is DeepLink.Chat) ahead.touch(target.conversationId)
-        nav.open(target, graph, tabs)
+        if (target is DeepLink.Chat && !chats.isOpen(target.conversationId)) ahead.touch(target.conversationId)
+        nav.open(target, graph, tabs, chats)
         repeat(2) { withFrameNanos { } }
         instant.value = false
         // Last: the link is then gone, and that ends this effect.
@@ -253,7 +254,7 @@ fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLin
     // Telephony shows no notification for the chat that the user follows. One that was opened at an older message, such as a
     // search result, counts only after its newest message was on the screen: what came since then was not seen.
     val newestShown = remember { mutableStateSetOf<String>() }
-    val followed = chatOnScreen?.takeIf { chatRoute?.focusMessageId == null || entry?.id in newestShown }
+    val followed = chatOnScreen?.takeIf { entry?.let { chats.focus(it).first == null || it.id in newestShown } == true }
     LifecycleResumeEffect(followed, host) {
         host?.chatFollowed(followed)
         onPauseOrDispose { host?.chatFollowed(null) }
@@ -289,7 +290,7 @@ fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLin
         Box(Modifier.fillMaxSize()) {
             SharedStage(Modifier.fillMaxSize().glassBackdrop(backdrop)) {
                 AppNavHost(
-                    graph, nav, tabs, ahead, PaddingValues(bottom = barTop), instant = { instant.value },
+                    graph, nav, tabs, ahead, chats, PaddingValues(bottom = barTop), instant = { instant.value },
                     moneyLocked = settings.lock.locks(LockScope.MONEY) && !moneyOpen,
                     lockedChats = if (settings.lock.locks(LockScope.CHOSEN_CHATS) && !chatsOpen) settings.lock.chats else emptySet(),
                     onScrolled = { down -> scrolledDown.value = down },
@@ -320,6 +321,12 @@ fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLin
 /** The app's own round button ("New message") belongs to the Messages tab alone. */
 internal fun roundButtonOn(tab: BottomTab?): Boolean = tab == BottomTab.MESSAGES
 
+private fun NavHostController.shows(page: NavBackStackEntry): Boolean = currentBackStackEntry?.id == page.id
+
+/** The locks of Money and the chosen chats that are on and open now: a text that the app takes from a page can come from behind them. */
+private fun AppGraph.openLocks(): String =
+    listOf(LockScope.MONEY, LockScope.CHOSEN_CHATS).filter { settings.settings.value.lock.locks(it) && lock.unlocked(it).value }.joinToString(",") { it.name }
+
 /** Tabs keep their own scroll position and never pile up on the back stack. */
 /** Backup and "Moving here" link to each other: going there and back again must not pile up pages. */
 private fun NavHostController.backOrTo(route: Any) {
@@ -337,8 +344,8 @@ private fun NavHostController.openTab(route: Any) {
     }
 }
 
-/** Back from a linked screen leads to Home. A chat or message that is gone opens Home alone. */
-private suspend fun NavHostController.open(link: DeepLink, graph: AppGraph, tabs: List<BottomTab>) {
+/** Back from a linked screen leads to Home. A chat or message that is gone opens Home alone. A chat that is open already keeps its place. */
+private suspend fun NavHostController.open(link: DeepLink, graph: AppGraph, tabs: List<BottomTab>, chats: OpenChats) {
     fun onHome(route: Any) {
         popBackStack(this.graph.findStartDestination().id, inclusive = false)
         navigate(route) { launchSingleTop = true }
@@ -346,14 +353,16 @@ private suspend fun NavHostController.open(link: DeepLink, graph: AppGraph, tabs
     when (link) {
         is DeepLink.Chat -> {
             val there = withTimeoutOrNull(1_500) { graph.conversations.conversation(link.conversationId).first() != null } ?: true
-            if (there) onHome(ChatRoute(link.conversationId.value, link.messageId?.value)) else onHome(MessagesTab)
+            if (!there) onHome(MessagesTab)
+            else if (!chats.backTo(link.conversationId, link.messageId)) onHome(ChatRoute(link.conversationId.value, link.messageId?.value))
         }
         is DeepLink.MessageDetail -> {
             val there = withTimeoutOrNull(1_500) { graph.messages.message(link.messageId).first() != null } ?: true
             if (there) onHome(MessageDetailRoute(link.messageId.value)) else onHome(MessagesTab)
         }
         is DeepLink.ReminderEdit -> onHome(ReminderEditRoute(link.reminderId?.value))
-        is DeepLink.Compose -> onHome(NewMessageRoute(link.to.joinToString(","), link.body))
+        // "New message" while one is being written: it is that one.
+        is DeepLink.Compose -> if (link != DeepLink.Compose() || currentDestination?.hasRoute(NewMessageRoute::class) != true) onHome(NewMessageRoute(link.to.joinToString(","), link.body))
         DeepLink.Search -> onHome(SearchRoute())
         is DeepLink.Tab -> onHome((if (link.tab in tabs) link.tab else BottomTab.MESSAGES).route())
     }
@@ -404,6 +413,7 @@ private fun AppNavHost(
     nav: NavHostController,
     tabs: List<BottomTab>,
     ahead: ChatAhead,
+    chats: OpenChats,
     padding: PaddingValues,
     instant: () -> Boolean,
     moneyLocked: Boolean,
@@ -414,10 +424,46 @@ private fun AppNavHost(
     takeShared: () -> List<Attachment>,
 ) {
     val back: () -> Unit = { nav.popBackStack() }
-    val openChat: (ConversationId, MessageId?) -> Unit = { id, focus -> nav.navigate(ChatRoute(id.value, focus?.value)) }
+    val openChat: (ConversationId, MessageId?) -> Unit = { id, focus -> if (!chats.backTo(id, focus)) nav.navigate(ChatRoute(id.value, focus?.value)) }
     val openMessage: (MessageId) -> Unit = { nav.navigate(MessageDetailRoute(it.value)) }
     val editReminder: (ReminderId?, MessageId?) -> Unit = { id, from -> nav.navigate(ReminderEditRoute(id?.value, from?.value)) }
-    val listNav = ListNav(back, openChat, openArchive = { nav.navigate(ArchiveRoute) }, openStarred = { nav.navigate(StarredRoute) }, openBin = { nav.navigate(BinRoute) }, touchChat = ahead::touch)
+    // One object each, for as long as the app is open. A page change runs the content of its two pages several times. A page
+    // that gets a new object then draws itself again from top to bottom, also the one that is leaving.
+    val listNav = remember(nav, chats, ahead) {
+        ListNav(back, openChat, openArchive = { nav.navigate(ArchiveRoute) }, openStarred = { nav.navigate(StarredRoute) }, openBin = { nav.navigate(BinRoute) }, touchChat = ahead::touch)
+    }
+    val messagesNav = remember(nav, tabs, ahead, chats) {
+        InboxNav(
+            openChat = { openChat(it, null) }, openMessage = openMessage, openSearch = { nav.navigate(SearchRoute()) },
+            newMessage = { nav.navigate(NewMessageRoute()) }, openArchive = { nav.navigate(ArchiveRoute) },
+            openStarred = { nav.navigate(StarredRoute) }, openBin = { nav.navigate(BinRoute) },
+            editReminder = { editReminder(it, null) }, openTabs = { nav.navigate(TabsRoute) },
+            openHomeLayout = { nav.navigate(HomeLayoutRoute) }, openMoney = { if (BottomTab.MONEY in tabs) nav.openTab(MoneyTab) },
+            remindAbout = { editReminder(null, it) }, openBackup = { nav.navigate(BackupRoute) }, touchChat = ahead::touch,
+        )
+    }
+    val remindersNav = remember(nav, graph) {
+        RemindersNav(editReminder = { editReminder(it, null) }, openMessage = openMessage, sendText = { nav.navigate(NewMessageRoute(body = it, under = graph.openLocks())) })
+    }
+    val moneyNav = remember(nav, tabs, openSpendSense) {
+        MoneyNav(
+            openAccount = { nav.navigate(AccountRoute(it.value)) }, openMessage = openMessage,
+            openNotRecognised = { nav.navigate(NotRecognisedRoute) }, openSpendSense = openSpendSense,
+            openReminders = if (BottomTab.REMINDERS in tabs) ({ nav.openTab(RemindersTab) }) else null,
+        )
+    }
+    val settingsNav = remember(nav, openSpendSense) {
+        SettingsNav(
+            openLook = { nav.navigate(LookRoute()) }, openTabs = { nav.navigate(TabsRoute) }, openDualSim = { nav.navigate(DualSimRoute) },
+            openNotifications = { nav.navigate(NotificationsRoute) }, openSwipes = { nav.navigate(SwipesRoute) },
+            openCleanUp = { nav.navigate(CleanUpRoute) }, openBlocked = { nav.navigate(BlockedRoute) },
+            openLanguage = { nav.navigate(LanguageRoute) }, openLock = { nav.navigate(LockRoute) }, openBackup = { nav.navigate(BackupRoute) },
+            openHealth = { nav.navigate(HealthRoute) }, openDeveloperOptions = { nav.navigate(DeveloperOptionsRoute) },
+            openAbout = { nav.navigate(AboutRoute) }, openSpendSense = openSpendSense,
+            openSending = { nav.navigate(SendingRoute) }, openMoving = { nav.navigate(MovingRoute) },
+            openHomeLayout = { nav.navigate(HomeLayoutRoute) }, openTextSize = { nav.navigate(LookRoute(text = true)) },
+        )
+    }
 
     val motion = AppTheme.motion
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -438,59 +484,43 @@ private fun AppNavHost(
         screen<MessagesTab> {
             InboxScreen(
                 graph,
-                InboxNav(
-                    openChat = { openChat(it, null) }, openMessage = openMessage, openSearch = { nav.navigate(SearchRoute()) },
-                    newMessage = { nav.navigate(NewMessageRoute()) }, openArchive = { nav.navigate(ArchiveRoute) },
-                    openStarred = { nav.navigate(StarredRoute) }, openBin = { nav.navigate(BinRoute) },
-                    editReminder = { editReminder(it, null) }, openTabs = { nav.navigate(TabsRoute) },
-                    openHomeLayout = { nav.navigate(HomeLayoutRoute) }, openMoney = { if (BottomTab.MONEY in tabs) nav.openTab(MoneyTab) },
-                    remindAbout = { editReminder(null, it) }, openBackup = { nav.navigate(BackupRoute) }, touchChat = ahead::touch,
-                ),
+                messagesNav,
                 contentPadding = padding, onScrolled = onScrolled,
             )
         }
         screen<RemindersTab> {
-            RemindersScreen(graph, RemindersNav(editReminder = { editReminder(it, null) }, openMessage = openMessage, sendText = { nav.navigate(NewMessageRoute(body = it)) }), contentPadding = padding, onScrolled = onScrolled)
+            RemindersScreen(graph, remindersNav, contentPadding = padding, onScrolled = onScrolled)
         }
         screen<MoneyTab> {
             if (moneyLocked) UnlockScreen(graph, Modifier.padding(padding), LockScope.MONEY) else MoneyScreen(
                 graph,
-                MoneyNav(
-                    openAccount = { nav.navigate(AccountRoute(it.value)) }, openMessage = openMessage,
-                    openNotRecognised = { nav.navigate(NotRecognisedRoute) }, openSpendSense = openSpendSense,
-                    openReminders = if (BottomTab.REMINDERS in tabs) ({ nav.openTab(RemindersTab) }) else null,
-                ),
+                moneyNav,
                 contentPadding = padding, onScrolled = onScrolled,
             )
         }
         screen<SettingsTab> {
             SettingsScreen(
                 graph,
-                SettingsNav(
-                    openLook = { nav.navigate(LookRoute()) }, openTabs = { nav.navigate(TabsRoute) }, openDualSim = { nav.navigate(DualSimRoute) },
-                    openNotifications = { nav.navigate(NotificationsRoute) }, openSwipes = { nav.navigate(SwipesRoute) },
-                    openCleanUp = { nav.navigate(CleanUpRoute) }, openBlocked = { nav.navigate(BlockedRoute) },
-                    openLanguage = { nav.navigate(LanguageRoute) }, openLock = { nav.navigate(LockRoute) }, openBackup = { nav.navigate(BackupRoute) },
-                    openHealth = { nav.navigate(HealthRoute) }, openDeveloperOptions = { nav.navigate(DeveloperOptionsRoute) },
-                    openAbout = { nav.navigate(AboutRoute) }, openSpendSense = openSpendSense,
-                    openSending = { nav.navigate(SendingRoute) }, openMoving = { nav.navigate(MovingRoute) },
-                    openHomeLayout = { nav.navigate(HomeLayoutRoute) }, openTextSize = { nav.navigate(LookRoute(text = true)) },
-                ),
+                settingsNav,
                 contentPadding = padding, onScrolled = onScrolled,
             )
         }
 
         // Messages
         screen<ChatRoute> {
-            val route = it.toRoute<ChatRoute>()
-            val id = ConversationId(route.conversationId)
+            val id = ConversationId(it.toRoute<ChatRoute>().conversationId)
+            val (focus, request) = chats.focus(it)
+            // Archive and the like take a moment. When another page is open by then, the user stays there.
+            val chatNav = remember(nav, chats, it) {
+                ChatNav(
+                    back = { if (nav.shows(it)) back() }, openMessage = openMessage, openChat = { other -> if (nav.shows(it)) openChat(other, null) },
+                    openChatLook = { other -> nav.navigate(ChatLookRoute(other.value)) }, editReminder = editReminder,
+                )
+            }
             if (id in lockedChats) UnlockScreen(graph, part = LockScope.CHOSEN_CHATS) else ChatScreen(
                 graph, id,
-                ChatNav(
-                    back = back, openMessage = openMessage, openChat = { other -> openChat(other, null) },
-                    openChatLook = { other -> nav.navigate(ChatLookRoute(other.value)) }, editReminder = editReminder,
-                ),
-                focusMessage = route.focusMessageId?.let(::MessageId), ahead = ahead, onNewestShown = { shown -> onNewestShown(it.id, shown) },
+                chatNav,
+                focusMessage = focus?.let(::MessageId), focusRequest = request, ahead = ahead, onNewestShown = { shown -> onNewestShown(it.id, shown) },
             )
         }
         screen<NewMessageRoute> {
@@ -498,14 +528,18 @@ private fun AppNavHost(
             val files = remember { takeShared() }
             NewMessageScreen(
                 graph,
-                NewMessageNav(back) { id -> nav.navigate(ChatRoute(id.value)) { popUpTo<NewMessageRoute> { inclusive = true } } },
-                to = route.to.split(',', ';').map(String::trim).filter(String::isNotEmpty), body = route.body, attachments = files,
+                // Sending and storing take a moment. When another page is open by then, the user stays there.
+                NewMessageNav({ if (nav.shows(it)) back() }) { id ->
+                    if (nav.shows(it) && !chats.backTo(id, null)) nav.navigate(ChatRoute(id.value)) { popUpTo<NewMessageRoute> { inclusive = true } }
+                },
+                to = route.to.split(',', ';').map(String::trim).filter(String::isNotEmpty), body = route.body, attachments = files, page = it.id,
+                under = route.under.split(',').filter(String::isNotEmpty).mapTo(HashSet(), LockScope::valueOf),
             )
         }
         screen<MessageDetailRoute> {
             MessageDetailScreen(
                 graph, MessageId(it.toRoute<MessageDetailRoute>().messageId),
-                DetailNav(back, openChat = { id, focus -> openChat(id, focus) }, editReminder = editReminder, openAccount = { nav.navigate(AccountRoute(it.value)) }),
+                DetailNav({ if (nav.shows(it)) back() }, openChat = { id, focus -> if (nav.shows(it)) openChat(id, focus) }, editReminder = editReminder, openAccount = { nav.navigate(AccountRoute(it.value)) }),
             )
         }
         screen<SearchRoute> { SearchScreen(graph, listNav, inChat = it.toRoute<SearchRoute>().inConversationId?.let(::ConversationId)) }
@@ -536,7 +570,9 @@ private fun AppNavHost(
         }
         screen<ChatLookRoute> { ChatLookScreen(graph, ConversationId(it.toRoute<ChatLookRoute>().conversationId), back) }
         screen<TabsRoute> { TabsScreen(graph, back, openCategory = { id -> nav.navigate(CategoryRoute(id?.value)) }) }
-        screen<CategoryRoute> { CategoryScreen(graph, it.toRoute<CategoryRoute>().categoryId?.let(::CategoryId), back) }
+        screen<CategoryRoute> { entry ->
+            CategoryScreen(graph, entry.toRoute<CategoryRoute>().categoryId?.let(::CategoryId), { if (nav.currentBackStackEntry == entry) back() })
+        }
         screen<DualSimRoute> { DualSimScreen(graph, back) }
         screen<HomeLayoutRoute> { HomeLayoutScreen(graph, back) }
         screen<DeveloperOptionsRoute> { DeveloperOptionsScreen(graph, back, openHomeLayout = { nav.navigate(HomeLayoutRoute) }) }

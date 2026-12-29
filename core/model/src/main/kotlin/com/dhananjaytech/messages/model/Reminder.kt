@@ -60,7 +60,16 @@ data class Reminder(
     val byApp: Boolean = false,
     /** For backup and restore only. Ignored reminders keep the user's edits until brought back. */
     val ignored: Boolean = false,
-)
+    /** For backup and restore only. Whose message it came from: when that message is gone, only this tells that its chat is locked. */
+    val sender: String? = null,
+    /** The card or loan whose bill this is, as in [MoneyAccount.id]. Two banks can have cards with the same last digits. */
+    val accountId: AccountId? = null,
+    /** Its chat is locked now: only from whom it is and when can be shown. Also known when the message is gone. */
+    val covered: Boolean = false,
+) {
+    /** The user or a message said that it is paid, received or done. A day that passed says nothing. */
+    val settled: Boolean get() = done && !over
+}
 
 /**
  * All moments at which this reminder rings, also past ones, soonest first. The one rule for the alarm and the screens.

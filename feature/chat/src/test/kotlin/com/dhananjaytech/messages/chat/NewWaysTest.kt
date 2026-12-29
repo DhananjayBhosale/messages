@@ -79,7 +79,7 @@ class NewWaysTest : Stage() {
         show { NewMessageScreen(graph, freshNav, to = to.toList(), body = body) }
         await("Attach")
         tap("Attach")
-        tap("Schedule")
+        tap("Schedule send")
         await("Previous month")
     }
 
@@ -94,6 +94,15 @@ class NewWaysTest : Stage() {
         rule.onNode(named("Send now instead")).assertIsDisplayed()
         tap("Send now instead")
         rule.runOnIdle { assertNull(composer.sendAt) }
+    }
+
+    @Test fun holdingSendOpensTheSamePickerWithTheSelectedSim() {
+        chat("t2", WithSims(graph(), 1))
+        await("Reach by 1")
+        type("Meet at the gate")
+        rule.onNode(named("Send")).performTouchInput { longClick() }
+        await("Send later, Airtel")
+        await("Previous month")
     }
 
     @Test fun sendLaterReallySends() {
@@ -122,7 +131,7 @@ class NewWaysTest : Stage() {
         await("Reach by 1")
         val before = graph.last("t2").id
         tap("Attach")
-        tap("Schedule")
+        tap("Schedule send")
         await("Use this time")
         tap("Use this time")
         await("Send now instead")

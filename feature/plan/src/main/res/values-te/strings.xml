@@ -116,7 +116,7 @@
     <string name="plan_type_unknown">మీ మెసేజ్‌లలో లేదు</string>
     <string name="plan_recent">ఇటీవలివి</string>
     <string name="plan_show_more">మరిన్ని</string>
-    <string name="plan_no_money">బ్యాంక్ మెసేజ్‌లు లేవు</string>
+    <string name="plan_no_money">చెల్లింపులు ఏవీ కనుగొనబడలేదు</string>
     <string name="plan_no_payments">పేమెంట్‌లు లేవు</string>
     <string name="plan_account_gone">ఈ ఖాతా ఇప్పుడు లేదు</string>
     <string name="plan_rename">పేరు మార్చండి</string>
@@ -138,4 +138,6 @@
     <string name="plan_corrections">సవరణలు</string>
     <string name="plan_forget_named">%1$s కోసం చేసిన సవరణను మర్చిపోండి</string>
     <string name="plan_all_recognised">అన్నీ గుర్తించాం</string>
+    <string name="plan_track">ట్రాక్ చేయండి</string>
+    <string name="plan_review_messages">మెసేజ్‌లను పరిశీలించండి</string>
 </resources>

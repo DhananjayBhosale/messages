@@ -134,7 +134,7 @@ internal fun MoveSheet(
             }
         } else {
             TabGrid(tabs.filter { it.id != CategoryId.ALL }, one?.category, counts = false) { tab ->
-                if (tab.id != one?.category) onMove(tab, keep)
+                if (tab.id != one?.category || keep) onMove(tab, keep)
                 closer.close { }
             }
             // Without this line a code from a sender in Spam looks like a mistake.

@@ -75,7 +75,7 @@
     <string name="chat_attach">ಲಗತ್ತಿಸಿ</string>
     <string name="chat_attach_camera">ಕ್ಯಾಮೆರಾ</string>
     <string name="chat_attach_contact">ಸಂಪರ್ಕ</string>
-    <string name="chat_attach_schedule">ಶೆಡ್ಯೂಲ್ ಮಾಡಿ</string>
+    <string name="chat_attach_schedule">ಕಳುಹಿಸುವ ಸಮಯ ನಿಗದಿಪಡಿಸಿ</string>
     <string name="chat_sending_with">%1$s ನಿಂದ ಕಳುಹಿಸಲಾಗುತ್ತದೆ</string>
     <string name="chat_change_sim">SIM ಬದಲಿಸಿ</string>
     <string name="chat_send_with">ಯಾವ SIM ನಿಂದ ಕಳುಹಿಸಬೇಕು</string>
@@ -94,6 +94,7 @@
     <string name="chat_change">ಬದಲಿಸಿ</string>
     <string name="chat_change_time">ಸಮಯ ಬದಲಿಸಿ</string>
     <string name="chat_time_passed">ಆ ಸಮಯ ಕಳೆದುಹೋಗಿದೆ</string>
+    <string name="chat_country_needed">ಈ SIM ಬೇರೆ ದೇಶದ್ದು. ನಂಬರ್ ಅನ್ನು + ಮತ್ತು ದೇಶದ ಕೋಡ್ ಜೊತೆ ಬರೆದು ಹೊಸ ಮೆಸೇಜ್ ಕಳುಹಿಸಿ.</string>
     <string name="chat_send_now_instead">ಬದಲಿಗೆ ಈಗಲೇ ಕಳುಹಿಸಿ</string>
     <string name="chat_not_sent">ಮೆಸೇಜ್ ಕಳುಹಿಸಲಾಗಿಲ್ಲ</string>
     <string name="chat_not_sent_full">ಕಳುಹಿಸಲಾಗಿಲ್ಲ: ಫೋನ್‌ನಲ್ಲಿ ಜಾಗ ತುಂಬಿದೆ</string>

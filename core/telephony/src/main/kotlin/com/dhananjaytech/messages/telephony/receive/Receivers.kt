@@ -38,20 +38,21 @@ private fun note(context: Context, message: IncomingSms, kind: IncomingKind, pus
 /**
  * Android deletes its own copy after this broadcast, whatever we answer. So a refusal of the small storage is tried again as
  * long as a receiver may work. When the phone is unlocked in the meantime, the message takes the normal way: [unlocked].
+ * [quiet] = the user hears nothing of it.
  */
-private suspend fun keep(context: Context, message: IncomingSms, kind: IncomingKind, content: ByteArray?, unlocked: suspend () -> Unit) {
+private suspend fun keep(context: Context, message: IncomingSms, kind: IncomingKind, content: ByteArray?, quiet: Boolean = false, unlocked: suspend () -> Unit) {
     // The unlock receiver may already have adopted the last early message while this job was starting.
     fun kept() = runCatching { keepLocked(context, message, kind, content) }.getOrDefault(false)
     val done = kept()
     if (!done && !BeforeUnlock.isLocked(context)) return unlocked()
-    Notifier.beforeUnlock(context)
+    if (!quiet) Notifier.beforeUnlock(context)
     if (!done) {
         repeat(KEEP_TRIES) {
             delay(KEEP_PAUSE)
             if (!BeforeUnlock.isLocked(context)) return unlocked()
             if (kept()) return
         }
-        Notifier.lostMessage(context)
+        if (!quiet) Notifier.lostMessage(context)
     }
 }
 
@@ -76,7 +77,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                 val trace = Trace(begin).apply { step(if (added != null) "journal" else "journal failed") }
                 TelephonyHost.of(context).inbound.also { trace.step("app") }.take(sms, added, trace)
             }
-            if (BeforeUnlock.isLocked(context)) keep(context, sms, IncomingKind.SMS, null, ::take) else take()
+            if (BeforeUnlock.isLocked(context)) keep(context, sms, IncomingKind.SMS, null, unlocked = ::take) else take()
         }
     }
 }
@@ -98,11 +99,13 @@ class MmsDeliverReceiver : BroadcastReceiver() {
         val message = announced ?: MmsInbound.unreadable(push, sub, now, context.getString(R.string.tel_picture_unreadable), unknown)
         val kind = if (announced != null) IncomingKind.MMS else IncomingKind.SMS
         val content = push.takeIf { announced != null }
+        // The user hears nothing of a delivery report. The outbox can say whose it is, and after a kill or the unlock it still can.
+        val report = if (message == null) MmsInbound.heldReport(push, sub, now) ?: return else null
         suspend fun take() {
-            val added = message?.let { note(context, it, kind, content) }
+            val added = if (report != null) note(context, report, IncomingKind.MMS, push) else note(context, message!!, kind, content)
             val telephony = TelephonyHost.of(context)
             when {
-                message == null -> telephony.mmsInbound.report(push, sub)
+                message == null -> if (added != null) telephony.mmsInbound.receive(added) else telephony.mmsInbound.report(push, sub)
                 announced == null -> telephony.inbound.take(message, added, Trace(begin))
                 added != null -> telephony.mmsInbound.receive(added)
                 else -> telephony.mmsInbound.receiveWithoutJournal(announced, push, now)
@@ -110,10 +113,7 @@ class MmsDeliverReceiver : BroadcastReceiver() {
         }
         inBackground(begin) {
             if (!BeforeUnlock.isLocked(context)) return@inBackground take()
-            if (message != null) return@inBackground keep(context, message, kind, content, ::take)
-            // The user hears nothing of a delivery report. After the unlock the outbox can say whose it is.
-            val report = MmsInbound.heldReport(push, sub, now) ?: return@inBackground
-            if (!keepLocked(context, report, IncomingKind.MMS, push)) take()
+            if (report != null) keep(context, report, IncomingKind.MMS, push, quiet = true, unlocked = ::take) else keep(context, message!!, kind, content, unlocked = ::take)
         }
     }
 }

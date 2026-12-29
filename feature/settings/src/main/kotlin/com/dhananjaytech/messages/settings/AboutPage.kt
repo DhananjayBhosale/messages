@@ -140,7 +140,7 @@ internal fun AboutPage(graph: AppGraph, back: () -> Unit, openSpendSense: () -> 
         text = stringResource(R.string.settings_reset_what), cancel = stringResource(DesignR.string.common_cancel), danger = true,
     )
     when (sheet) {
-        AboutSheet.PRIVACY -> AppSheet({ sheet = null }, title = stringResource(R.string.settings_policy)) { Policy(addresses.policy, graph.backup.isDriveSetUp) }
+        AboutSheet.PRIVACY -> LocalizedSheet({ sheet = null }, title = stringResource(R.string.settings_policy)) { Policy(addresses.policy, graph.backup.isDriveSetUp) }
         AboutSheet.LICENCES -> LicencesSheet(withGoogle) { sheet = null }
         null -> Unit
     }
@@ -168,8 +168,9 @@ private fun PrivacyFacts(online: Boolean, sentBytes: () -> Long?) {
     }
 }
 
-/** The item of settings_policy_text about the internet. */
-private const val POLICY_ONLINE = 2
+/** The two paragraphs about Drive are replaced together in builds without it. */
+private const val POLICY_DRIVE = 2
+private const val POLICY_GOOGLE = 3
 
 /** The whole text is in the app, so it can be read without a network. */
 @Composable
@@ -177,7 +178,10 @@ internal fun Policy(web: String?, online: Boolean) {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val offline = stringResource(R.string.settings_policy_offline)
-        stringArrayResource(R.array.settings_policy_text).forEachIndexed { i, text -> AppText(if (i == POLICY_ONLINE && !online) offline else text, Modifier.padding(horizontal = 4.dp)) }
+        stringArrayResource(R.array.settings_policy_text).forEachIndexed { i, text ->
+            if (!online && i == POLICY_GOOGLE) return@forEachIndexed
+            AppText(if (!online && i == POLICY_DRIVE) offline else text, Modifier.padding(horizontal = 4.dp))
+        }
         if (web != null) AppButton(stringResource(R.string.settings_policy_web), { context.openPage(web) }, Modifier.fillMaxWidth(), ButtonKind.Soft, LineIcons.OpenExternal)
     }
 }

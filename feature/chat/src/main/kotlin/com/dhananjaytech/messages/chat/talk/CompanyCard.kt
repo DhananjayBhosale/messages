@@ -23,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -230,7 +229,7 @@ private fun facts(message: Message, detail: Detail?, ui: ChatUi, reminder: Remin
             money(detail.balance), color = TileTint.Teal,
         )
         is Detail.Bill -> {
-            val paid = detail.paid || reminder?.done == true
+            val paid = detail.paid || reminder?.settled == true
             Facts(
                 (spendIcon(detail.spendCategory) ?: CategoryIcon.Other).ref, detail.biller ?: ui.chat.title,
                 if (paid) null else detail.dueAt?.let { stringResource(DesignR.string.common_due_on, time.day(it, ui.today)) },
@@ -318,7 +317,7 @@ private fun Hold(message: Message, ui: ChatUi, money: Money = Money.Plain, conte
         Modifier.hiddenWhenShared(message.hasCode).pickedHere().onPlaced { place[0] = it }
             // While it is held it is drawn above the menu, and a message is never there twice.
             .graphicsLayer { alpha = if (ui.actions.held() == message.id) 0f else 1f }
-            .touch(stringResource(R.string.chat_open_details), stringResource(R.string.chat_message_menu), { ui.actions.open(message.id) }) { ui.actions.hold(message, place[0]?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero) }
+            .touch(stringResource(R.string.chat_open_details), stringResource(R.string.chat_message_menu), { ui.actions.open(message.id) }) { ui.actions.hold(message) { place[0]?.takeIf { it.isAttached }?.boundsInRoot() } }
             .semantics(mergeDescendants = true) { stateDescription = spoken },
     )
 }

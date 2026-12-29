@@ -29,7 +29,7 @@ import com.dhananjaytech.messages.model.settings.LockScope
 /** A payment, a bill or a balance: what the Money lock covers in a chat. The same rule as in the inbox. */
 internal val Message.isPayment: Boolean get() = insight?.isMoney == true
 
-private fun AppGraph.closed(part: LockScope) = settings.settings.value.lock.locks(part) && !lock.unlocked(part).value
+internal fun AppGraph.closed(part: LockScope) = settings.settings.value.lock.locks(part) && !lock.unlocked(part).value
 
 internal fun AppGraph.moneyClosed(): Boolean = closed(LockScope.MONEY)
 
@@ -69,11 +69,16 @@ internal fun Modifier.payment(graph: AppGraph): Modifier = drawWithContent { if 
  * it, also sheets and pictures: when a lock closes they all go in the same frame.
  */
 @Composable
-internal fun LockGate(graph: AppGraph, chat: ConversationId, locked: @Composable (LockScope) -> Unit, payment: Boolean = false, content: @Composable () -> Unit) {
-    val closed = rememberLocks(graph) { graph.closedBy(chat, payment) }
-    val by = closed()
-    if (by != null) {
-        locked(by)
+internal fun LockGate(graph: AppGraph, chat: ConversationId, locked: @Composable (LockScope) -> Unit, payment: Boolean = false, content: @Composable () -> Unit) =
+    LockGate(graph, { graph.closedBy(chat, payment) }, locked, content)
+
+/** The same for any place. [by] = the first lock that hides it now. */
+@Composable
+internal fun LockGate(graph: AppGraph, by: () -> LockScope?, locked: @Composable (LockScope) -> Unit, content: @Composable () -> Unit) {
+    val closed = rememberLocks(graph, by)
+    val part = closed()
+    if (part != null) {
+        locked(part)
         return
     }
     // Even a frame that is drawn again before the content has left shows nothing.

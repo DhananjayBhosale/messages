@@ -58,7 +58,7 @@ internal fun CategorySheet(entry: MoneyEntry, onDismiss: () -> Unit, onCorrect: 
                 Choice(each, each == now) {
                     haptics.tick()
                     closer.close { }
-                    if (each != now) onPick(each, always && name != null)
+                    if (each != now || always && name != null) onPick(each, always && name != null)
                 }
             }
         }

@@ -82,6 +82,7 @@
     <string name="start_restore_found">%1$s SMS, %2$s ஃபோனிலிருந்து, %3$s</string>
     <string name="start_restore_new">%1$s இன்னும் இந்த ஃபோனில் இல்லை</string>
     <string name="start_restore_none_new">எல்லாம் ஏற்கனவே இந்த ஃபோனில் உள்ளன</string>
+    <string name="start_restore_incomplete">சில படங்களைப் படிக்க முடியவில்லை</string>
     <string name="start_restore_other">வேறு ஃபைலைத் தேர்ந்தெடு</string>
     <string name="start_restore_wrong">அதை வைத்து பேக்கப்பைத் திறக்க முடியவில்லை</string>
     <string name="start_restore_bad">இந்த ஃபைல் இந்த ஆப்பின் பேக்கப் அல்ல</string>

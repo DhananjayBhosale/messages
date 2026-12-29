@@ -83,6 +83,28 @@ class NotifyTest {
         assertEquals(DeepLink.ACTIVITY, shadowOf(only.contentIntent).savedIntent.component!!.className)
     }
 
+    @Test fun `after recovery deleting the newest message leaves the right time link and reply SIM`() = runBlocking {
+        receive("First")
+        phone.time += 60_000
+        val middle = phone.journal.add(phone.sms("Middle", sub = 2))
+        receive("Last")
+        phone.start()
+        phone.telephony.inbound.receive(middle)
+        val first = StoredRef(Store.SMS, 1)
+        val last = StoredRef(Store.SMS, 2)
+        val recovered = StoredRef(Store.SMS, 3)
+        assertEquals(listOf("First", "Middle", "Last"), only.lines())
+        val before = ButtonPress.read(only.intentOf("Reply"))!!.refs
+        notifier().binned(listOf(last))
+        val reply = assertNotNull(ButtonPress.read(only.intentOf("Reply")))
+        assertEquals(2, reply.sub)
+        assertEquals(middle.entry.receivedAt, only.`when`)
+        assertEquals(DeepLink.Chat(ports.person(ASHA).id, ports.messageId(recovered)), DeepLink.parse(shadowOf(only.contentIntent).savedIntent.dataString))
+        assertEquals(listOf(first, recovered, last), before)
+        assertEquals(listOf(first, recovered), reply.refs)
+        assertEquals(listOf("First", "Middle"), only.lines())
+    }
+
     @Test fun `a phone with one SIM does not name it`() {
         phone.sims(1 to "Airtel"); phone.start()
         receive("Hello")
@@ -257,6 +279,79 @@ class NotifyTest {
         eventually("both") { only.lines() == listOf("Dinner at 8?", "Or 9?") }
     }
 
+    @Test fun `after a restart the newest unread message stays when the last was read`() = runBlocking {
+        notifications { it.copy(lockScreen = LockScreenText.HIDE_ALL) }
+        lock(true)
+        receive("First", sub = 2); receive("Last")
+        phone.store.change("UPDATE sms SET read=1 WHERE _id=2")
+        lock(false)
+        phone.start()
+        notifier().restore()
+        assertEquals(listOf("First"), only.lines())
+        val reply = assertNotNull(ButtonPress.read(only.intentOf("Reply")))
+        assertEquals(2 to listOf(StoredRef(Store.SMS, 1)), reply.sub to reply.refs)
+    }
+
+    @Test fun `after a restart a message that cannot be looked up yet stays in the notification`() = runBlocking {
+        notifications { it.copy(lockScreen = LockScreenText.HIDE_ALL) }
+        lock(true)
+        receive("First"); receive("Second"); receive("Last")
+        lock(false)
+        phone.start()
+        ports.sorting = { if (it.id == 3L) error("busy") }
+        notifier().restore()
+        assertTrue(only.lines().isEmpty(), "covered until the newest one is there: " + only.lines())
+        ports.sorting = { if (it.id == 2L) error("busy") }
+        notifier().restore()
+        assertTrue(only.lines().isEmpty(), "a button must not act on a message that nobody saw: " + only.lines())
+        ports.sorting = {}
+        notifier().restore()
+        assertEquals(listOf("First", "Second", "Last"), only.lines())
+        assertEquals(listOf(1L, 2L, 3L), ButtonPress.read(only.intentOf("Mark read"))!!.refs.map { it.id })
+    }
+
+    @Test fun `after a restart Mark read covers more than the last 25 lines`() = runBlocking {
+        notifications { it.copy(lockScreen = LockScreenText.HIDE_ALL) }
+        lock(true)
+        for (n in 1..28) receive("Line $n")
+        phone.store.change("UPDATE sms SET read=1 WHERE _id=2")
+        lock(false)
+        phone.start()
+        var lookups = 0
+        ports.sorting = { lookups++ }
+        notifier().restore()
+        assertEquals((4..28).map { "Line $it" }, only.lines())
+        val read = assertNotNull(ButtonPress.read(only.intentOf("Mark read")))
+        assertEquals((1L..28L).filter { it != 2L }, read.refs.map { it.id })
+        assertTrue(lookups <= 25, "only the visible lines need the index")
+        phone.telephony.buttons.press(read)
+        assertTrue(phone.store.rows("sms", "read=0").isEmpty())
+    }
+
+    @Test fun `after a restart only a picture still waiting and on screen gets Download back`() = runBlocking {
+        ports.settingsState.value = ports.settingsState.value.let { it.copy(sending = it.sending.copy(autoDownloadMms = false)) }
+        notifications { it.copy(lockScreen = LockScreenText.HIDE_ALL) }
+        lock(true)
+        phone.announce(Centre.announcement("T1", ASHA))
+        manager.cancelAll()
+        phone.time += 60_000
+        phone.announce(Centre.announcement("T2", RAVI))
+        val loading = phone.journal.open().last()
+        phone.journal.downloading(loading.id)
+        phone.time += 60_000
+        phone.announce(Centre.announcement("T3", ASHA, "New picture"))
+        assertTrue(phone.shown.all { it.notification.buttons().isEmpty() })
+        lock(false)
+        phone.start()
+        notifier().restore()
+        val restored = phone.shown.single { "Download" in it.notification.buttons() }.notification
+        assertEquals(ASHA, restored.title())
+        assertTrue(restored.isSilent())
+        assertEquals(Notification.VISIBILITY_SECRET, restored.visibility)
+        assertEquals(listOf(StoredRef(Store.MMS, 3)), ButtonPress.read(restored.intentOf("Download"))!!.refs)
+        assertTrue(phone.shown.none { it.notification.title() == RAVI })
+    }
+
     @Test fun `a chat is not hidden when only codes are`() {
         notifications { it.copy(lockScreen = LockScreenText.HIDE_CODES) }
         lock(true)
@@ -301,6 +396,29 @@ class NotifyTest {
         ports.ignored = { kotlinx.coroutines.awaitCancellation() }
         receive("bill of 700", from = "JD-AIRTEL-T")
         assertEquals(listOf("bill of 699", "bill of 700"), only.lines())
+    }
+
+    private val lock get() = Notifier::class.java.getDeclaredField("lock").apply { isAccessible = true }.get(null) as kotlinx.coroutines.sync.Mutex
+
+    @Test fun `the question about Ignore holds no other message up`() {
+        val held = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        ports.ignored = { held += lock.isLocked; false }
+        receive("bill of 699", from = "JD-AIRTEL-T")
+        assertEquals("Airtel · ₹699", only.title())
+        assertEquals(listOf(false), held.distinct())
+    }
+
+    @Test fun `a bill that is ignored while another message holds the notifications is shown as a message`() {
+        var asked = 0
+        ports.ignored = {
+            asked++
+            // The first answer is old when its turn comes.
+            if (asked == 1) { lock.lock(); kotlin.concurrent.thread { Thread.sleep(400); lock.unlock() } }
+            asked > 1
+        }
+        receive("bill of 699", from = "JD-AIRTEL-T")
+        assertEquals(2, asked)
+        assertEquals(listOf("bill of 699"), only.lines())
     }
 
     @Test fun `Ignore after Remind me prevents an old time button creating a reminder`() = runBlocking {
@@ -515,6 +633,25 @@ class NotifyTest {
         phone.store.change("UPDATE sms SET read=1 WHERE _id=1")
         notifier().refresh()
         assertEquals(1, phone.shown.size)
+    }
+
+    @Test fun `Mark read waits for the store and never dismisses a later message`() = runBlocking {
+        receive("First")
+        val read = assertNotNull(ButtonPress.read(only.intentOf("Mark read")))
+        phone.store.refuses = true
+        phone.telephony.buttons.press(read)
+        assertEquals(listOf("First"), only.lines())
+        phone.store.refuses = false
+        phone.store.before = { if (it.startsWith("query sms")) error("no answer") }
+        phone.telephony.buttons.press(read)
+        assertEquals(listOf("First"), only.lines())
+        phone.store.before = {}
+        receive("Second")
+        phone.telephony.buttons.press(read)
+        assertEquals("Second", only.lines().last())
+        phone.store.change("DELETE FROM sms WHERE _id=2")
+        phone.telephony.buttons.press(assertNotNull(ButtonPress.read(only.intentOf("Mark read"))))
+        assertTrue(phone.shown.isEmpty())
     }
 
     @Test fun `mark read and delete`() {

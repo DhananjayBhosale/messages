@@ -15,6 +15,7 @@ import com.dhananjaytech.messages.intel.AccountType
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.intel.SmsInsight
+import com.dhananjaytech.messages.intel.isCardPayment
 import com.dhananjaytech.messages.model.AccountKind
 import com.dhananjaytech.messages.model.AppClock
 import com.dhananjaytech.messages.model.Correction
@@ -72,9 +73,13 @@ class MoneyBook(private val dao: MoneyDao, private val clock: AppClock) {
     }
 
     /** Call after a correction was added or removed, and when a change failed. */
-    fun forget() { known = null; before.clear(); accounts.clear() }
+    fun forget() { known = null; before.clear(); accounts.clear(); earlier.clear() }
 
     suspend fun entryOf(row: MessageRow, insight: SmsInsight?): MoneyRow? = entryOf(row, insight, fixes())
+
+    /** The one rule for the way of a payment. What was learned from one payment never turns another one round whose own text says the way. */
+    fun incoming(fix: Correction?, habit: Correction?, read: Detail.Transaction?): Boolean =
+        fix?.incoming ?: habit?.incoming?.takeIf { read?.directionSure != true } ?: read?.incoming ?: false
 
     /** What this message counts as after all corrections. Null = no payment. */
     fun entryOf(row: MessageRow, insight: SmsInsight?, fixes: Fixes): MoneyRow? {
@@ -85,7 +90,7 @@ class MoneyBook(private val dao: MoneyDao, private val clock: AppClock) {
         if (fix?.notMoney == true || (fix == null && habit?.notMoney == true)) return null
         val amount = fix?.amount ?: read?.amount ?: return null
         val at = fix?.at ?: read?.moment(row.at) ?: row.at
-        val incoming = fix?.incoming ?: habit?.incoming ?: read?.incoming ?: false
+        val incoming = incoming(fix, habit, read)
         val name = fix?.counterparty ?: habit?.counterparty ?: read?.counterparty
         val learned = fixes.spend(row.chat, read?.counterparty, incoming, name, read?.counterparty)
         return MoneyRow(
@@ -117,35 +122,38 @@ class MoneyBook(private val dao: MoneyDao, private val clock: AppClock) {
     private var all = false
 
     /** This entry is new, changed or goes away. Then [settle]. */
-    fun touch(entry: MoneyRow?) { if (entry != null && entry.status == Detail.Transaction.Status.DONE.name) touch(Sum(entry.amount, entry.currency, entry.incoming)) }
-
-    private fun touch(sum: Sum) {
-        if (all) return
-        touched += sum
-        if (touched.size > MANY) lost()
+    fun touch(entry: MoneyRow?) {
+        if (!all && entry != null && entry.status == Detail.Transaction.Status.DONE.name) touched += Sum(entry.amount, entry.currency, entry.incoming)
     }
 
     /** A change failed, so nobody knows what it had settled. */
     fun lost() { all = true; touched.clear() }
 
     /** Finds the messages about one payment again, for every sum that [touch] named. */
-    suspend fun settle() {
-        if (all) return settleAll()
-        for (sum in touched) dao.told(sum.amount, sum.currency, sum.incoming).let { store(it, onePayment(it)) }
+    suspend fun settle(replay: Boolean = false) {
+        if (all || !replay && touched.size > MANY) return settleAll()
+        if (touched.size > MANY) {
+            for (amounts in touched.map { it.amount }.distinct().chunked(500)) settle(dao.told(amounts))
+        } else for (sum in touched) dao.told(sum.amount, sum.currency, sum.incoming).let { store(it, onePayment(it)) }
         touched.clear()
     }
 
     suspend fun settleAll() {
         all = false
         touched.clear()
-        for (rows in dao.told().groupBy { Sum(it.amount, it.currency, it.incoming) }.values) store(rows, if (rows.size == 1) emptyMap() else onePayment(rows))
+        settle(dao.told())
+    }
+
+    private suspend fun settle(entries: List<ToldRow>) {
+        for (rows in entries.groupBy { Sum(it.amount, it.currency, it.incoming) }.values) store(rows, if (rows.size == 1) emptyMap() else onePayment(rows))
     }
 
     private suspend fun store(rows: List<ToldRow>, same: Map<Long, Long?>) { for (row in rows) if (row.same != same[row.row]) dao.setSame(row.row, same[row.row]) }
 
+    private fun day(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.of(clock.zone)).toLocalDate()
+
     /** "on 25-12-26" names no time, and the engine then says midnight. On the day the text came, its own time is nearer. */
     private fun Detail.Transaction.moment(arrived: Long): Long? {
-        fun day(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.of(clock.zone)).toLocalDate()
         val written = at?.takeIf { abs(it - arrived) < 45 * DAY } ?: return null
         return if (dayOnly && day(written) == day(arrived)) arrived else written
     }
@@ -153,15 +161,76 @@ class MoneyBook(private val dao: MoneyDao, private val clock: AppClock) {
     /** Accounts of the change that is going on: as they are stored, and as they will be. Many messages are about one account. */
     private val before = HashMap<String, AccountRow?>()
     private val accounts = HashMap<String, AccountRow>()
+    /** Accounts of which a bill or a payment came that is older than the newest bill: it can belong to the same statement. */
+    private val earlier = HashSet<String>()
 
     private suspend fun stored(id: String): AccountRow? = accounts[id] ?: if (id in before) before[id] else dao.account(id).also { before[id] = it }
 
-    /** Writes what [account] found. Call it before the change ends. */
+    /** Writes what [account] found. Call it before the change ends, and after its messages and payments are stored. */
     suspend fun close() {
-        for ((id, row) in accounts) if (row != before[id]) dao.put(row)
+        val changed = accounts.values.filter { it != before[it.id] }
+        for (row in changed) dao.put(row)
+        val asked = changed.mapTo(HashSet(earlier)) { it.id }
+        if (asked.isNotEmpty()) for (group in AccountFacts.groups(dao.accountsNow())) {
+            val paid = if (group.rows.any { it.id in asked }) paid(group.rows) else emptyMap()
+            // A bank writes the number of a hidden account shorter or longer: that row is the same account, and as hidden.
+            val hidden = group.rows.any { it.hidden }
+            for (row in group.rows) row.copy(hidden = hidden, paidAt = if (row.id in paid) paid[row.id] else row.paidAt).let { if (it != row) dao.put(it) }
+        }
         before.clear()
         accounts.clear()
+        earlier.clear()
     }
+
+    private data class Told(val account: String, val message: MessageRow, val insight: SmsInsight)
+
+    /**
+     * When the rows of one account were paid, for those that say so since the statement: the last payment, or null when all of
+     * them are less than what is due. The messages come in any order, so this looks at all of them again. A payment without an
+     * amount counts for everything.
+     */
+    private suspend fun paid(rows: List<AccountRow>): Map<String, Long?> {
+        val bill = rows.filter { it.due != null && it.dueAt != null }.maxByOrNull { it.dueAt!! } ?: return emptyMap()
+        val newest = bill.dueAt!!
+        val paid = rows.filter { row -> row.paidAt.let { it != null && it >= newest } }.mapTo(HashSet()) { it.id }
+        if (paid.isEmpty() && rows.none { it.id in earlier }) return emptyMap()
+        val told = rows.flatMap { row -> dao.accountMessagesSince(row.id.substringBeforeLast(':'), row.ending.orEmpty(), newest - ROUND).mapNotNull { m -> insightOf(m.insight)?.takeIf { accountId(m, it) == row.id && m.fingerprint !in fixes().ignored }?.let { Told(row.id, m, it) } } }.sortedWith(compareBy({ it.message.at }, { it.message.row }))
+        // A reminder in between does not begin a new sum when it is surely about the same statement: it names the same last day to pay, and that is still to come. Anything unclear is due.
+        val asked = told.mapNotNull { (_, m, insight) -> (insight.detail as? Detail.Bill)?.takeIf { !it.paid && it.amount?.minor == bill.due && it.amount?.currency == bill.dueCurrency }?.let { m.at to it } }.filter { it.first <= newest }
+        // A day without an hour is stored with one, and lasts until midnight.
+        val last = asked.lastOrNull()?.second?.let { b -> b.dueAt?.takeIf { if (b.dueDayOnly) day(it) >= day(newest) else it >= newest } }
+        val since = asked.firstOrNull { last != null && it.second.dueAt == last }?.first ?: newest
+        class Part(val amount: Money, val at: Long, val reference: String?)
+        val parts = ArrayList<Part>()
+        for ((id, message, insight) in told) {
+            if (message.at < since) continue
+            val part = when (val d = insight.detail) {
+                is Detail.Transaction -> entryOf(message, insight)?.takeIf { (it.account == null || rows.any { row -> row.id == it.account }) && d.paysCard(insight, message.body) }?.let { Part(Money(it.amount, it.currency), message.at, d.reference) }
+                is Detail.Bill -> if (d.paid) Part(d.amount ?: return emptyMap(), message.at, null) else null
+                else -> null
+            } ?: continue
+            if (message.at >= newest) paid += id
+            // Told twice: a payment and its receipt, or two alerts. Two references are two payments.
+            if (parts.none { it.amount == part.amount && (if (it.reference != null && part.reference != null) it.reference == part.reference else part.at - it.at < DAY) }) parts += part
+        }
+        val sum = parts.filter { it.amount.currency == bill.dueCurrency }.sumOf { it.amount.minor }
+        // Many pay without the paise.
+        val done = parts.maxOfOrNull { it.at }?.takeIf { sum > bill.due!! - 100 }
+        return paid.associateWith { done }
+    }
+
+    /** What this message says was paid towards the credit card with these digits. The user can have named another card. */
+    suspend fun paidOnCard(message: MessageRow, chat: String, ending: String): MoneyRow? {
+        val insight = insightOf(message.insight) ?: return null
+        val payment = insight.detail as? Detail.Transaction ?: return null
+        if (!payment.paysCard(insight, message.body) || message.fingerprint in fixes().ignored) return null
+        return entryOf(message, insight)?.takeIf { it.ending == ending && if (it.account == null) message.chat == chat else it.account == "$chat:$ending" }
+    }
+
+    /** Money towards the card itself; the engine counts it as money that went out. What a shop gives back lowers the next statement and pays nothing. */
+    private fun Detail.Transaction.paysCard(insight: SmsInsight, body: String) = status == Detail.Transaction.Status.DONE && directionSure &&
+        insight.account?.takeIf { it.isFor(accountEnding) }?.type == AccountType.CREDIT_CARD &&
+        if (incoming) GIVEN_BACK.none { it.equals(spendCategory, ignoreCase = true) } else counterparty == null && isCardPayment(body)
 
     private fun accountId(row: MessageRow, insight: SmsInsight): String? {
         val hint = insight.account
@@ -178,7 +247,11 @@ class MoneyBook(private val dao: MoneyDao, private val clock: AppClock) {
         if (row.outgoing || insight == null || row.fingerprint in fixes().ignored) return
         val id = accountId(row, insight) ?: return
         when (val d = insight.detail) {
-            is Detail.Transaction -> if (entry != null) account(id, row, d, insight)
+            is Detail.Transaction -> if (entry != null) {
+                // The user named another account: what this one has paid is counted again.
+                if (entry.account != null && entry.account != id) earlier += id
+                account(id, row, d, insight)
+            }
             is Detail.Bill -> bill(id, row, d, insight)
             is Detail.Balance -> accounts[id] = seen(id, row, insight, d.accountEnding).balanced(d.balance, row.at)
             else -> accounts[id] = seen(id, row, insight, insight.account!!.ending)
@@ -247,10 +320,12 @@ class MoneyBook(private val dao: MoneyDao, private val clock: AppClock) {
         val hint = insight.account.takeIf { it.isFor(d.accountEnding) }
         val now = seen(id, row, insight, d.accountEnding, AccountFacts.kindOf(hint, d.instrument, d.incoming && d.spendCategory.equals("salary", ignoreCase = true)))
         val done = d.status == Detail.Transaction.Status.DONE && d.directionSure
+        val pays = d.paysCard(insight, row.body)
+        if (pays) now.hasEarlier(row.at)
         val left = hint?.available?.takeIf { row.at >= (now.availableAt ?: 0) }
         accounts[id] = now.balanced(d.balance, row.at).copy(
             paidOut = now.paidOut || done && !d.incoming,
-            paidAt = if (done && d.incoming && hint?.type == AccountType.CREDIT_CARD) maxOf(now.paidAt ?: 0, row.at) else now.paidAt,
+            paidAt = if (pays) maxOf(now.paidAt ?: 0, row.at) else now.paidAt,
             available = left?.minor ?: now.available, availableCurrency = left?.currency ?: now.availableCurrency, availableAt = if (left != null) row.at else now.availableAt,
         )
     }
@@ -259,12 +334,15 @@ class MoneyBook(private val dao: MoneyDao, private val clock: AppClock) {
         if (insight.sender.brand == null) return
         val loan = insight.account?.type == AccountType.LOAN
         val now = seen(id, row, insight, d.accountEnding, if (loan) AccountKind.LOAN else AccountKind.CREDIT_CARD)
+        now.hasEarlier(row.at)
         accounts[id] = when {
             d.paid -> now.copy(paidAt = maxOf(now.paidAt ?: 0, row.at))
             d.amount != null && row.at >= (now.dueAt ?: 0) -> now.copy(due = d.amount!!.minor, dueCurrency = d.amount!!.currency, dueAt = row.at)
             else -> now
         }
     }
+
+    private fun AccountRow.hasEarlier(at: Long) { if (dueAt != null && at < dueAt && at >= dueAt - ROUND) earlier += id }
 
     /** A restored name can be here before the first message of its account; that row has no brand yet. */
     private suspend fun named(id: String, fresh: AccountRow) = stored(id)?.let { fresh.copy(userName = it.userName, hidden = it.hidden, userKind = it.userKind) } ?: fresh
@@ -274,6 +352,9 @@ class MoneyBook(private val dao: MoneyDao, private val clock: AppClock) {
         const val UNSURE = "UNSURE "
         const val WALLET = ":wallet"
         private const val DAY = 86_400_000L
+        /** Between the statement of a card and its last reminder. */
+        private const val ROUND = 45 * DAY
+        private val GIVEN_BACK = setOf("Refund", "Cashback")
         /** With more sums than this, one look at all payments is less work. */
         private const val MANY = 200
         private val KEEPS_MONEY = setOf("bank", "card", "wallet")

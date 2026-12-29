@@ -678,8 +678,8 @@ private fun Stub(stub: HeaderStub, color: Color) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val rule = Modifier.fillMaxWidth().drawBehind { drawRect(color.copy(alpha = 0.30f), Offset(0f, size.height - 1.25.dp.toPx()), Size(size.width, 1.25.dp.toPx())) }
-        AppText(stub.top, ink, rule.padding(vertical = 5.dp, horizontal = 4.dp), style, 1, androidx.compose.ui.text.style.TextAlign.Center)
-        AppText(stub.bottom, ink, rule.padding(vertical = 5.dp, horizontal = 4.dp), style, 1, androidx.compose.ui.text.style.TextAlign.Center)
+        WholeWords(stub.top, style.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), ink, rule.padding(vertical = 5.dp, horizontal = 4.dp))
+        WholeWords(stub.bottom, style.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), ink, rule.padding(vertical = 5.dp, horizontal = 4.dp))
         Column(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 4.dp), Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
             AppIcon(stub.icon, ink, size = if (stub.icon is IconRef.Line) 28.dp else 38.dp)
             Row(verticalAlignment = Alignment.CenterVertically) {

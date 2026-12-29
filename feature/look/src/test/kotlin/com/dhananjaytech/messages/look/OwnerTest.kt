@@ -16,6 +16,7 @@ import com.dhananjaytech.messages.design.phone.OwnerCheck
 import com.dhananjaytech.messages.fake.FakeAppGraph
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.BackupRepository
+import com.dhananjaytech.messages.model.SettingsImport
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockSettings
 import com.dhananjaytech.messages.testing.intoView
@@ -57,7 +58,12 @@ internal class OwnerTest : Stage() {
         /** Null = the file is no settings file. */
         var brings: (suspend () -> Unit)? = {}
         override suspend fun exportSettings(uri: String) { written += uri }
-        override suspend fun importSettings(uri: String): Boolean { read += uri; brings?.invoke(); return brings != null }
+        override suspend fun importSettings(uri: String, allowLock: Boolean): SettingsImport {
+            if (!allowLock) return SettingsImport.CONFIRM_LOCK
+            read += uri
+            brings?.invoke()
+            return if (brings == null) SettingsImport.FAILED else SettingsImport.IMPORTED
+        }
     }
     private lateinit var backup: Backup
 
@@ -97,6 +103,23 @@ internal class OwnerTest : Stage() {
         assertEquals(1, phone.asked)
         assertEquals(0, files.opened)
         assertEquals(emptyList<String>(), backup.written)
+    }
+
+    @Test fun importingLocksWithoutAScreenLockWaitsForConfirmation() {
+        val graph = open(Phone(ready = false), LockSettings())
+        backup.brings = { graph.settings.update { it.copy(lock = locked) } }
+        tap("Import settings")
+        rule.onNodeWithText("This phone has no screen lock", substring = true).assertExists()
+        rule.onNodeWithText("Open settings").assertExists()
+        assertEquals(LockScope.OFF, graph.now.lock.scope)
+        rule.onNodeWithText("Cancel").performClick()
+        settle()
+        assertEquals(LockScope.OFF, graph.now.lock.scope)
+        tap("Import settings")
+        rule.onNodeWithText("Restore").performClick()
+        settle()
+        assertEquals(locked, graph.now.lock)
+        assertEquals(1, backup.read.size)
     }
 
     @Test fun importAsksTheOwner() {

@@ -304,16 +304,15 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
 
     // ---------- the message list ----------
 
-    /** Rows that a section above the list shows already. While picking, the list shows everything itself. */
-    private val above: Flow<Set<ConversationId>> = combine(sections.filterNotNull(), content.filterNotNull(), picking, graph.locks()) { shown, all, pick, locks ->
-        buildSet {
-            if (!pick) (shown.firstOrNull { it is TicketUi } as? TicketUi)?.let { ticket ->
-                // Hide the chat only while its newest message is the one on the ticket. A locked chat has no ticket.
-                val newest = all.filterIsInstance<HomeContent.Code>().firstOrNull()?.message
-                if (newest?.id == ticket.messageId && ticket.chat !in locks.chats) add(ticket.chat)
-            }
-            (shown.firstOrNull { it is PinnedUi } as? PinnedUi)?.rows?.forEach { add(it.id) }
-        }
+    private data class Above(val pinned: Set<ConversationId> = emptySet(), val code: MessageId? = null) {
+        fun hides(chat: Conversation) = chat.id in pinned || code != null && chat.last?.id == code
+    }
+
+    /** Compare the ticket with the newest message in the row of the chosen SIM. */
+    private val above = combine(sections.filterNotNull(), picking, graph.locks()) { shown, pick, locks ->
+        val ticket = shown.filterIsInstance<TicketUi>().firstOrNull()
+        val pins = shown.filterIsInstance<PinnedUi>().firstOrNull()?.rows.orEmpty()
+        Above(pins.mapTo(HashSet()) { it.id }, ticket?.takeUnless { pick || it.chat in locks.chats }?.messageId)
     }.distinctUntilChanged()
 
     // Keep the current list and its neighbours warm. A page still being drawn during a swipe cannot be evicted.
@@ -354,33 +353,38 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
         private val limit = combine(settings, showAll, picking) { s, all, pick -> s.screens.inbox.maxRows.takeIf { home && !all && !pick } }.distinctUntilChanged()
 
         /** What stands above the list of Home. The list of a category is read without its pinned chats. */
-        private val skipped: Flow<Set<ConversationId>> = if (home) above else flowOf(emptySet())
+        private val skipped = if (home) above else flowOf(Above())
 
         /** Null until known; 0 shows the empty page. A list from memory has no load state, so the count decides. */
         val count: StateFlow<Int?> = filter.flatMapLatest { graph.conversations.count(it) }.keep(null)
 
-        /** Pinned chats of a category tab. On Home the Pinned section shows them. */
-        val pinned: StateFlow<List<RowUi>> = if (home) MutableStateFlow(emptyList()) else
+        /** Pinned chats of a category tab, null until they are read. On Home the Pinned section shows them. */
+        val pinned: StateFlow<List<RowUi>?> = if (home) MutableStateFlow(emptyList()) else
             combine(filter.flatMapLatest { graph.conversations.top(it.copy(pinned = true), Int.MAX_VALUE) }, maker) { list, m -> list.map(m::row) }
-                .distinctUntilChanged().flowOn(work).keep(emptyList())
+                .distinctUntilChanged().flowOn(work).keep(null)
+
+        val shortened = MutableStateFlow(false)
 
         private val source: Flow<PagingData<Conversation>> = combine(filter, limit) { f, n -> f to n }.flatMapLatest { (f, n) ->
-            if (n == null) graph.conversations.paged(if (home) f else f.copy(pinned = false))
-            else combine(graph.conversations.top(f, n + PINNED_MAX), skipped) { list, skip -> PagingData.from(list.filter { it.id !in skip }.take(n), whole) }
+            if (n == null) {
+                shortened.value = false
+                graph.conversations.paged(if (home) f else f.copy(pinned = false))
+            } else combine(graph.conversations.top(f, n + PINNED_MAX + 2), skipped) { list, skip ->
+                val rows = list.filterNot(skip::hides)
+                shortened.value = rows.size > n
+                PagingData.from(rows.take(n), whole)
+            }
         }.cachedIn(scope)
 
         /** Bands and rows. The last step is cached on [work], so the words are written there. */
         val items: Flow<PagingData<ListItem>> = combine(source, maker, skipped) { data, m, skip ->
-            data.filter { it.id !in skip }.map { ListItem.Row(m.row(it)) }.insertSeparators<ListItem.Row, ListItem> { a, b ->
+            data.filter { !skip.hides(it) }.map { ListItem.Row(m.row(it)) }.insertSeparators<ListItem.Row, ListItem> { a, b ->
                 if (b == null || !m.prefs.headings || a?.row?.group?.key == b.row.group.key) null else ListItem.Band(b.row.group)
             }
         }.cachedIn(scope + work)
 
-        /** True while "Show all" stands under a shortened list. */
-        val shortened: StateFlow<Boolean> = if (!home) MutableStateFlow(false) else combine(limit, count, skipped) { n, all, skip -> n != null && all != null && all - skip.size > n }.keep(false)
-
         val picks: StateFlow<Picks?> = picking.flatMapLatest { on ->
-            if (!on) flowOf(null) else combine(filter.flatMapLatest { graph.conversations.marks(it) }, skipped, maker) { list, skip, m -> m.picks(list) { it.id in skip || (!home && it.pinned) } }
+            if (!on) flowOf(null) else combine(filter.flatMapLatest { graph.conversations.marks(it) }, skipped, maker) { list, skip, m -> m.picks(list) { it.id in skip.pinned || (!home && it.pinned) } }
         }.distinctUntilChanged().flowOn(work).keep(null)
     }
 
@@ -400,14 +404,20 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
     fun pick(id: ConversationId? = null) { picking.value = true; selection.start(id) }
     fun stopPicking() { selection.stop(); picking.value = false }
 
+    /** Check the whole tab again at the tap, including rows that are not loaded. */
+    private suspend fun current(ids: Set<ConversationId>, tab: CategoryId?, shown: SimFilter) =
+        if (tab == null) ids else ids intersect graph.conversations.ids(ConversationFilter(category = tab, sim = shown)).first()
+
     /** Only on the SIM whose list the user sees. */
-    fun act(ids: Set<ConversationId>, action: ConversationAction) {
+    fun act(ids: Set<ConversationId>, action: ConversationAction, tab: CategoryId? = null) {
         if (ids.isEmpty()) return
         val shown = sim.value
         val id = ids.singleOrNull()
         val departure = id?.let(departures::get)
         writes.write(onFull = { departure?.reverse() }) {
-            graph.conversations.apply(ids, action, shown)
+            val here = current(ids, tab, shown)
+            if (here.isEmpty()) return@write
+            graph.conversations.apply(here, action, shown)
             if (id != null && departure != null && departures[id] === departure) {
                 // Undo can win before Paging has even removed the original row.
                 viewModelScope.launch {
@@ -422,7 +432,10 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
             }
         }
     }
-    fun move(ids: Set<ConversationId>, to: CategoryId, always: Boolean, moved: () -> Unit) = writes.write { graph.conversations.move(ids, to, always); moved() }
+    fun move(ids: Set<ConversationId>, to: CategoryId, always: Boolean, tab: CategoryId?, moved: () -> Unit) = writes.write {
+        val here = current(ids, tab, sim.value)
+        if (here.isNotEmpty()) { graph.conversations.move(here, to, always); moved() }
+    }
 
     /** The payment that the newest message of a company is about. Null for all others, and behind a lock. */
     suspend fun payment(row: RowUi): MoneyEntry? = row.messageId?.takeIf { row.split && !row.locked }?.let { id -> withTimeoutOrNull(500) { graph.money.entry(id).first() } }

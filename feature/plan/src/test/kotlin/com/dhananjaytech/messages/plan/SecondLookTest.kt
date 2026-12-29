@@ -35,6 +35,7 @@ import com.dhananjaytech.messages.model.ReminderFilter
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.ReminderRepository
+import com.dhananjaytech.messages.model.Repeat
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockSettings
@@ -78,6 +79,17 @@ class SecondLookTest : Stage() {
     }
 
     private fun at(phone: Clock): AppGraph { val fake = graph(); return object : AppGraph by fake { override val clock: AppClock = phone } }
+
+    /** The next round of a paid bill counts from a week before its day, also when the page is open at midnight. */
+    @Test fun whatIsToPayChangesAtMidnight() {
+        val phone = Clock(FakeData.time(2026, 12, 25) - 1_000)
+        val bill = FakeData.reminders.first { it.id.value == "r1" }.copy(repeat = Repeat.MONTHLY)
+        val next = bill.copy(id = ReminderId("next"), at = FakeData.time(2027, 1, 1), amount = Money(777_00), sourceMessageId = null)
+        show(waitFor = "HDFC Bank", tab = 2) { MoneyScreen(at(phone).with(open = listOf(next), done = listOf(bill.copy(done = true))), money, contentPadding = bars) }
+        assertFalse("₹777" in spoken())
+        phone.time += 1_000
+        await("₹777")
+    }
 
     // ---- 1: the form never shows a payment or a bill while Money is locked
 

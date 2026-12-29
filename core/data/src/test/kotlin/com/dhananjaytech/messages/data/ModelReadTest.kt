@@ -76,6 +76,64 @@ class ModelReadTest : DataTest() {
     private fun fill(count: Int) = repeat(count) { phone.sms(if (it % 2 == 0) "VM-SHOPPY-P" else "VM-HDFCBK-S", if (it % 10 == 0) "sale odd $it" else if (it % 2 == 0) "sale $it" else "Rs.$it debited XX1234", NOW - DAY - it * MIN) }
     private val writes = listOf("INSERT", "UPDATE", "DELETE")
 
+    @Test fun lostAccessEndsTheJobAndReturningAccessStartsItAgain() = test {
+        fill(3)
+        withModel()
+        access.default = false
+        assertEquals(Result.success(), worker())
+        assertTrue(reader.asked.isEmpty())
+        access.default = true
+        data.onAccessChanged()
+        assertEquals(Result.success(), worker())
+        assertEquals(3, reader.asked.size)
+    }
+
+    @Test fun aSmallGapUsesTheRowRange() = test {
+        fill(150)
+        withModel()
+        data.syncer.sync()
+        worker()
+        phone.sms("VM-SHOPPY-P", "sale late", NOW - 2 * DAY)
+        data.syncer.sync()
+        val log = Collections.synchronizedList(ArrayList<String>())
+        statements = log
+        worker()
+        statements = null
+        assertEquals("sale late", reader.asked.last())
+        val query = log.first { "model !=" in it }
+        val plan = rows("EXPLAIN QUERY PLAN $query")
+        assertTrue(plan.any { "INTEGER PRIMARY KEY" in it && "rowid>?" in it }, plan.toString())
+    }
+
+    @Test fun aBackgroundLookCheckpointsAnEmptyGap() = test {
+        phone.sms("9000000001", "mine", NOW - MIN, incoming = false)
+        withModel()
+        data.syncer.sync()
+        data.modelRead!!.start()
+        until("empty gap was checked") { data.db.user().meta("modelRead") == "1 1" }
+        assertTrue(reader.asked.isEmpty())
+    }
+
+    @Test fun aSecondBacklogGetsAnotherJob() = test {
+        withModel()
+        data.syncer.sync()
+        val planned = java.util.concurrent.atomic.AtomicInteger()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        try {
+            ModelRead(indexer, data.syncer, indexer.model, reader, scope, times, { planned.incrementAndGet() }).start()
+            phone.sms("VM-SHOPPY-P", "sale first", NOW - MIN)
+            data.syncer.sync()
+            until("first job") { planned.get() > 0 }
+            assertEquals(Result.success(), worker())
+            val before = planned.get()
+            phone.sms("VM-SHOPPY-P", "sale second", NOW - MIN)
+            data.syncer.sync()
+            until("second job") { planned.get() > before }
+            assertEquals(Result.success(), worker())
+            assertEquals(listOf("sale first", "sale second"), reader.asked.toList())
+        } finally { scope.coroutineContext[kotlinx.coroutines.Job]!!.cancel() }
+    }
+
     @Test fun aReadingStaysWhatItWas() {
         val body = "Rs 5 paid to Ravi ✅ ref 77"
         val whole = ModelReading(

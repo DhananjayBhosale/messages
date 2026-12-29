@@ -2,6 +2,7 @@ package com.dhananjaytech.messages.chat
 
 import android.os.Looper
 import androidx.compose.runtime.snapshots.Snapshot
+import com.dhananjaytech.messages.chat.common.addToDraft
 import com.dhananjaytech.messages.chat.fresh.NewMessageModel
 import com.dhananjaytech.messages.chat.talk.ChatModel
 import com.dhananjaytech.messages.fake.FakeAppGraph
@@ -223,6 +224,33 @@ class SendSafelyTest : Stage() {
         disk.put(Draft("On my way", simId = sim))
         settle()
         assertEquals("On my way", model.composer.text)
+    }
+
+    /** Forwarding to a chat that is open further down puts the words under its stored draft. */
+    @Test fun wordsThatAreAddedToTheStoredDraftAreShownOnce() {
+        val disk = Disk(graph())
+        val model = open(disk)
+        model.write("Look at this")
+        settle(1_000)
+        disk.put(Draft("Look at this\nThe hall is booked"))
+        settle(2_000)
+        assertEquals("Look at this\nThe hall is booked", model.composer.text)
+        assertEquals("Look at this\nThe hall is booked", disk.kept?.body)
+    }
+
+    /** The words were typed here once and deleted. That does not make a forwarded message one of this page. */
+    @Test fun wordsThatWereDeletedHereComeBackWhenTheyAreForwarded() {
+        val disk = Disk(graph())
+        val model = open(disk)
+        model.write("The hall is booked")
+        settle(1_000)
+        model.write("")
+        settle(1_000)
+        assertNull(disk.kept)
+        runBlocking { disk.addToDraft(chat, Draft("The hall is booked")) }
+        settle(2_000)
+        assertEquals("The hall is booked", model.composer.text)
+        assertEquals("The hall is booked", disk.kept?.body)
     }
 
     // ---------- the signature ----------

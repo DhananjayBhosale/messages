@@ -113,30 +113,42 @@ internal class CategoryModel(private val graph: AppGraph, categoryId: CategoryId
     val changed: Boolean get() = clean() != savedCategory.copy(name = savedCategory.name?.ifEmpty { null }) || wanted() != savedRules || density != savedDensity
 
     /** A category of the user needs a name; a built-in one falls back to its own. */
-    val canSave: Boolean get() = !loading && !gone && changed && rules.none { it.isBroken(id) } && (category.origin != CategoryOrigin.OWN || !category.name.isNullOrBlank())
+    val canSave: Boolean get() = !saving && !loading && !gone && changed && rules.none { it.isBroken(id) } && (category.origin != CategoryOrigin.OWN || !category.name.isNullOrBlank())
 
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     fun preview(draft: RuleDraft): Flow<RulePreview?> =
         snapshotFlow { draft.rule(id)?.copy(enabled = true) }.debounce { if (it == null) 0 else 250 }
             .flatMapLatest { rule -> if (rule == null) flowOf(null) else graph.categories.preview(rule) }
 
+    var saving by mutableStateOf(false)
+        private set
+
+    private fun store(done: () -> Unit, change: suspend () -> Unit) {
+        if (saving) return
+        saving = true
+        writes.write {
+            try {
+                change()
+                done()
+            } finally {
+                saving = false
+            }
+        }
+    }
+
     /** [done] runs only when everything is stored. */
-    fun save(done: () -> Unit) = writes.write {
+    fun save(done: () -> Unit) = store(done) {
         val keep = wanted()
         graph.categories.save(clean())
         val own = density
         if (own != savedDensity) graph.settings.update { it.copy(tabs = it.tabs.copy(density = if (own == null) it.tabs.density - id else it.tabs.density + (id to own))) }
         savedRules.filter { old -> keep.none { it.id == old.id } && rules.none { it.id == old.id } }.forEach { graph.categories.deleteRule(it.id) }
         keep.filter { it !in savedRules }.forEach { graph.categories.saveRule(it) }
-        done()
     }
 
     /**
      * The app offers Undo for it. The row size and "Open on" stay in the settings, so they are right again after an
      * undo; without the tab nobody reads them.
      */
-    fun delete(done: () -> Unit) = writes.write {
-        graph.categories.delete(id)
-        done()
-    }
+    fun delete(done: () -> Unit) = store(done) { graph.categories.delete(id) }
 }

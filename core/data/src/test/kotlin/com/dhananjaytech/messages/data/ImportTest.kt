@@ -13,6 +13,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withTimeout
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -260,6 +263,15 @@ class ImportTest : DataTest() {
         phone.db.execSQL("UPDATE sms SET type = 2 WHERE _id = $stored")
         data.changed(Ref(Source.SMS, stored))
         assertFalse(data.messages.isSending().first())
+    }
+
+    @Test fun aMessageThatStaysOnItsWayHoldsNobodyUpForLong() = test {
+        phone.sms("+919000000011", "stuck for ever", NOW, type = 4)
+        data.syncer.sync()
+        data.messages.lookAgain = 20
+        // Somebody asks once and waits, as the prompt for an update does.
+        val answers = data.messages.isSending().onEach { if (it) clock.time = NOW + 11 * MIN }
+        assertEquals(listOf(true, false), withTimeout(10_000) { answers.take(2).toList() })
     }
 
     @Test fun aCancelledOutboxMessageDisappears() = test {

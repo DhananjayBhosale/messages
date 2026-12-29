@@ -70,6 +70,18 @@ class PictureTapTest : Stage() {
         rule.waitUntil(10_000) { graph.rules().size == rules + 1 }
     }
 
+    /** The messages here are right already; "Always" says that the later ones belong here too. */
+    @Test fun alwaysCountsForTheTabWhereTheyAre() {
+        val graph = home() as FakeAppGraph
+        val rules = graph.rules().size
+        picture("Amazon")
+        await("Always for Amazon · Orders")
+        text("Always for Amazon · Orders").performClick()
+        pick("Orders")
+        rule.waitUntil(10_000) { graph.rules().size == rules + 1 }
+        assertEquals(CategoryId.ORDERS, graph.chat("t6")!!.category)
+    }
+
     @Test fun theRestOfTheRowAndThePictureOfAPersonOpenTheChat() {
         home()
         line("Amazon").performClick()

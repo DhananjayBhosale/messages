@@ -30,6 +30,8 @@ internal class KindJudge(private val weights: Array<FloatArray>) {
         operator fun get(kind: MessageKind): Float = KINDS.indexOf(kind).let { if (it < 0) 0f else shares[it] }
 
         fun unsure(): View = View(kind, share, shares, 0f)
+        /** The words of the message say that it is [other]. */
+        fun to(other: MessageKind): View = View(other, share, shares, firm)
 
         /** The same view when [kind] cannot be right: the second best kind, with its own small share. [not] cannot be right either. */
         fun next(not: MessageKind = kind): View = shares.indices.filter { KINDS[it] != kind && KINDS[it] != not }.maxBy { shares[it] }.let { View(KINDS[it], shares[it], shares, 0f) }

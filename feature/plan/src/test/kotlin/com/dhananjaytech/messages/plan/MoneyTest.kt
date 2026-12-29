@@ -195,7 +195,14 @@ class MoneyTest : Stage() {
         rule.onNodeWithText("Received").performClick()
         rule.onNodeWithText("Save").performClick()
         await("+₹91")
-        assertEquals(1, runBlocking { graph.money.corrections.first() }.size)
+        // One text that the app cannot read says nothing about the next one.
+        assertEquals(0, runBlocking { graph.money.corrections.first() }.size)
+    }
+
+    @Test fun theMenuLeadsToTheCorrections() {
+        val graph = graph()
+        runBlocking { graph.money.correct(message("m3"), com.dhananjaytech.messages.model.Correction(spendCategory = "food"), true) }
+        open(graph)
         describe("More").performClick()
         await("Corrections")
     }
@@ -281,9 +288,25 @@ class MoneyTest : Stage() {
     }
 
     @Test fun noBankMessages() {
-        open(with(graph(), emptyList(), emptyList()), waitFor = "No bank messages")
+        open(with(graph(), emptyList(), emptyList()), waitFor = "No payments found")
+        rule.onNodeWithText("Review messages").assertDoesNotExist()
+        rule.onNodeWithText("Try our expense tracker").assertDoesNotExist()
         shoot("money_empty")
     }
+
+    private fun reviewMessages(name: String, spec: DesignSpec) {
+        val g = graph().with(accounts = emptyList(), entries = emptyList())
+        val action = rule.activity.getString(R.string.plan_review_messages)
+        open(g, spec, action)
+        shoot("money_review_$name")
+        rule.onNodeWithText(action).performClick()
+        assertEquals(listOf("unread"), opened)
+    }
+
+    @Test fun reviewLight() = reviewMessages("light", Light)
+    @Test fun reviewDark() = reviewMessages("dark", Dark)
+    @Test fun reviewBig() = reviewMessages("big", Big)
+    @Test @Config(qualifiers = "hi-rIN-w390dp-h844dp-xhdpi") fun reviewHindi() = reviewMessages("hindi", Light)
 
     @Test fun longNamesHugeAmountsAndFailedPayments() {
         val accounts = FakeData.accounts.map { it.copy(name = "भारतीय स्टेट बैंक सहकारी मर्यादित", balance = Money(1234567890123), due = it.due?.let { Money(1234567890123) }) }

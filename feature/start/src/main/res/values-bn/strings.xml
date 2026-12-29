@@ -82,6 +82,7 @@
     <string name="start_restore_found">%2$s ফোনের %1$sটি SMS, %3$s</string>
     <string name="start_restore_new">%1$sটি এখনও এই ফোনে নেই</string>
     <string name="start_restore_none_new">সবগুলো আগে থেকেই এই ফোনে আছে</string>
+    <string name="start_restore_incomplete">কিছু ছবি পড়া যায়নি</string>
     <string name="start_restore_other">অন্য ফাইল বেছে নিন</string>
     <string name="start_restore_wrong">এতে ব্যাক-আপ খোলেনি</string>
     <string name="start_restore_bad">এই ফাইলটি এই অ্যাপের ব্যাক-আপ নয়</string>

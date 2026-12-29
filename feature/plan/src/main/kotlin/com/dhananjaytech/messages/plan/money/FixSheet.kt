@@ -79,14 +79,13 @@ internal fun Direction(incoming: Boolean?, onChange: (Boolean) -> Unit) = Field(
 /** Tap the amount in the message itself, say which way it went, done. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun FixSheet(item: NotRecognised, onDismiss: () -> Unit, onSave: (Correction, Boolean) -> Unit) {
+internal fun FixSheet(item: NotRecognised, onDismiss: () -> Unit, onSave: (Correction) -> Unit) {
     val body = item.message.body
     val words = remember(body) { words(body) }
     val start = remember(body) { guess(body) }
     var picked by rememberSaveable { mutableIntStateOf(if (start == null) -1 else words.indexOfFirst { it.amount == start.amount }) }
     var incoming by rememberSaveable { mutableStateOf(start?.incoming ?: false) }
     var typed by rememberSaveable { mutableStateOf("") }
-    var remember by rememberSaveable { mutableStateOf(true) }
     val typing = words.none { it.amount != null }
     val context = LocalContext.current
     val home = remember(context) { homeCurrency(context) }
@@ -104,10 +103,9 @@ internal fun FixSheet(item: NotRecognised, onDismiss: () -> Unit, onSave: (Corre
             }
             if (typing) Field(stringResource(DesignR.string.common_amount)) { AmountField(typed, home) { typed = it } }
             Direction(incoming) { incoming = it }
-            AppCard(Modifier.padding(top = 14.dp)) { ToggleRow(stringResource(R.string.plan_remember_for, item.senderTitle), remember, { remember = it }) }
         }
         AppButton(
-            stringResource(DesignR.string.common_save), { closer.close { }; onSave(Correction(amount = amount, incoming = incoming), remember) },
+            stringResource(DesignR.string.common_save), { closer.close { }; onSave(Correction(amount = amount, incoming = incoming)) },
             Modifier.fillMaxWidth().padding(top = 16.dp), enabled = amount != null,
         )
     }

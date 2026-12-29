@@ -28,6 +28,7 @@ class PlanShots : Stage() {
         shoot(name)
     }
 
+    @Test @Config(qualifiers = "hi-rIN-w390dp-h1500dp-xhdpi") fun remindersHindi() = reminders("reminders_hindi", Light)
     @Test fun remindersLight() = reminders("reminders_light", Light)
     @Test @Config(qualifiers = TALL) fun remindersTall() = reminders("reminders_tall", Light)
     @Test @Config(qualifiers = TALL) fun remindersDark() = reminders("reminders_dark", Dark)
@@ -36,13 +37,36 @@ class PlanShots : Stage() {
     @Test @Config(qualifiers = "en-rIN-w320dp-h640dp-xhdpi") fun remindersNarrow() = reminders("reminders_narrow", Light)
     @Test @Config(qualifiers = "en-rIN-w844dp-h390dp-land-xhdpi") fun remindersLow() = reminders("reminders_landscape", Light)
 
-    @Test fun remindersDone() {
-        val graph = graph()
-        show(Light, "Done 1", tab = 1) { RemindersScreen(graph, reminders, contentPadding = bars) }
-        rule.onNodeWithText("Done 1").performClick()
-        await("Paid 23 Dec")
-        shoot("reminders_done")
+    private fun empty(name: String, spec: DesignSpec) {
+        val g = graph().with(open = emptyList(), done = emptyList())
+        val add = rule.activity.getString(R.string.plan_add_reminder)
+        show(spec, add, tab = 1) { RemindersScreen(g, reminders, contentPadding = bars) }
+        shoot("empty_$name")
+        rule.onNodeWithText(add).performClick()
+        await(rule.activity.getString(com.dhananjaytech.messages.design.R.string.common_save))
     }
+
+    @Test fun emptyLight() = empty("light", Light)
+    @Test fun emptyDark() = empty("dark", Dark)
+    @Test fun emptyBig() = empty("big", Big)
+    @Test @Config(qualifiers = "hi-rIN-w390dp-h844dp-xhdpi") fun emptyHindi() = empty("hindi", Light)
+
+    private fun done(name: String, spec: DesignSpec) {
+        val graph = graph()
+        val done = rule.activity.getString(R.string.plan_done_count, 1)
+        show(spec, done, tab = 1) { RemindersScreen(graph, reminders, contentPadding = bars) }
+        rule.onNodeWithText(done).performClick()
+        await(rule.activity.getString(com.dhananjaytech.messages.design.R.string.common_undo))
+        shoot(name)
+    }
+
+    @Test fun remindersDone() {
+        done("reminders_done", Light)
+        await("Paid 23 Dec")
+    }
+    @Test fun doneDark() = done("done_dark", Dark)
+    @Test fun doneBig() = done("done_big", Big)
+    @Test @Config(qualifiers = "hi-rIN-w390dp-h844dp-xhdpi") fun doneHindi() = done("done_hindi", Light)
 
     private fun sheet(name: String, spec: DesignSpec, tap: String) {
         val graph = graph()

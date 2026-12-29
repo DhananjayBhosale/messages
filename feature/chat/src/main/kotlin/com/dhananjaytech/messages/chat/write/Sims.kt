@@ -49,6 +49,13 @@ internal fun List<Sim>.styleOf(id: SimId?): SimStyle? = if (size < 2 || id == nu
 /** The style of [sim] with a mark of its own beside the other SIMs. */
 internal fun List<Sim>.look(sim: Sim): SimStyle = map { it.style }.marked().getOrNull(indexOfFirst { it.id == sim.id }) ?: sim.style
 
+/** Confirming a complete draft schedules it immediately, while the composer is behind the sheet. */
+@Composable
+internal fun scheduleTitle(sim: Sim?, passed: Boolean): String {
+    val later = stringResource(if (passed) R.string.chat_time_passed else R.string.chat_send_later)
+    return if (sim == null) later else stringResource(DesignR.string.common_pair, later, sim.style.name)
+}
+
 /** The SIM on the send row. One tap changes to the other SIM. [points] is a line towards Send: the answer leaves on another SIM. */
 @Composable
 internal fun SimChip(sim: Sim?, sims: List<Sim>, onClick: () -> Unit, modifier: Modifier = Modifier, short: Boolean = false, points: Cue? = null, /** One tap goes to the other SIM; else a list opens. */ swaps: Boolean = false) {
@@ -85,7 +92,7 @@ internal fun SimSheet(sims: List<Sim>, onPick: (Sim) -> Unit, onDismiss: () -> U
         AppCard {
             sims.forEachIndexed { i, sim ->
                 SettingRow(
-                    sim.style.name, value = sim.number ?: sim.carrier.takeIf { it != sim.style.name }, divider = i > 0,
+                    sim.style.name, value = sim.number ?: sim.carrier.takeIf { it != sim.style.name } ?: stringResource(DesignR.string.common_sim_slot, sim.slot + 1).takeIf { sims.count { it.style.name == sim.style.name } > 1 }, divider = i > 0,
                     leading = { SolidTile(LineIcons.Sim.ref, color = Color(sim.colour)) }, onClick = { closer.act { onPick(sim) } },
                 )
             }

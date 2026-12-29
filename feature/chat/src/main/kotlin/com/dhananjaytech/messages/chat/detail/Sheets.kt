@@ -146,11 +146,15 @@ internal fun AutoDeleteSheet(ui: DetailUi, onDismiss: () -> Unit) = AppSheet(onD
 private class Moment(val at: Long?, private val text: Times, private val dayOnly: Boolean = false) {
     var day: LocalDate? by mutableStateOf(at?.let { text.date(it) })
     var clock: LocalTime by mutableStateOf(at?.let { text.dateTime(it).toLocalTime().withSecond(0).withNano(0) } ?: LocalTime.of(9, 0))
-    private val first = clock
+        private set
+    private val first = day to clock
 
     /** True until the user chooses a time. */
-    val noTime: Boolean get() = dayOnly && clock == first
-    val changed: Long? get() = day?.atTime(clock)?.atZone(text.zone)?.toInstant()?.toEpochMilli()
+    var noTime: Boolean by mutableStateOf(dayOnly)
+        private set
+    val changed: Long? get() = if (day to clock == first) at else day?.atTime(clock)?.atZone(text.zone)?.toInstant()?.toEpochMilli()
+
+    fun choose(time: LocalTime) { clock = time; noTime = false }
 }
 
 /** Fixes what the app read wrong. The message itself never changes. */
@@ -284,6 +288,7 @@ private fun TimeRow(label: String, moment: Moment) {
     val text = LocalTimeText.current
     var open by rememberSaveable { mutableStateOf(false) }
     val at = moment.changed ?: return
-    SettingRow(label, value = if (moment.noTime) stringResource(DesignR.string.common_choose) else text.time(at), divider = true, onClick = { open = !open })
-    if (open) TimeSteps(moment.clock, { moment.clock = it }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), text.is24Hour)
+    // The steps begin with a time, and that can be the right one.
+    SettingRow(label, value = if (moment.noTime) stringResource(DesignR.string.common_choose) else text.time(at), divider = true, onClick = { open = !open; if (moment.noTime) moment.choose(moment.clock) })
+    if (open) TimeSteps(moment.clock, moment::choose, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), text.is24Hour)
 }

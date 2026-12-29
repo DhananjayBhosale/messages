@@ -84,6 +84,7 @@ internal fun AppGraph.with(open: List<Reminder>? = null, done: List<Reminder>? =
             override val accounts: Flow<List<MoneyAccount>> = accounts?.let { flowOf(it) } ?: real.money.accounts
             override fun recent(limit: Int): Flow<List<MoneyEntry>> = entries?.let { flowOf(it.take(limit)) } ?: real.money.recent(limit)
             override fun recent(limit: Int, sim: SimFilter): Flow<List<MoneyEntry>> = super<MoneyRepository>.recent(limit, sim)
+            override fun since(from: Long): Flow<List<MoneyEntry>> = super<MoneyRepository>.since(from)
         }
     }
 }

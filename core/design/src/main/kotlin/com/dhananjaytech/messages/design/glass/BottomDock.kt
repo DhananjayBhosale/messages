@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -299,6 +300,8 @@ private fun DockCircle(button: DockButton, shown: Boolean, size: Dp, toBar: Floa
             .graphicsLayer {
                 val s = there.value
                 alpha = s.coerceIn(0f, 1f)
+                // A picture of its own would cut the shadow to a square while the button fades.
+                compositingStrategy = CompositingStrategy.ModulateAlpha
                 if (!motion.full) return@graphicsLayer
                 scaleX = 0.5f + 0.5f * s
                 scaleY = 0.5f + 0.5f * s

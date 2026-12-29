@@ -291,6 +291,15 @@ class SendingReviewTest {
         assertEquals(DeliveryState.SENT to Phase.CLOSED, outbox.item(item.id)!!.let { it.state to it.phase })
     }
 
+    @Test fun `27 - the number goes to another message between our look and our answer - that one stays as it is`() {
+        val item = send()
+        store.before = { if (it == "update sms/#") { store.before = {}; store.change("UPDATE sms SET body='Dinner?', type=1 WHERE _id=${item.storeId}") } }
+        answer(radio.sent.single())
+        assertEquals("Dinner?" to "1", store.rows("sms").single().let { it["body"] to it["type"] })
+        tick()
+        assertEquals(DeliveryState.SENT, state(item))
+    }
+
     @Test fun `a reused group row cannot redirect a retry to either recipient`() {
         send(ASHA, RAVI)
         answer(radio.sent[0], SmsManager.RESULT_ERROR_GENERIC_FAILURE)
@@ -354,6 +363,55 @@ class SendingReviewTest {
         runBlocking { composer.retry(ports.messageId(item.ref)) }
         answer(radio.sent[1])
         assertEquals("2", store.rows("sms").single()["type"])
+    }
+
+    @Test fun scheduledSmsSentByAnotherAppCannotBeRetried() {
+        val item = send { it.copy(sendAt = phone.time + minute) }
+        phone.sims()
+        phone.time += minute
+        tick()
+        val row = assertNotNull(outbox.item(item.id)?.storeId)
+        store.change("UPDATE sms SET type=${Sms.MESSAGE_TYPE_SENT} WHERE _id=$row")
+        phone.sims(1 to "Airtel")
+        phone.time += 2 * minute
+        phone.start()
+        tick()
+        val closed = assertNotNull(outbox.item(item.id))
+        assertEquals(DeliveryState.SENT, closed.state)
+        assertEquals(Phase.CLOSED, closed.phase)
+        assertEquals(row, closed.storeId)
+        assertTrue(outbox.waitingOrRefused().isEmpty())
+        assertTrue(phone.shown.isEmpty())
+        failed(item.id)
+        assertTrue(radio.sent.isEmpty())
+        assertEquals(Sms.MESSAGE_TYPE_SENT.toString(), store.rows("sms").single()["type"])
+    }
+
+    @Test fun scheduledSmsSentRowWithADifferentDateStillBelongsToSomebodyElse() {
+        val item = send { it.copy(sendAt = phone.time + minute) }
+        phone.sims()
+        phone.time += minute
+        tick()
+        store.change("UPDATE sms SET type=${Sms.MESSAGE_TYPE_SENT}, date=date+1")
+        val replacement = store.rows("sms")
+        phone.sims(1 to "Airtel")
+        phone.time += 2 * minute
+        tick()
+        assertEquals(DeliveryState.FAILED, state(item))
+        assertEquals(item.id, outbox.waitingOrRefused().single().id)
+        assertEquals(replacement, store.rows("sms"))
+        assertTrue(radio.sent.isEmpty())
+    }
+
+    @Test fun unstoredRepliesKeepSeparateNotificationsAndIgnoreRepeatDelivery() = runBlocking {
+        phone.deliver(phone.sms("Dinner?"))
+        val reply = assertNotNull(ButtonPress.read(phone.shown.single().notification.intentOf("Reply")))
+        db.writableDatabase.execSQL("CREATE TRIGGER full BEFORE INSERT ON outbox BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        for (text in listOf("At eight", "At nine", "At eight")) phone.telephony.buttons.press(reply, text)
+        val errors = phone.shown.filter { it.tag.startsWith("failed:") }
+        assertEquals(2, errors.size)
+        for (text in listOf("At eight", "At nine")) assertEquals(1, errors.count { text in it.notification.readable() })
+        assertTrue(radio.sent.isEmpty())
     }
 
     @Test fun `Try again refuses a message already sent by another app`() {

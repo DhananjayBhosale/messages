@@ -99,6 +99,21 @@ internal class CaseShots : Stage() {
     private fun tap(text: String) { rule.onNodeWithText(text).performClick(); rule.waitForIdle() }
 
     @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun smallLook() = page("small_look", screen = Screen.LOOK_COLOUR)
+    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun previewCanGrowWithoutLeavingTheControls() {
+        val graph = graph()
+        show(graph) { Screen.LOOK.draw(graph) }
+        tap("Text")
+        rule.onNodeWithText("Inbox").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Expand preview").performClick()
+        rule.onNodeWithText("Inbox").assertExists()
+        rule.onNodeWithContentDescription("Shrink preview").performClick()
+        rule.onNodeWithText("Inbox").assertDoesNotExist()
+        rule.onNodeWithText("Text size").assertExists()
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") fun smallDark() = page("small_dark", graph(still.copy(mode = ThemeMode.DARK)), Screen.LOOK_BUBBLES)
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") fun smallBig() = page("small_big", graph(still.copy(textScale = 2f)), Screen.LOOK_TEXT)
+    @Test @Config(qualifiers = "hi-rIN-w360dp-h640dp-xhdpi") fun smallHindi() = page("small_hindi", screen = Screen.LOOK_TICKET)
     @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun smallTabs() = page("small_tabs", screen = Screen.TABS)
     @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun smallSim() = page("small_sim", screen = Screen.DUAL_SIM)
     @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun smallHome() = page("small_home", screen = Screen.HOME)

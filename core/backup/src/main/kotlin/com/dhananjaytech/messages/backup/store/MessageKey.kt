@@ -14,6 +14,19 @@ internal object MessageKey {
 
     private fun of(sms: SmsRecord, people: String) = hash("S", people, (sms.date / 1000).toString(), direction(sms.type), plain(sms.body))
 
+    /**
+     * The key has only the last ten digits, and it stands in older files, so it stays. This says more about the same
+     * address: two people of two countries can have those digits. 0 = a number is written without its country.
+     */
+    fun country(address: String): Int {
+        val people = address.split(SEVERAL).map(String::trim).filter(String::isNotEmpty)
+        val full = people.map { one -> one.filter { it.isDigit() }.takeIf { one.startsWith('+') && it.length > 10 } ?: return 0 }
+        return if (full.isEmpty()) 0 else full.distinct().sorted().joinToString(";").hashCode().let { if (it == 0) 1 else it }
+    }
+
+    /** False = certainly another message, though the keys are equal. */
+    fun mayBeOne(a: Int, b: Int) = a == 0 || b == 0 || a == b
+
     /** The key of an SMS to several people in older files, where only the last person counted. Null for one person. */
     fun old(sms: SmsRecord): Long? = if (SEVERAL in sms.address) of(sms, onePerson(sms.address)) else null
 
@@ -72,16 +85,24 @@ internal object MessageKey {
 }
 
 /**
- * Keys and ids of all messages on the phone. 32 bytes for each message or less, so 100,000 need about 4 MB.
+ * Keys and ids of all messages on the phone. 40 bytes for each message or less, so 100,000 need about 5 MB.
  * The network brings some messages twice in one second. Such copies have one key, and each has its own entry, in the
  * order in which they were added. A file [take]s one copy for each of its own, so what is left over must be written.
  */
 internal class KnownMessages(expected: Int = 0) {
     private var keys = LongArray(capacityFor(expected))
     private var refs = LongArray(keys.size)
+    /** [MessageKey.country] of each SMS. */
+    private var countries = IntArray(keys.size)
     private val oldKeys = HashMap<Long, MessageRef>()
     /** What each picture message of the file is on this phone, by its key in the file, in the order of the file. Its key here can be another one. */
     private val ofFile = HashMap<Long, ArrayList<MessageRef?>>()
+    /** Only keep SMS copies that a reminder references. Reserve each slot in file order, before a batch is written. */
+    class SmsCopy(val country: Int, var ref: MessageRef?)
+    private val smsOfFile = HashMap<Long, ArrayList<SmsCopy>>()
+
+    fun track(key: Long) { smsOfFile.getOrPut(key) { ArrayList(1) } }
+
     /** The keys of our own picture messages, by [MessageKey.sent], and the name of each such row. */
     private val sentKeys = HashMap<String, List<Long>>()
     private val names = HashMap<MessageRef, String>()
@@ -89,24 +110,40 @@ internal class KnownMessages(expected: Int = 0) {
         private set
 
     /** The copy with this number, or the last one when there are fewer. */
-    fun find(key: Long, copy: Int = 0): MessageRef? {
+    fun find(key: Long, copy: Int = 0): MessageRef? = findAt(key, copy) { true }
+
+    private inline fun findAt(key: Long, copy: Int, fits: (Int) -> Boolean): MessageRef? {
         var found = EMPTY
         var left = copy
         var at = start(key)
         while (refs[at] != EMPTY && left >= 0) {
-            if (keys[at] == key) { found = refs[at]; left-- }
+            if (keys[at] == key && fits(at)) { found = refs[at]; left-- }
             at = after(at)
         }
         return refOf(found)
     }
 
-    /** The first copy that was not taken yet. Null = the phone has no more of them. */
+    /** The first copy that was not taken yet, one with the very same number first. Null = the phone has no more of them. */
+    fun take(sms: SmsRecord, onMissingLink: (SmsCopy) -> Unit = {}): MessageRef? {
+        val key = MessageKey.of(sms)
+        val country = MessageKey.country(sms.address)
+        val ref = takeAt(key) { countries[it] == country } ?: takeAt(key) { MessageKey.mayBeOne(countries[it], country) }
+        smsOfFile[key]?.let { copies ->
+            val slot = SmsCopy(country, ref)
+            copies += slot
+            if (ref == null) onMissingLink(slot)
+        }
+        return ref
+    }
+
     fun take(key: Long): MessageRef? = take(key) { true }
 
-    private inline fun take(key: Long, fits: (MessageRef) -> Boolean): MessageRef? {
+    private inline fun take(key: Long, fits: (MessageRef) -> Boolean): MessageRef? = takeAt(key) { at -> refOf(refs[at])?.let(fits) == true }
+
+    private inline fun takeAt(key: Long, fits: (Int) -> Boolean): MessageRef? {
         var at = start(key)
         while (refs[at] != EMPTY) {
-            if (keys[at] == key && refs[at] and TAKEN == 0L) refOf(refs[at])?.takeIf(fits)?.let { refs[at] = refs[at] or TAKEN; return it }
+            if (keys[at] == key && refs[at] and TAKEN == 0L && fits(at)) { refs[at] = refs[at] or TAKEN; return refOf(refs[at]) }
             at = after(at)
         }
         return null
@@ -123,18 +160,41 @@ internal class KnownMessages(expected: Int = 0) {
         return keys.firstNotNullOfOrNull { k -> take(k) { names[it] == name } } ?: take(key) { it !in names }
     }
 
-    /** For a link to a message, such as the bill of a reminder: files from before have another key for some messages. */
-    fun findLinked(key: Long, copy: Int = 0): MessageRef? {
+    /**
+     * For a link to a message, such as the bill of a reminder: files from before have another key for some messages.
+     * Two people of two countries can have one key. So the messages of the file, which are taken, come before the others of
+     * the phone, and never one of another [country]. Null = an older file, which does not say it.
+     */
+    fun findLinked(key: Long, copy: Int = 0, country: Int? = null): MessageRef? {
         // One that could not be written gives no link: another photo of the same second would be the wrong one.
         ofFile[key]?.let { if (copy < it.size) return it[copy] }
-        return find(key, copy) ?: oldKeys[key]
+        smsOfFile[key]?.takeIf { it.isNotEmpty() }?.let { copies ->
+            if (country == null) {
+                // An old reminder has no country, and both chats can have a copy numbered zero.
+                val first = copies.firstOrNull { it.country != 0 }?.country
+                if (copies.any { it.country != 0 && it.country != first }) return null
+                return copies.getOrNull(copy)?.ref
+            }
+            // Android counts within a chat, which can contain both bare and full numbers.
+            val inFile = copies.getOrNull(copy)?.takeIf { it.country == country }
+            val inCountry = copies.asSequence().filter { it.country == country }.elementAtOrNull(copy)
+            val separateChats = copies.any { it.country != 0 && it.country != country }
+            // The copies before it can have other countries. When only one has this country, it is the one.
+            val only = copies.filter { it.country == country }.singleOrNull()
+            return ((if (separateChats) inCountry ?: inFile else inFile ?: inCountry) ?: only)?.ref
+        }
+        fun fits(at: Int) = country == null || MessageKey.mayBeOne(countries[at], country)
+        return findAt(key, copy) { refs[it] and TAKEN != 0L && countries[it] == country }
+            ?: findAt(key, copy) { refs[it] and TAKEN != 0L && fits(it) }
+            ?: findAt(key, copy) { countries[it] == country }
+            ?: findAt(key, copy, ::fits) ?: oldKeys[key]
     }
 
     /** Call it for every picture message of the file. [ref] null = it could not be written. */
     fun note(mms: MmsRecord, ref: MessageRef?) { ofFile.getOrPut(MessageKey.of(mms)) { ArrayList(1) } += ref }
 
     fun add(sms: SmsRecord, ref: MessageRef, taken: Boolean = false) {
-        add(MessageKey.of(sms), ref, taken)
+        add(MessageKey.of(sms), ref, taken, MessageKey.country(sms.address))
         MessageKey.old(sms)?.let { oldKeys.putIfAbsent(it, ref) }
     }
 
@@ -147,9 +207,9 @@ internal class KnownMessages(expected: Int = 0) {
     }
 
     /** [taken] = it was just written for a message of the file. */
-    fun add(key: Long, ref: MessageRef, taken: Boolean = false) {
+    fun add(key: Long, ref: MessageRef, taken: Boolean = false, country: Int = 0) {
         if ((size + 1) * 2 > keys.size) grow()
-        put(key, (ref.id shl 2) or (if (taken) TAKEN else 0L) or (if (ref.kind == MessageRef.Kind.MMS) MMS else 0L))
+        put(key, (ref.id shl 2) or (if (taken) TAKEN else 0L) or (if (ref.kind == MessageRef.Kind.MMS) MMS else 0L), country)
         size++
     }
 
@@ -158,21 +218,24 @@ internal class KnownMessages(expected: Int = 0) {
     private fun start(key: Long) = (key xor (key ushr 32)).toInt() and (keys.size - 1)
     private fun after(at: Int) = (at + 1) and (keys.size - 1)
 
-    private fun put(key: Long, stored: Long) {
+    private fun put(key: Long, stored: Long, country: Int) {
         var at = start(key)
         while (refs[at] != EMPTY) at = after(at)
         keys[at] = key
         refs[at] = stored
+        countries[at] = country
     }
 
     private fun grow() {
         val oldKeys = keys
         val oldRefs = refs
+        val oldCountries = countries
         keys = LongArray(oldKeys.size * 2)
         refs = LongArray(keys.size)
+        countries = IntArray(keys.size)
         // From a gap on, so that copies which go over the end of the table keep their order.
         val gap = oldRefs.indexOf(EMPTY)
-        for (i in oldRefs.indices) ((gap + i) and (oldRefs.size - 1)).let { if (oldRefs[it] != EMPTY) put(oldKeys[it], oldRefs[it]) }
+        for (i in oldRefs.indices) ((gap + i) and (oldRefs.size - 1)).let { if (oldRefs[it] != EMPTY) put(oldKeys[it], oldRefs[it], oldCountries[it]) }
     }
 
     companion object {

@@ -74,7 +74,7 @@
     <string name="chat_attach">Attach</string>
     <string name="chat_attach_camera">Camera</string>
     <string name="chat_attach_contact">Contact</string>
-    <string name="chat_attach_schedule">Schedule</string>
+    <string name="chat_attach_schedule">Schedule send</string>
     <string name="chat_sending_with">Sending with %1$s</string>
     <string name="chat_change_sim">Change SIM</string>
     <string name="chat_send_with">Send with</string>
@@ -93,6 +93,7 @@
     <string name="chat_change">Change</string>
     <string name="chat_change_time">Change time</string>
     <string name="chat_time_passed">That time has passed</string>
+    <string name="chat_country_needed">This SIM is from another country. Send a new message to the number with + and its country code.</string>
     <string name="chat_send_now_instead">Send now instead</string>
     <string name="chat_not_sent">The message was not sent</string>
     <string name="chat_not_sent_full">Not sent: the phone is full</string>

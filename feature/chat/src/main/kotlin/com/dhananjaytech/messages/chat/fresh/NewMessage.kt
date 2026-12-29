@@ -24,16 +24,22 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -46,12 +52,15 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dhananjaytech.messages.chat.NewMessageNav
@@ -59,15 +68,20 @@ import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.common.AccessNotice
 import com.dhananjaytech.messages.chat.common.ContactsNotice
 import com.dhananjaytech.messages.chat.common.GroupRow
+import com.dhananjaytech.messages.chat.common.LockGate
+import com.dhananjaytech.messages.chat.common.LockedPage
 import com.dhananjaytech.messages.chat.common.NumberRow
 import com.dhananjaytech.messages.chat.common.PersonAvatar
 import com.dhananjaytech.messages.chat.common.PersonRow
 import com.dhananjaytech.messages.chat.common.TellProblem
+import com.dhananjaytech.messages.chat.common.closed
+import com.dhananjaytech.messages.chat.common.rememberKey
 import com.dhananjaytech.messages.chat.text.LocalTimeText
 import com.dhananjaytech.messages.chat.text.rememberTimeText
 import com.dhananjaytech.messages.chat.write.AttachSheet
 import com.dhananjaytech.messages.chat.write.Composer
 import com.dhananjaytech.messages.chat.write.ComposerBar
+import com.dhananjaytech.messages.chat.write.DraftChoices
 import com.dhananjaytech.messages.chat.write.GroupSend
 import com.dhananjaytech.messages.chat.write.LaterSheet
 import com.dhananjaytech.messages.chat.write.SimSheet
@@ -80,23 +94,36 @@ import com.dhananjaytech.messages.design.component.EmptyState
 import com.dhananjaytech.messages.design.component.Page
 import com.dhananjaytech.messages.design.component.PageHeader
 import com.dhananjaytech.messages.design.component.ToastHost
+import com.dhananjaytech.messages.design.component.cardSlice
 import com.dhananjaytech.messages.design.component.ref
 import com.dhananjaytech.messages.design.component.rememberToastState
 import com.dhananjaytech.messages.design.component.smallTap
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.theme.AppTheme
+import com.dhananjaytech.messages.design.theme.RowStyle
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.AppPermission
 import com.dhananjaytech.messages.model.Attachment
 import com.dhananjaytech.messages.model.Participant
 import com.dhananjaytech.messages.model.Sim
+import com.dhananjaytech.messages.model.settings.LockScope
 
 private enum class Over { Attach, Later, Sims, Leave }
 
 @Composable
-internal fun NewMessage(graph: AppGraph, nav: NewMessageNav, modifier: Modifier, to: List<String>, body: String, attachments: List<Attachment>) {
-    val model = viewModel(key = "new-message-${to.joinToString()}-${body.hashCode()}-${attachments.hashCode()}") { NewMessageModel(graph, to, body, attachments) }
-    CompositionLocalProvider(LocalTimeText provides rememberTimeText(graph)) { Page(modifier) { NewMessagePage(graph, model, nav) } }
+internal fun NewMessage(graph: AppGraph, nav: NewMessageNav, modifier: Modifier, to: List<String>, body: String, attachments: List<Attachment>, page: String?, under: Set<LockScope>) {
+    val context = LocalContext.current
+    // One model for the page, whatever it is given later: shared files are handed over once, and a page that was covered comes back without them.
+    var made by rememberSaveable { mutableStateOf(false) }
+    val model = viewModel(key = "new-message") { NewMessageModel(graph, to, body, attachments, page?.let { Unfinished(context) }, page.orEmpty(), DraftChoices(context), under, again = made) }
+    SideEffect { made = true }
+    LifecycleStartEffect(model) { onStopOrDispose { model.keep() } }
+    val unlock = rememberKey(graph)
+    CompositionLocalProvider(LocalTimeText provides rememberTimeText(graph)) {
+        LockGate(graph, { model.under.firstOrNull(graph::closed) }, { part -> Page(modifier) { LockedPage(part, unlock, nav.back) } }) {
+            Page(modifier) { NewMessagePage(graph, model, nav) }
+        }
+    }
 }
 
 @Composable
@@ -110,7 +137,10 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
     val system by graph.system.state.collectAsStateWithLifecycle()
     val found by model.found.collectAsStateWithLifecycle()
     val sim = model.composer.sim(rule?.value, sims)
-    var over by remember { mutableStateOf<Over?>(null) }
+    // Android may end the app while the camera or a picker is open. The sheet is then there again and gets the picture.
+    var attaching by rememberSaveable { mutableStateOf(false) }
+    var over by remember { mutableStateOf(if (attaching) Over.Attach else null) }
+    SideEffect { attaching = over == Over.Attach }
     var sendAfterSim by remember { mutableStateOf(false) }
     /** What the page showed at the tap that opened the sheets. It goes along from one sheet to the next. */
     var seen by remember { mutableStateOf<Composer.Seen?>(null) }
@@ -121,8 +151,10 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
 
     fun back() {
         // The send ends by itself and opens the chat, or says why not.
+        if (model.waits) return nav.back()
         if (model.busy) return
-        if (model.composer.hasContent && !model.hasRecipient) over = Over.Leave else model.leave(nav.back)
+        // A text from behind a lock is not moved into the chat, where everybody can read it.
+        if (model.hasContent && (!model.hasRecipient || model.hidden)) over = Over.Leave else model.leave(nav.back)
     }
     BackHandler { back() }
 
@@ -144,26 +176,32 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-        PageHeader(stringResource(DesignR.string.common_new_message), onBack = ::back, backLabel = stringResource(DesignR.string.common_back))
-        val edge = Modifier.padding(horizontal = 12.dp)
-        ToField(model, toField, edge)
-        AccessNotice(graph, edge.padding(top = 8.dp))
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
-            item("contacts") { ContactsNotice(graph, Modifier.padding(bottom = 10.dp)) }
-            val now = found ?: return@LazyColumn
-            val people = now.people.filterNot { person -> model.isChosen(person.address) }
-            val groups = if (model.chosen.isEmpty()) now.groups else emptyList()
-            if (people.isEmpty() && groups.isEmpty() && now.number == null) {
-                if (now.query.isNotBlank()) item("none") { EmptyState(stringResource(R.string.chat_no_contact), LineIcons.User.ref) }
-                return@LazyColumn
-            }
-            item("list") {
-                AppCard {
-                    // Up to 20 people and 10 groups, so one card with plain rows is enough.
-                    val number = now.number
-                    if (number != null) NumberRow(number, { choose(Participant(number)) })
-                    people.forEachIndexed { i, person -> PersonRow(person, { choose(person) }, divider = i > 0 || number != null) }
-                    groups.forEachIndexed { i, chat -> GroupRow(chat, { model.openGroup(chat, nav.openChat) }, divider = i > 0 || people.isNotEmpty() || number != null) }
+        // Everything above the writing row takes what that row leaves: Send stays in reach in a low window, with large text and with many people.
+        Column(Modifier.weight(1f)) {
+            PageHeader(stringResource(DesignR.string.common_new_message), Modifier.givesWay(), onBack = ::back, backLabel = stringResource(DesignR.string.common_back))
+            val edge = Modifier.padding(horizontal = 12.dp)
+            ToField(model, toField, textField, edge.atMostHalf())
+            AccessNotice(graph, edge.padding(top = 8.dp))
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
+                item("contacts") { ContactsNotice(graph, Modifier.padding(bottom = 10.dp)) }
+                val now = found ?: return@LazyColumn
+                val people = now.people.filterNot { person -> model.isChosen(person.address) }
+                val groups = if (model.chosen.isEmpty()) now.groups else emptyList()
+                if (people.isEmpty() && groups.isEmpty() && now.number == null) {
+                    if (now.query.isNotBlank()) item("none") { EmptyState(stringResource(R.string.chat_no_contact), LineIcons.User.ref) }
+                    return@LazyColumn
+                }
+                val number = now.number
+                val total = (if (number != null) 1 else 0) + people.size + groups.size
+                // One card. Up to 30 rows, and only those on the screen are made.
+                items(total, contentType = { "person" }) { n ->
+                    val slice = Modifier.cardSlice(n == 0, n == total - 1, style = RowStyle.OneCard)
+                    val i = if (number == null) n else n - 1
+                    when {
+                        i < 0 -> NumberRow(number!!, { choose(Participant(number)) }, slice)
+                        i < people.size -> PersonRow(people[i], { choose(people[i]) }, slice, divider = n > 0)
+                        else -> groups[i - people.size].let { chat -> GroupRow(chat, { model.openGroup(chat, nav.openChat) }, slice, divider = n > 0) }
+                    }
                 }
             }
         }
@@ -179,6 +217,7 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
                 onAttach = { if (!model.busy) { seen = model.composer.seen(sim); over = Over.Attach } }, onSendLater = { if (!model.busy) { seen = model.composer.seen(sim); over = Over.Later } }, frozen = model.busy,
                 chosenTime = model.composer.sendAt?.let { time.nearTime(it, graph.clock.now()) }, focus = textField,
                 group = if (model.people < 2) null else GroupSend(settings.sending.groupAsMms) { model.swapGroupMms() },
+                onCopyAgain = model::copy, onRemoved = model::stopCopy,
             )
         }
     }
@@ -187,9 +226,9 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
     }
     when (over) {
         null -> Unit
-        Over.Attach -> AttachSheet(graph, { model.composer.files += it }, { over = Over.Later }, { model.problem = it }, { if (over == Over.Attach) over = null })
+        Over.Attach -> AttachSheet(graph, model::attach, { seen = seen ?: model.composer.seen(sim); over = Over.Later }, { model.problem = it }, { if (over == Over.Attach) over = null }, model::awaitFiles)
         Over.Later -> LaterSheet(
-            model.composer, graph.clock, sends = model.complete,
+            model.composer, sim, graph.clock, sends = model.complete,
             { at ->
                 // With people and words the button says "Send", so it sends. Else the time waits for them.
                 val complete = model.complete
@@ -199,20 +238,45 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
         )
         Over.Sims -> SimSheet(sims, { picked -> model.composer.pickedSim = picked.id; if (sendAfterSim) send(picked, seen) }, { over = null })
         Over.Leave -> AppDialog(
-            stringResource(R.string.chat_discard), { over = null }, stringResource(R.string.chat_discard_yes), { over = null; nav.back() },
+            stringResource(R.string.chat_discard), { over = null }, stringResource(R.string.chat_discard_yes), { over = null; model.discard(); nav.back() },
             cancel = stringResource(R.string.chat_keep_writing), danger = true,
         )
     }
 }
 
+/** The least height in which a name can be typed. */
+private val OneRow = 60.dp
+
+/** The header goes when there would be no row left under it. */
+private fun Modifier.givesWay() = layout { measurable, room ->
+    val it = measurable.measure(room.copy(minHeight = 0))
+    if (room.maxHeight - it.height < OneRow.roundToPx()) layout(it.width, 0) { } else layout(it.width, it.height) { it.place(0, 0) }
+}
+
+/** Many people scroll in half of the room, so the names that are offered have the rest. */
+private fun Modifier.atMostHalf() = layout { measurable, room ->
+    val it = measurable.measure(room.copy(minHeight = 0, maxHeight = maxOf(room.maxHeight / 2, OneRow.roundToPx()).coerceAtMost(room.maxHeight)))
+    layout(it.width, it.height) { it.place(0, 0) }
+}
+
 /** Chosen people as chips, and the field for the next one. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ToField(model: NewMessageModel, focus: FocusRequester, modifier: Modifier) {
+private fun ToField(model: NewMessageModel, focus: FocusRequester, textField: FocusRequester, modifier: Modifier) {
     val colors = AppTheme.colors
     val hint = stringResource(if (model.chosen.isEmpty()) DesignR.string.common_name_or_number else R.string.chat_add_another)
+    val scroll = rememberScrollState()
+    // The field for the next name comes after the last person.
+    var people by remember { mutableIntStateOf(0) }
+    LaunchedEffect(model.chosen.size) {
+        if (model.chosen.size > people) {
+            withFrameNanos { }
+            scroll.scrollTo(scroll.maxValue)
+        }
+        people = model.chosen.size
+    }
     AppCard(modifier) {
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        FlowRow(Modifier.padding(vertical = 8.dp).verticalScroll(scroll).fillMaxWidth().padding(horizontal = 12.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             model.chosen.forEach { person -> PersonChip(person) { model.remove(person) } }
             BasicTextField(
                 model.query, readOnly = model.busy, modifier =
@@ -223,7 +287,7 @@ private fun ToField(model: NewMessageModel, focus: FocusRequester, modifier: Mod
                         back
                     },
                 textStyle = AppTheme.type.body.copy(color = colors.ink), cursorBrush = SolidColor(colors.accent),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next), onKeyboardAction = { model.enter() },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next), onKeyboardAction = { if (model.query.text.isBlank()) textField.requestFocus() else model.enter() },
                 lineLimits = TextFieldLineLimits.SingleLine,
                 decorator = { field ->
                     Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 4.dp), Alignment.CenterStart) {

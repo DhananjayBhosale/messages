@@ -22,7 +22,7 @@ You need JDK 21 or newer to start Gradle, and the Android SDK 37.1. Gradle downl
 
 `-Pmessages.model=off` builds the app without the AI model. The backup to Google Drive needs your own Google Cloud client: put `drive.clientId=…` in `local.properties`. Without it the app does not offer that backup and has no internet permission. `-Pmessages.google=off` builds the app without Google's two libraries: no backup to Google Drive and no word about a new version on Google Play. With both switches off, the app holds free software only.
 
-Some comments point to working notes and scripts that are not in this repository. All messages, names and numbers in the tests are invented.
+Some comments point to working notes and scripts that are not in this repository. All messages and all personal names and numbers in the tests are invented; the service numbers of banks are public.
 
 ## Licence
 

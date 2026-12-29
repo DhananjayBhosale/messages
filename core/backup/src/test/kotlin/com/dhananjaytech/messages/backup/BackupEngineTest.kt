@@ -15,6 +15,7 @@ import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.model.BackupCheck
 import com.dhananjaytech.messages.model.BackupError
 import com.dhananjaytech.messages.model.BackupTarget
+import com.dhananjaytech.messages.model.SettingsImport
 import com.dhananjaytech.messages.model.BlockKind
 import com.dhananjaytech.messages.model.BlockRule
 import com.dhananjaytech.messages.model.Category
@@ -155,6 +156,148 @@ class BackupEngineTest {
     }
 
     private fun names() = folder.list()!!.sorted()
+
+    @Test fun `a draft from before picture checks is packed again in both places`() = runBlocking {
+        for (target in BackupTarget.entries) {
+            val phone = Phone(target.name, BackupSettings(localFolder = folder.path, keepFiles = 1, includePictures = true))
+            val local = target == BackupTarget.LOCAL_FILE
+            if (!local) phone.signIn()
+            phone.store.add(mms(1), picture(50_000))
+            assertEquals(Outcome.DONE, phone.engine.runBackup(target))
+            val good = if (local) names().single() else google.files.keys.single()
+            time += 60_000
+            phone.stoppedRun(target) { stop -> if (local) phone.picked.onOpenIn = stop else phone.onSeal = stop }
+            phone.picked.onOpenIn = {}
+            phone.onSeal = {}
+            val draft = phone.privateFile(if (local) "local.json" else "upload.json")
+            val old = Json.parseToJsonElement(draft.readText()) as kotlinx.serialization.json.JsonObject
+            draft.writeText(kotlinx.serialization.json.JsonObject(old - "writer").toString())
+            phone.engine = phone.open()
+            phone.store.broken = true
+            time += 60_000
+            assertEquals(Outcome.DONE, phone.engine.runBackup(target))
+            assertEquals(BackupError.INCOMPLETE, phone.engine.state.value.errors[target])
+            assertTrue(if (local) good in names() else good in google.files)
+        }
+    }
+
+    @Test fun `restore counts only whole pictures and warns about cut and missing ones`() = runBlocking {
+        val phone = Phone("a")
+        phone.store.add(mms(1), picture(50_000))
+        phone.store.add(mms(2), picture(50_000))
+        phone.store.pictures.remove(phone.store.pictures.keys.last())
+        phone.store.broken = true
+        phone.engine.backUp(BackupTarget.LOCAL_FILE)
+        val new = Phone("new")
+        val preview = assertNotNull(new.engine.prepareRestore(File(folder, names().single()).path))
+        assertEquals(0, preview.pictures)
+        assertFalse(preview.picturesLeftOut)
+        assertEquals(2, preview.incompletePictures)
+        new.store.isDefault = false
+        new.engine.startRestore()
+        new.engine = new.open()
+        assertEquals(2, new.engine.openRestore.value?.incompletePictures)
+        new.store.isDefault = true
+        new.engine.startRestore()
+        assertEquals(2, new.engine.lastResult.value?.incompletePictures)
+    }
+
+    @Test fun `Drive switched off while a local backup runs drops the queued upload`() = runBlocking {
+        val phone = Phone("a")
+        phone.signIn()
+        phone.store.add(sms(1))
+        val finishLocal = phone.busy()
+        val queued = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { phone.engine.runBackup(BackupTarget.GOOGLE_DRIVE) }
+        phone.settings.update { it.copy(backup = it.backup.copy(toDrive = false)) }
+        finishLocal()
+        assertEquals(Outcome.CANCELLED, queued.await())
+        phone.engine.backUp(BackupTarget.GOOGLE_DRIVE)
+        assertTrue(waitingCopy(phone).isEmpty())
+        assertTrue(google.requests.none { "upload" in it })
+        assertEquals(emptyList(), phone.engine.driveCopies())
+    }
+
+    @Test fun `local retention waits for a prepared or stopped restore`() = runBlocking {
+        val phone = Phone("a", BackupSettings(localFolder = folder.path, keepFiles = 1))
+        repeat(500) { phone.store.add(sms(it)) }
+        suspend fun next() { time += 60_000; assertEquals(Outcome.DONE, phone.engine.runBackup(BackupTarget.LOCAL_FILE)) }
+        next()
+        val source = File(folder, names().single())
+        phone.store.sms.clear()
+        assertNotNull(phone.engine.prepareRestore(source.path))
+        next()
+        assertTrue(source.exists())
+        phone.store.afterInsert = { if (phone.store.sms.size == 200) phone.engine.cancel() }
+        phone.engine.startRestore()
+        phone.engine = phone.open()
+        assertEquals(200, phone.engine.openRestore.value?.added)
+        next()
+        assertTrue(source.exists())
+        phone.engine.startRestore()
+        assertEquals(500, phone.store.sms.size)
+        next()
+        assertEquals(1, names().size)
+        assertFalse(source.exists())
+        assertNotNull(phone.engine.prepareRestore(File(folder, names().single()).path))
+        phone.engine.dropRestore()
+        next()
+        assertEquals(1, names().size)
+    }
+
+    @Test fun `a star alone can be restored without the look and settings`() = runBlocking {
+        val old = Phone("old")
+        val ref = MessageRef(MessageRef.Kind.SMS, old.store.add(sms(1)))
+        old.parts.data.marks[ref] = MessageMarks(starred = true)
+        old.engine.backUp(BackupTarget.LOCAL_FILE)
+        val new = Phone("new")
+        new.store.add(sms(1))
+        val preview = assertNotNull(new.engine.prepareRestore(File(folder, names().single()).path))
+        assertEquals(0, preview.new)
+        assertTrue(preview.brings(withSettings = false))
+        new.engine.startRestore(withSettings = false)
+        assertTrue(new.parts.data.marks.getValue(ref).starred)
+    }
+
+    @Test fun `reminders corrections and chats can each come back without the look and settings`() = runBlocking {
+        val old = Phone("old", BackupSettings(localFolder = folder.path, keepFiles = 1))
+        val new = Phone("new")
+        old.store.add(sms(1))
+        new.store.add(sms(1))
+        suspend fun bringsData(): Boolean {
+            time += 60_000
+            old.engine.backUp(BackupTarget.LOCAL_FILE)
+            return assertNotNull(new.engine.prepareRestore(File(folder, names().single()).path)).brings(false)
+        }
+        assertFalse(bringsData())
+        old.parts.data.reminders = listOf(LinkedReminder(Reminder(ReminderId("r"), ReminderKind.OWN, "Recharge", at = 5), source = null))
+        assertTrue(bringsData())
+        old.parts.data.reminders = emptyList()
+        old.parts.data.corrections = listOf(SavedCorrection("c", "Bank", "Shop", Correction(Money(500), incoming = false, spendCategory = "food"), 7))
+        assertTrue(bringsData())
+        old.parts.data.corrections = emptyList()
+        old.parts.data.chats = listOf(ChatState(ConversationId("chat"), listOf("9000001234"), category = CategoryId.PERSONAL, pinned = true))
+        assertTrue(bringsData())
+    }
+
+    @Test fun `a cancelled file job cannot return as a successful export or import`() = runBlocking {
+        val phone = Phone("a")
+        phone.store.add(mms(1), picture(100))
+        phone.store.onReadMms = { phone.engine.cancel() }
+        val xml = File(temp.root, "a.xml")
+        val csv = File(temp.root, "a.csv")
+        kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> { phone.engine.exportXml(xml.path) }
+        kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> { phone.engine.exportCsv(csv.path) }
+        assertFalse(xml.exists())
+        assertFalse(csv.exists())
+        phone.store.onReadMms = {}
+        repeat(500) { phone.store.add(sms(it)) }
+        phone.engine.exportXml(xml.path)
+        val new = Phone("new")
+        new.store.afterInsert = { new.engine.cancel() }
+        kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> { new.engine.importFile(xml.path) }
+        assertNull(new.engine.lastResult.value)
+        assertNull(new.engine.state.value.jobError)
+    }
 
     @Test fun `everything moves to a new phone`() = runBlocking {
         val old = Phone("old")
@@ -403,6 +546,22 @@ class BackupEngineTest {
         assertEquals(BackupProblem.NOT_DEFAULT_APP, phone.engine.problem.value)
     }
 
+    @Test fun `settings import waits before applying rules or locks without a screen lock`() = runBlocking {
+        val old = Phone("old")
+        val new = Phone("new")
+        val file = File(temp.root, "settings.json").path
+        old.parts.categories.saveRule(SortRule("a", CategoryId.OFFERS, listOf(RuleCondition.BodyContains("sale"))))
+        old.settings.update { it.copy(lock = LockSettings(LockScope.WHOLE_APP)) }
+        old.engine.exportSettings(file)
+        assertEquals(SettingsImport.CONFIRM_LOCK, new.engine.importSettings(file, allowLock = false))
+        assertNull(new.engine.state.value.jobError)
+        assertEquals(LockScope.OFF, new.settings.settings.value.lock.scope)
+        assertTrue(new.parts.categories.rules.value.isEmpty())
+        assertEquals(SettingsImport.IMPORTED, new.engine.importSettings(file, allowLock = true))
+        assertEquals(LockScope.WHOLE_APP, new.settings.settings.value.lock.scope)
+        assertEquals(1, new.parts.categories.rules.value.size)
+    }
+
     @Test fun `the settings file carries tabs and rules`() = runBlocking {
         val old = Phone("old")
         old.parts.categories.saveRule(SortRule("a", CategoryId.OFFERS, listOf(RuleCondition.BodyContains("sale"))))
@@ -410,11 +569,11 @@ class BackupEngineTest {
         val file = File(temp.root, "settings.json").path
         old.engine.exportSettings(file)
         val new = Phone("new")
-        assertTrue(new.engine.importSettings(file))
+        assertEquals(SettingsImport.IMPORTED, new.engine.importSettings(file, allowLock = false))
         assertEquals(FontChoice.SERIF, new.settings.settings.value.look.font)
         assertEquals(1, new.parts.categories.rules.value.size)
         File(file).writeText("{}")
-        assertFalse(new.engine.importSettings(file))
+        assertEquals(SettingsImport.FAILED, new.engine.importSettings(file, allowLock = false))
     }
 
     /** Look > Developer options wrote such files up to 0.3.2, as they are inside the app. */
@@ -430,13 +589,13 @@ class BackupEngineTest {
         val new = Phone("new", BackupSettings())
         new.settings.update { it.copy(phoneId = "here", lock = LockSettings(LockScope.WHOLE_APP)) }
         val before = new.settings.settings.value
-        assertTrue(new.engine.importSettings(file.path))
+        assertEquals(SettingsImport.IMPORTED, new.engine.importSettings(file.path, allowLock = false))
         assertEquals(before.copy(look = there.look), new.settings.settings.value)
         assertEquals(setOf(sale, onSim.copy(enabled = false)), new.parts.categories.rules.value.toSet())
         // An export of an app with nothing changed holds only a version. Other JSON is no settings file.
         file.writeText("""{"version":1}""")
-        assertTrue(new.engine.importSettings(file.path))
-        for (text in listOf("{}", "[1]", """{"version":1,"look":{}}""")) { file.writeText(text); assertFalse(new.engine.importSettings(file.path), text) }
+        assertEquals(SettingsImport.IMPORTED, new.engine.importSettings(file.path, allowLock = false))
+        for (text in listOf("{}", "[1]", """{"version":1,"look":{}}""")) { file.writeText(text); assertEquals(SettingsImport.FAILED, new.engine.importSettings(file.path, allowLock = false), text) }
     }
 
     @Test fun `the settings file needs no message, also when a reminder came from one`() = runBlocking {
@@ -449,7 +608,7 @@ class BackupEngineTest {
         old.engine.exportSettings(file)
         assertNull(old.engine.problem.value)
         val new = Phone("new")
-        assertTrue(new.engine.importSettings(file))
+        assertEquals(SettingsImport.IMPORTED, new.engine.importSettings(file, allowLock = false))
         assertEquals(FontChoice.SERIF, new.settings.settings.value.look.font)
     }
 
@@ -461,7 +620,7 @@ class BackupEngineTest {
         old.engine.exportSettings(file)
         val phone = Phone("a")
         phone.settings.full = true
-        assertFalse(phone.engine.importSettings(file))
+        assertEquals(SettingsImport.FAILED, phone.engine.importSettings(file, allowLock = false))
         assertEquals(BackupError.NO_SPACE, phone.engine.state.value.jobError)
         assertEquals(LookSettings(), phone.settings.settings.value.look)
         // The sign-in stores no setting, so it works here too. The switch that signing out turns off is one.
@@ -1281,6 +1440,31 @@ class BackupEngineTest {
         assertEquals(BackupError.NO_SPACE, empty.engine.state.value.error)
     }
 
+    @Test fun `saving a password clears only backup password warnings immediately and after restart`() = runBlocking {
+        val phone = Phone("a", BackupSettings(localFolder = folder.path, encrypt = true, toDrive = true))
+        phone.signInOnly()
+        val local = BackupTarget.LOCAL_FILE
+        val drive = BackupTarget.GOOGLE_DRIVE
+        phone.engine.runBackup(local)
+        phone.engine.runBackup(drive)
+        val needed = mapOf(local to BackupError.PASSWORD_NEEDED, drive to BackupError.PASSWORD_NEEDED)
+        assertEquals(needed, phone.engine.state.value.errors)
+        assertEquals(PasswordResult.NotTheSame, phone.engine.setPassword(PASSWORD, "different"))
+        assertEquals(needed, phone.engine.state.value.errors)
+        assertIs<PasswordResult.Saved>(phone.engine.setPassword(PASSWORD, PASSWORD))
+        assertTrue(phone.engine.state.value.errors.isEmpty())
+        val reopened = phone.open().state.value.errors
+        assertTrue(BackupError.PASSWORD_NEEDED !in reopened.values, "Errors after reopening: $reopened")
+
+        val other = Phone("b", BackupSettings(localFolder = folder.path, encrypt = true, toDrive = true))
+        other.signInOnly()
+        net = Network.NONE
+        other.engine.runBackup(drive)
+        other.engine.runBackup(local)
+        assertIs<PasswordResult.Saved>(other.engine.setPassword(PASSWORD, PASSWORD))
+        assertEquals(mapOf(drive to BackupError.NO_NETWORK), other.engine.state.value.errors)
+    }
+
     @Test fun `a new password never leaves half a key file`() = runBlocking {
         val phone = Phone("a")
         phone.engine.setPassword("long password", "long password")
@@ -1474,7 +1658,7 @@ class BackupEngineTest {
 
         phone.engine.removePassword() // then there is no backup to Drive any more, and what is there stays locked
         assertFalse(phone.settings.settings.value.backup.toDrive)
-        assertEquals(Outcome.FAILED, phone.engine.runBackup(BackupTarget.GOOGLE_DRIVE))
+        assertEquals(Outcome.CANCELLED, phone.engine.runBackup(BackupTarget.GOOGLE_DRIVE))
         assertEquals(1, google.files.size)
     }
 
@@ -1555,7 +1739,7 @@ class BackupEngineTest {
             val new = Phone("new$import", BackupSettings(schedule = BackupSchedule.OFF))
             new.documents.first = temp.newFolder("Documents$import")
             new.settings.update { it.copy(phoneId = "here", lock = LockSettings(LockScope.WHOLE_APP, afterSeconds = 0)) }
-            if (import) assertTrue(new.engine.importSettings(settingsOnly)) else new.engine.restore(File(folder, names().single()).path)
+            if (import) assertEquals(SettingsImport.IMPORTED, new.engine.importSettings(settingsOnly, allowLock = false)) else new.engine.restore(File(folder, names().single()).path)
             val now = new.settings.settings.value
             assertEquals("here", now.phoneId)
             assertEquals(LockSettings(LockScope.WHOLE_APP, afterSeconds = 0), now.lock)
@@ -1571,7 +1755,7 @@ class BackupEngineTest {
         old.engine.exportSettings(file)
         val new = Phone("new")
         new.settings.update { here }
-        assertTrue(new.engine.importSettings(file))
+        assertEquals(SettingsImport.IMPORTED, new.engine.importSettings(file, allowLock = true))
         return new.settings.settings.value
     }
 
@@ -1613,6 +1797,149 @@ class BackupEngineTest {
         val look = ChatLook(bubble = BubbleShape.CLOUD)
         val now = joined(AppSettings(chats = mapOf(chat to ChatOverrides(look = look, simId = SimId(7)))), AppSettings(chats = mapOf(chat to ChatOverrides(simId = SimId(2)))))
         assertEquals(ChatOverrides(look = look, simId = SimId(2)), now.chats.getValue(chat))
+    }
+
+    @Test fun `a picture that cannot be read to its end does not count as saved`() = runBlocking {
+        val phone = Phone("a")
+        phone.store.add(mms(1), picture(200_000))
+        phone.store.broken = true
+        phone.engine.backUp(BackupTarget.LOCAL_FILE)
+        // One damaged picture never stops every backup, and the user hears of it.
+        assertEquals(1, names().size)
+        assertEquals(mapOf(BackupTarget.LOCAL_FILE to BackupError.INCOMPLETE), phone.engine.state.value.errors)
+        assertEquals(phone.engine.state.value.errors, phone.open().state.value.errors)
+        assertEquals(listOf(1, 0), assertNotNull(phone.engine.testBackup()).run { listOf(messages, pictures) })
+    }
+
+    @Test fun `empty and absent picture streams keep the last complete backup`() = runBlocking {
+        val phone = Phone("a", BackupSettings(localFolder = folder.path, keepFiles = 1, includePictures = true))
+        val target = BackupTarget.LOCAL_FILE
+        phone.store.add(mms(1), picture(100))
+        assertEquals(Outcome.DONE, phone.engine.runBackup(target))
+        val whole = names().single()
+        val part = phone.store.pictures.keys.single()
+        for (empty in listOf(true, false)) {
+            // Android also returns null for a picture left half written by a restore.
+            if (empty) phone.store.pictures[part] = byteArrayOf() else phone.store.pictures.remove(part)
+            time += 60_000
+            assertEquals(Outcome.DONE, phone.engine.runBackup(target))
+            assertEquals(BackupError.INCOMPLETE, phone.engine.state.value.errors[target])
+            assertTrue(whole in names())
+            assertEquals(2, names().size)
+        }
+    }
+
+    @Test fun `a crash after renaming an incomplete backup keeps the complete one after draft expiry`() = runBlocking {
+        val phone = Phone("a", BackupSettings(localFolder = folder.path, keepFiles = 1))
+        val target = BackupTarget.LOCAL_FILE
+        phone.store.add(mms(1), picture(200_000))
+        assertEquals(Outcome.DONE, phone.engine.runBackup(target))
+        val whole = names().single()
+        time += 60_000
+        phone.store.broken = true
+        phone.picked.afterRename = { throw Died() }
+        phone.killedRun(target)
+        phone.picked.afterRename = {}
+        val interrupted = names().last()
+        assertTrue(interrupted.endsWith(".zip") && interrupted != whole)
+        time += 8 * 86_400_000L
+        assertEquals(Outcome.DONE, phone.engine.runBackup(target))
+        assertTrue(whole in names())
+        assertFalse(interrupted in names())
+        assertEquals(2, names().size)
+    }
+
+    @Test fun `a partial backup in another folder with the same name cannot displace a complete one`() = runBlocking {
+        val phone = Phone("a", BackupSettings(localFolder = folder.path, keepFiles = 1))
+        val target = BackupTarget.LOCAL_FILE
+        phone.store.add(mms(1), picture(200_000))
+        assertEquals(Outcome.DONE, phone.engine.runBackup(target))
+        val whole = names().single()
+        val other = temp.newFolder("other")
+        phone.settings.update { it.copy(backup = it.backup.copy(localFolder = other.path)) }
+        phone.store.broken = true
+        assertEquals(Outcome.DONE, phone.engine.runBackup(target))
+        assertEquals(whole, other.list()!!.single())
+        phone.settings.update { it.copy(backup = it.backup.copy(localFolder = folder.path)) }
+        time += 60_000
+        assertEquals(Outcome.DONE, phone.engine.runBackup(target))
+        assertTrue(whole in names())
+    }
+
+    @Test fun `an unknown file after an upgrade is not proof of a complete backup`() = runBlocking {
+        val phone = Phone("a", BackupSettings(localFolder = folder.path, keepFiles = 1))
+        val target = BackupTarget.LOCAL_FILE
+        phone.store.add(mms(1), picture(200_000))
+        val unknown = listOf("20251201", "20251202").map { "sms-backup-$it-030000-${phoneId(phone)}.zip" }
+        unknown.forEach { File(folder, it).writeText("older version") }
+        phone.store.broken = true
+        repeat(2) {
+            time += 60_000
+            assertEquals(Outcome.DONE, phone.engine.runBackup(target))
+            assertTrue(names().containsAll(unknown))
+            assertEquals(3, names().size)
+        }
+        phone.store.broken = false
+        time += 60_000
+        assertEquals(Outcome.DONE, phone.engine.runBackup(target))
+        assertEquals(1, names().size)
+    }
+
+    @Test fun `a backup that lacks a picture never costs the last complete one`() = runBlocking {
+        for (target in BackupTarget.entries) for (opens in listOf(true, false)) {
+            val phone = Phone("a $target $opens", BackupSettings(localFolder = folder.path, keepFiles = 1))
+            if (target == BackupTarget.GOOGLE_DRIVE) phone.signIn()
+            fun files() = if (target == BackupTarget.LOCAL_FILE) names().filter { phoneId(phone) in it } else google.files.keys.toList()
+            suspend fun next() { time += 60_000; assertEquals(Outcome.DONE, phone.engine.runBackup(target)) }
+            phone.store.add(mms(1), picture(200_000))
+            google.files.clear()
+            next()
+            val whole = files().single()
+            if (opens) phone.store.broken = true else phone.store.onOpenPart = { throw java.io.IOException("not now") }
+            repeat(3) {
+                next()
+                assertEquals(BackupError.INCOMPLETE, phone.engine.state.value.errors[target])
+                assertEquals(2, files().size, "the newest one, and the last complete one")
+                assertTrue(whole in files(), "$target $opens $it")
+            }
+            phone.engine = phone.open() // it is still known after the app was closed
+            next()
+            assertTrue(whole in files())
+            phone.store.broken = false
+            phone.store.onOpenPart = {}
+            next()
+            assertNull(phone.engine.state.value.errors[target])
+            assertEquals(1, files().size)
+            assertFalse(whole in files())
+        }
+    }
+
+    /** It was read a moment ago, so it is not left out without a word, and the backup before stays the newest one. */
+    @Test fun `a picture that is good and then cannot be opened ends the backup`() = runBlocking {
+        val phone = Phone("a", BackupSettings(localFolder = folder.path, keepFiles = 1))
+        phone.store.add(mms(1), picture(200_000))
+        phone.engine.backUp(BackupTarget.LOCAL_FILE)
+        val good = names()
+        time += 60_000
+        var opened = 0
+        phone.store.onOpenPart = { if (++opened == 2) throw java.io.IOException("not now") }
+        phone.engine.backUp(BackupTarget.LOCAL_FILE)
+        assertEquals(BackupError.OTHER, phone.engine.state.value.errors[BackupTarget.LOCAL_FILE])
+        assertEquals(good, names())
+        time += 60_000
+        phone.engine.backUp(BackupTarget.LOCAL_FILE)
+        assertNull(phone.engine.state.value.error)
+        assertEquals(1, phone.engine.testBackup()!!.pictures)
+    }
+
+    @Test fun `says before a restore that the settings have a lock`() = runBlocking {
+        val old = Phone("old")
+        old.engine.backUp(BackupTarget.LOCAL_FILE)
+        assertFalse(assertNotNull(Phone("new").engine.prepareRestore(File(folder, names().last()).path, null)).hasLock)
+        time += 60_000
+        old.settings.update { it.copy(lock = LockSettings(LockScope.MONEY)) }
+        old.engine.backUp(BackupTarget.LOCAL_FILE)
+        assertTrue(assertNotNull(Phone("new").engine.prepareRestore(File(folder, names().last()).path, null)).hasLock)
     }
 
     @Test fun `the lock of the file comes to a phone without one`() = runBlocking {

@@ -29,8 +29,8 @@ android {
         applicationId = "com.dhananjaytech.messages"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.3.3"
+        versionCode = 8
+        versionName = "0.3.5"
     }
     androidResources {
         localeFilters += listOf("en", "hi", "mr", "gu", "ta", "te", "bn", "kn", "ml", "pa")
@@ -168,6 +168,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.serialization.json)
     implementation(platform(libs.androidx.compose.bom))

@@ -186,6 +186,7 @@ class DataLayer(
     /** The app came back, or its role or a permission changed: read what happened in the meantime. */
     fun onAccessChanged() {
         syncer.accessChanged()
+        if (canRead) modelRead?.look()
         scope.launch { syncer.refreshContacts(onlyIfChanged = true) }
         // The first read must go on when the app is closed. The work that the start planned ended without the role.
         scope.launch { if (canRead && !syncer.safely { db.user().meta(Syncer.IMPORTED) != null }) plan.import() }
