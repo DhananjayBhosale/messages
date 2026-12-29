@@ -34,4 +34,4 @@
 
 **Children.** The app is not made for children.
 
-**Changes and questions.** Changes to this policy appear on this page. Ask questions at <https://github.com/DhananjayBhosale/messages/issues>. Please do not post private messages there.
+**Changes and questions.** Changes to this policy appear on this page. Ask questions at <https://github.com/DhananjayBhosale/taar/issues>. Please do not post private messages there.
