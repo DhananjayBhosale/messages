@@ -10,6 +10,7 @@ import com.dhananjaytech.messages.data.WaitingJson
 import com.dhananjaytech.messages.data.db.Numbers
 import com.dhananjaytech.messages.data.db.Source
 import com.dhananjaytech.messages.data.waitingText
+import com.dhananjaytech.messages.intel.RcsAddress
 import com.dhananjaytech.messages.model.DeliveryState
 import com.dhananjaytech.messages.model.MessagePart
 import java.nio.charset.Charset
@@ -81,6 +82,10 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         (if (source == Source.SMS) query(SMS, arrayOf("address"), "_id = $id").all { it.getString(0) }.firstOrNull() else addresses(id)[ADDR_FROM]?.firstOrNull())?.takeIf { it.isNotBlank() }
     } catch (_: StoreUnavailable) { null }
 
+    /** Who writes in this chat with a business on RCS. A reply names only the chat, and that has another address. Null = nothing came from there. */
+    fun businessOf(threadId: Long): String? = heads(Source.MMS, threads = listOf(threadId)).filterNot { it.outgoing }.sortedByDescending { it.at }.take(3)
+        .firstNotNullOfOrNull { head -> addresses(head.id)[ADDR_FROM]?.firstOrNull(RcsAddress::isSender) }
+
     private fun readSms(ids: List<Long>): List<RawMessage> = query(SMS, SMS_ALL, "type != 3 AND _id IN (${ids.joinToString(",")})").all { c ->
         val type = c.getInt(5)
         RawMessage(
@@ -95,6 +100,7 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         val before = heads(Source.MMS, ids).associateBy { it.id }
         val parts = query(MMS_PART, PART, "mid IN ($list)").all { c -> c.getLong(1) to part(c) }.groupBy({ it.first }, { it.second })
         val changed = ArrayList<Long>()
+        val businesses = HashMap<Long, String?>()
         val rows = query(MMS, MMS_ALL, "$MMS_SHOWN AND _id IN ($list)").all { c ->
             val id = c.getLong(0)
             val box = c.getInt(5)
@@ -105,9 +111,11 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
                 return@all null
             }
             val addresses = addresses(id)
+            val other = addresses[if (box == 1) ADDR_FROM else ADDR_TO]?.firstOrNull().orEmpty()
+            val business = if (box != 1 && RcsAddress.isChat(other)) businesses.getOrPut(c.getLong(3)) { businessOf(c.getLong(3)) } else null
             val own = if (waiting == null || c.getInt(9) == DEFERRED) parts[id].orEmpty() else emptyList()
             RawMessage(
-                Source.MMS, id, c.getLong(3), addresses[if (box == 1) ADDR_FROM else ADDR_TO]?.firstOrNull().orEmpty(),
+                Source.MMS, id, c.getLong(3), business ?: other,
                 own.mapNotNull { it.text }.joinToString("\n"), if (waiting == null) subject(c.getString(10), c.getIntOr(11, 0)) else null,
                 c.getLong(1) * 1000, c.getLong(2) * 1000, box != 1, mmsState(box, c.getInt(9)), sim(c, 12), c.getInt(4) != 0 || box != 1, own.mapNotNull { it.file }, waiting,
                 addresses[ADDR_TO].orEmpty() + addresses[ADDR_CC].orEmpty(),
@@ -130,6 +138,7 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         return when {
             mime == "application/smil" -> Part(null, null)
             mime == "text/plain" -> Part(c.getString(3) ?: textFile(uri), null)
+            mime == RcsCard.MIME -> Part((c.getString(3) ?: textFile(uri))?.let(RcsCard::text), null)
             else -> Part(null, MessagePart(id.toString(), mime, uri.toString(), c.getString(4) ?: c.getString(5)))
         }
     }

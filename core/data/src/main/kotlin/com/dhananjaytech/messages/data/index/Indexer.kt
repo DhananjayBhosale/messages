@@ -32,6 +32,7 @@ import com.dhananjaytech.messages.data.stringsOf
 import com.dhananjaytech.messages.data.stringsText
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.ModelReading
+import com.dhananjaytech.messages.intel.RcsAddress
 import com.dhananjaytech.messages.intel.SmsInput
 import com.dhananjaytech.messages.intel.SmsInsight
 import com.dhananjaytech.messages.intel.SmsIntel
@@ -159,6 +160,8 @@ class Indexer(
             // Android has the message, and no chat for it any more: then only its sender counts, as for a text.
             val members = fresh[raw.threadId] ?: return@filterNot history && fresh.isNotEmpty() && people(raw.threadId).isNullOrEmpty()
             if (history && members.size == 1 && raw.recipients.isEmpty() && raw.address.isNotBlank()) return@filterNot true
+            // A business on RCS has one address in the chat and another one in its messages.
+            if (members.size == 1 && RcsAddress.isChat(members.single()) && RcsAddress.isSender(raw.address)) return@filterNot true
             // Without From nobody knows more than Android's chat says.
             if (history && raw.address.isBlank() && members.size == 1) return@filterNot true
             // Old imports sometimes have only From. Keep an existing group when Android lists it with no numbers.
@@ -554,7 +557,10 @@ class Indexer(
         return updated.size
     }
 
-    private suspend fun again(old: MessageRow, insight: SmsInsight?, people: List<String>, view: View): MessageRow {
+    private suspend fun again(row: MessageRow, insight: SmsInsight?, people: List<String>, view: View): MessageRow {
+        // An older version kept the reply to a business on RCS as a chat of its own.
+        val to = if (row.outgoing && row.source == Source.MMS && RcsAddress.isChat(row.address)) runCatching { store.businessOf(row.threadId) }.getOrNull() else null
+        val old = if (to == null) row else row.copy(address = to, fingerprint = Fingerprint.of(true, to, row.at, row.body.ifEmpty { row.subject.orEmpty() }))
         val chat = if (old.source == Source.OUTBOX) old.chat else senders.chat(old.address, people)
         return derive(old, insight, chat, view.sorter, view.fixes, if (old.outgoing && !Senders.isOneChat(chat)) messages.newestCategory(chat) else null)
     }

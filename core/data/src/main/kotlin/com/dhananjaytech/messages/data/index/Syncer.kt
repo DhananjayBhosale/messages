@@ -270,6 +270,8 @@ class Syncer(
     private suspend fun sameNumbers(): Boolean {
         // Also from the process before: each SMS can start a new one, and to compare everything then only makes the phone warm.
         val last = compared ?: user.meta(COMPARED)?.let(Compared::of) ?: return false
+        // A new engine may know where a picture message belongs that the one before could not place.
+        if (last.pictures.isNotEmpty() && user.meta(READ_BY) != version) return false
         val now = uptime()
         if (now.boot != last.boot || now.ms - last.ms !in 0..DAY || losses.nextIn() != null || !store.access.canRead()) return false
         val theirs = try { SOURCES.map { store.numbers(it) } } catch (_: StoreUnavailable) { return false }

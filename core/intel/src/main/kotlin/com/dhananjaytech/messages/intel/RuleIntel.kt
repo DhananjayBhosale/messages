@@ -103,8 +103,8 @@ class RuleIntel : SmsIntel {
         val pushes by lazy(LazyThreadSafetyMode.NONE) { m.links.isNotEmpty() || m.has(Tag.SCAM_CONTACT) || m.hasPhone || m.low.contains("reply yes") || m.hasOwnNumber }
         val anyTopic = spamTopic(m)
         val topic = (anyTopic ?: Tag.SPAM_TRADE.takeIf { !chat && m.has(it) }).takeIf { pushes || !(phone && chat) && it != Tag.SPAM_TRADE }
-        // Indian operators check these senders and allow them only service messages.
-        val verified = sender.info.suffix == SenderSuffix.SERVICE || sender.info.suffix == SenderSuffix.TRANSACTIONAL || sender.info.suffix == SenderSuffix.GOVERNMENT
+        // Indian operators check these senders and allow them only service messages. Google checks a business on RCS.
+        val verified = sender.isRcs || sender.info.suffix == SenderSuffix.SERVICE || sender.info.suffix == SenderSuffix.TRANSACTIONAL || sender.info.suffix == SenderSuffix.GOVERNMENT
         // A company abroad often writes from a plain number: "73310 is what you need to get into your account".
         if (phone && otp == null && !m.input.isSavedContact && m.has(Tag.CLUE_SIGNIN)) clues.read(m)?.takeIf { it.kind == MessageKind.OTP }?.let { return Choice(it.kind, maxOf(0.62f, it.confidence), it.detail, listOf(Why(it.code, it.evidence))) }
         if (phone && chat && !pitch && topic == null && (otp == null || otp.score < 10 || otp.sure && !m.has(Tag.CLUE_SIGNIN))) return Choice(MessageKind.PERSONAL, if (scam.score >= 1.5f || anyTopic != null && !m.has(Tag.CHAT_QUESTION)) 0.55f else 0.85f, null, listOf(Why(WhyCode.PHONE_NUMBER, m.input.sender)))
@@ -368,7 +368,7 @@ class RuleIntel : SmsIntel {
     }
 
     companion object {
-        const val VERSION = 27
+        const val VERSION = 28
         private const val SURE = 0.6f
         /** Where a refund arrives. "Order returned" alone brings no money. */
         private val moneyPlace = Rx("""\b(?:to|in|into|on|aapke|apke|your)\b[^.!?\n]{0,40}\b(?:card|khat[ae]|account|a/c|wallet|balance|bank|source)\b""")

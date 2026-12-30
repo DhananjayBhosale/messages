@@ -100,6 +100,14 @@ internal class IntelData(private val read: (String) -> ByteArray) {
 
     fun brandOf(header: String): Brand? = byHeader[header]
 
+    /** The company with exactly this [name], in small letters and without gaps. Never one that fraud likes to claim to be. */
+    fun brandNamed(name: String): Brand? = byName[name]
+    private val byName: Map<String, Brand> by lazy {
+        HashMap<String, Brand>().apply {
+            for (b in brands) if (b.sector !in PROTECTED && b.name.lowercase() !in AMBIGUOUS) b.name.lowercase().filter(Char::isLetterOrDigit).let { if (it.length > 3) putIfAbsent(it, b) }
+        }
+    }
+
     /** AXISBANK is the name of a company, not the header ISBANK. */
     fun isName(sender: String): Boolean = names.any { sender.startsWith(it) || it.startsWith(sender) }
     private val names by lazy { (brands.map { it.name } + brands.flatMap { it.headers }).map { n -> n.uppercase().filter(Char::isLetterOrDigit) }.filterTo(HashSet()) { n -> n.length > 4 && n.take(2) in SenderReader.OPERATORS } }
