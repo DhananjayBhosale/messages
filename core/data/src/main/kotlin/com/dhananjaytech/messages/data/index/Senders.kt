@@ -2,6 +2,7 @@ package com.dhananjaytech.messages.data.index
 
 import android.telephony.PhoneNumberUtils
 import android.util.LruCache
+import com.dhananjaytech.messages.intel.RcsAddress
 import com.dhananjaytech.messages.intel.SenderInfo
 import com.dhananjaytech.messages.intel.SmsInput
 import com.dhananjaytech.messages.intel.SmsIntel
@@ -31,7 +32,7 @@ class Senders(private val intel: SmsIntel, val region: () -> String) {
         return if (people.size > 1) GROUP + people.sorted().joinToString(",") else single(address.ifBlank { recipients.firstOrNull().orEmpty() })
     }
 
-    private fun single(address: String) = if ('@' in address) MAIL + address.trim().lowercase() else info(address).groupKey
+    private fun single(address: String) = if ('@' in address && !RcsAddress.isBusiness(address)) MAIL + address.trim().lowercase() else info(address).groupKey
 
     fun forget() = cache.evictAll()
 

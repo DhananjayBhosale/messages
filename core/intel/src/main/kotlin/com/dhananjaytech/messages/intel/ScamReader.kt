@@ -123,9 +123,9 @@ internal class ScamReader {
         if (!phone && !known && m.sender.header != null) m.data.lookalikeOf(m.sender.header)?.let {
             if (pressure || badLinks.isNotEmpty() || brands.isNotEmpty()) { reasons += ScamReason.LOOKALIKE_SENDER; evidence[ScamReason.LOOKALIKE_SENDER] = m.input.sender; score += 2f }
         }
-        if (!phone && !known && ScamReason.LOOKALIKE_SENDER !in reasons && (pressure || official.isNotEmpty())) {
+        if (!phone && !known && m.sender.header != null && ScamReason.LOOKALIKE_SENDER !in reasons && (pressure || official.isNotEmpty())) {
             // "CH4SE" writes about Chase; "RT0IND" hides a zero between letters.
-            val header = m.sender.header ?: ""
+            val header = m.sender.header
             val plain = m.data.unmask(header)
             val claimedInText = plain != header && header.count { it.isLetter() } >= 3 && plain.length >= 4 && m.low.contains(plain.lowercase())
             val zero = m.sender.info.raw.uppercase().let { raw -> raw.indices.any { raw[it] == '0' && raw.getOrNull(it - 1)?.isLetter() == true } }

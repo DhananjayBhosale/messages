@@ -4,6 +4,7 @@ import com.dhananjaytech.messages.data.db.SortInput
 import com.dhananjaytech.messages.data.whyText
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.MessageKind
+import com.dhananjaytech.messages.intel.RcsAddress
 import com.dhananjaytech.messages.intel.SenderSuffix
 import com.dhananjaytech.messages.intel.SmsInsight
 import com.dhananjaytech.messages.intel.Why
@@ -91,7 +92,7 @@ class Sorter(
                 is Detail.Balance -> CategoryId.MONEY
                 is Detail.Event, null -> when {
                     insight.sender.suffix == SenderSuffix.PROMOTIONAL -> CategoryId.OFFERS
-                    insight.sender.brand != null || insight.sender.suffix != SenderSuffix.NONE -> CategoryId.SERVICES
+                    insight.sender.brand != null || insight.sender.suffix != SenderSuffix.NONE || RcsAddress.isBusiness(insight.sender.raw) -> CategoryId.SERVICES
                     else -> CategoryId.PERSONAL
                 }
             }

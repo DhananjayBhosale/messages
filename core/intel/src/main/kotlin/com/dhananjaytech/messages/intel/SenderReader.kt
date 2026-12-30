@@ -1,9 +1,9 @@
 package com.dhananjaytech.messages.intel
 
 /** What the sender text alone says. The message body is never used here. */
-internal class Sender(val info: SenderInfo, val brand: Brand?, val header: String?, val isShortCode: Boolean) {
-    /** Registered company sender in India: "VM-HDFCBK-T". */
-    val isRegistered: Boolean get() = info.suffix != SenderSuffix.NONE
+internal class Sender(val info: SenderInfo, val brand: Brand?, val header: String?, val isShortCode: Boolean, val isRcs: Boolean = false) {
+    /** Registered company sender in India: "VM-HDFCBK-T". Google checks a business before it may write by RCS. */
+    val isRegistered: Boolean get() = info.suffix != SenderSuffix.NONE || isRcs
     fun sectorIs(vararg names: String) = brand != null && brand.sector in names
     val teller get() = if (sectorIs("bank", "card", "wallet")) Detail.Transaction.Teller.BANK else Detail.Transaction.Teller.OTHER
 }
@@ -16,6 +16,7 @@ internal class SenderReader(private val data: IntelData) {
     fun read(raw: String, region: String): Sender {
         val trimmed = raw.trim().take(200)
         phone(trimmed, region)?.let { return it }
+        if (RcsAddress.isBusiness(trimmed)) return rcs(raw, trimmed)
         val upper = Folded.of(trimmed).text.uppercase()
         val match = indian.find(upper)
         val short = if (match == null) noPrefix.find(upper) else null
@@ -32,6 +33,15 @@ internal class SenderReader(private val data: IntelData) {
         val brand = data.brandOf(header)
         val key = brand?.key ?: ("hdr:" + header.ifEmpty { "UNKNOWN" })
         return Sender(SenderInfo(raw, key, brand?.name, suffix, isPhoneNumber = false, sector = brand?.sector, name = brand?.name ?: tidy(trimmed, header)), brand, header, isShortCode = false)
+    }
+
+    /** The name is only what the business calls itself. A bank, a card, a wallet or an office is therefore never taken from it, see [IntelData.brandNamed]. */
+    private fun rcs(raw: String, address: String): Sender {
+        val words = RcsAddress.words(address)
+        val brand = data.brandNamed(RcsAddress.plain(words))
+        val name = words.joinToString(" ") { w -> if (w.none { it in "aeiouy" }) w.uppercase() else w.replaceFirstChar(Char::uppercase) }
+        val info = SenderInfo(raw, brand?.key ?: ("hdr:" + address.uppercase()), brand?.name, SenderSuffix.NONE, isPhoneNumber = false, sector = brand?.sector, name = brand?.name ?: name.ifEmpty { null })
+        return Sender(info, brand, header = null, isShortCode = false, isRcs = true)
     }
 
     /**

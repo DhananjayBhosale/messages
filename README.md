@@ -109,7 +109,7 @@ The SMS you sent and received show in Taar by themselves. Stars, own folders and
 <details>
 <summary><b>Does it support RCS chats?</b></summary><br>
 
-No, Taar supports SMS and MMS. If you use RCS in Google Messages, turn it off there first, or some replies may not reach Taar.
+No, Taar supports SMS and MMS. It shows RCS messages that Google Messages already saved in Android's message store, but it cannot receive new ones. If you use RCS in Google Messages, turn it off there first, or some messages may not reach Taar.
 </details>
 
 <details>
