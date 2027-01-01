@@ -55,6 +55,7 @@ import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.SimFilter
+import com.dhananjaytech.messages.model.leftOutOfAll
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.HomeSection
 import com.dhananjaytech.messages.model.settings.HomeSectionKind
@@ -159,8 +160,18 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
     private fun makerOf(tab: CategoryId): Flow<RowMaker> =
         combine(maker.filterNotNull(), settings.map { it.densityOf(tab) == ListDensity.ONE_LINE }.distinctUntilChanged()) { m, one -> m.lines(one) }.distinctUntilChanged()
 
+    /** What the user keeps out of "All". */
+    private val leftOut: Flow<Set<CategoryId>> = graph.settings.leftOutOfAll(graph.categories.categories)
+
+    /** What the page of [tab] shows. */
+    private fun shownIn(tab: CategoryId): Flow<ConversationFilter> =
+        combine(sim, if (tab == CategoryId.ALL) leftOut else flowOf(emptySet())) { sim, out -> ConversationFilter(category = tab, sim = sim, without = out) }.distinctUntilChanged()
+
+    /** The same at a tap. Every action on "all of it" asks here, so it never touches a chat that is not in the list. */
+    private suspend fun shownNow(tab: CategoryId, sim: SimFilter) = ConversationFilter(category = tab, sim = sim, without = if (tab == CategoryId.ALL) leftOut.first() else emptySet())
+
     /** Null until the first read. */
-    val tabs: StateFlow<List<TabUi>?> = combine(maker.filterNotNull(), sim.flatMapLatest { graph.categories.unreadCounts(it) }) { m, unread ->
+    val tabs: StateFlow<List<TabUi>?> = combine(maker.filterNotNull(), shownIn(CategoryId.ALL).flatMapLatest { graph.categories.unreadCounts(it.sim, it.without) }) { m, unread ->
         val shown = m.categories.filter { !it.hidden }.ifEmpty { m.categories.take(1) }
         shown.map { TabUi(it.id, m.words.name(it), it.icon, Color(it.colour), unread[it.id] ?: 0) }
     }.distinctUntilChanged().flowOn(work).keep(null)
@@ -347,7 +358,7 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
         fun close() = scope.cancel()
 
         val home = category == CategoryId.ALL
-        private val filter = sim.map { ConversationFilter(category = category, sim = it) }.distinctUntilChanged()
+        private val filter = shownIn(category)
 
         private val maker = makerOf(category)
         private val limit = combine(settings, showAll, picking) { s, all, pick -> s.screens.inbox.maxRows.takeIf { home && !all && !pick } }.distinctUntilChanged()
@@ -357,6 +368,9 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
 
         /** Null until known; 0 shows the empty page. A list from memory has no load state, so the count decides. */
         val count: StateFlow<Int?> = filter.flatMapLatest { graph.conversations.count(it) }.keep(null)
+
+        /** "All" has less than all chats, so an empty one does not mean "No messages yet". */
+        val partial: StateFlow<Boolean> = filter.map { it.without.isNotEmpty() }.keep(false)
 
         /** Pinned chats of a category tab, null until they are read. On Home the Pinned section shows them. */
         val pinned: StateFlow<List<RowUi>?> = if (home) MutableStateFlow(emptyList()) else
@@ -406,7 +420,7 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
 
     /** Check the whole tab again at the tap, including rows that are not loaded. */
     private suspend fun current(ids: Set<ConversationId>, tab: CategoryId?, shown: SimFilter) =
-        if (tab == null) ids else ids intersect graph.conversations.ids(ConversationFilter(category = tab, sim = shown)).first()
+        if (tab == null) ids else ids intersect graph.conversations.ids(shownNow(tab, shown)).first()
 
     /** Only on the SIM whose list the user sees. */
     fun act(ids: Set<ConversationId>, action: ConversationAction, tab: CategoryId? = null) {
@@ -444,7 +458,7 @@ internal class InboxModel(private val graph: AppGraph, val memory: HomeMemory = 
     fun star(row: RowUi) { row.messageId?.let { id -> writes.write { graph.messages.apply(setOf(id), if (row.starred) MessageAction.UNSTAR else MessageAction.STAR) } } }
     fun markAllRead(tab: CategoryId = CategoryId.ALL) {
         allReadAt = android.os.SystemClock.uptimeMillis()
-        writes.write { graph.conversations.markAllRead(ConversationFilter(category = tab, sim = sim.value)) }
+        writes.write { graph.conversations.markAllRead(shownNow(tab, sim.value)) }
     }
 
     /** A muted tab still shows its messages and notifications, without a sound. */

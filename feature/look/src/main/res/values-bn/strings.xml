@@ -130,6 +130,9 @@
     <string name="look_add_tab">ট্যাব যোগ করুন</string>
     <string name="look_open_on">যে ট্যাবে খুলবে</string>
     <string name="look_open_last">শেষবার খোলা ট্যাব</string>
+    <string name="look_out_of_all">%1$s ট্যাবে লুকান</string>
+    <string name="look_out_of_all_none">কিছু নেই</string>
+    <string name="look_out_of_all_but">%1$s ছাড়া সব</string>
     <string name="look_tab_counts">ট্যাবে না পড়া মেসেজের সংখ্যা</string>
     <string name="look_tab_style">ট্যাবের ধরন</string>
     <string name="look_tab_style_text">নাম</string>
@@ -174,6 +177,14 @@
     <string name="look_size_small">ছোট</string>
     <string name="look_size_medium">মাঝারি</string>
     <string name="look_size_large">বড়</string>
+    <string name="look_dev_buttons_title">সবচেয়ে বেশি তিনটি বোতাম</string>
+    <string name="look_dev_other_messages">অন্য মেসেজ</string>
+    <string name="look_dev_default">ডিফল্ট</string>
+    <string name="look_vibration_short">ছোট</string>
+    <string name="look_vibration_long">লম্বা</string>
+    <string name="look_vibration_double">দুবার</string>
+    <string name="look_vibration_pulse">পালস</string>
+    <string name="look_dev_no_app">এটি খোলার মতো কোনও অ্যাপ নেই</string>
     <string name="look_dev_ticket_on">হোমে কোড কার্ড</string>
     <string name="look_dev_digits">কোডের সংখ্যা</string>
     <string name="look_dev_ticket_stays">কোড কার্ড কতক্ষণ থাকবে</string>

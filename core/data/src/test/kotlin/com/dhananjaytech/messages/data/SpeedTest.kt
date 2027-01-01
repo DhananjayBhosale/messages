@@ -60,9 +60,11 @@ class SpeedTest : DataTest() {
         // Twice, so that loading classes is not measured.
         repeat(2) {
             time("chat list, first page") { data.conversations.paged(filter).asSnapshot { } }
+            time("chat list without two tabs") { data.conversations.paged(filter.copy(without = setOf(CategoryId.OFFERS, CategoryId.MONEY))).asSnapshot { } }
             time("one tab, first page") { data.conversations.paged(ConversationFilter(category = CategoryId.OFFERS)).asSnapshot { } }
             time("unread counts") { data.categories.unreadCounts().first() }
             time("chat of 10,000, first page") { data.messages.paged(long).asSnapshot { } }
+            time("all of a sender with 10,000, first page") { data.messages.ofSender(long).asSnapshot { } }
             time("search, rare word") { data.search.search(SearchQuery("61236")).asSnapshot { } }
             time("search, common word") { data.search.search(SearchQuery("number")).asSnapshot { } }
             time("count, common word") { data.search.count(SearchQuery("number")).first() }
@@ -73,7 +75,7 @@ class SpeedTest : DataTest() {
         time("delete a chat of 10,000") { data.conversations.apply(setOf(long), ConversationAction.DELETE) }
         time("undo it") { data.undo.undo(data.undo.pending.value!!.id) }
         println("SPEED " + times.entries.joinToString("; ") { "${it.key} ${it.value} ms" })
-        listOf("chat list, first page", "one tab, first page", "unread counts", "chat of 10,000, first page", "search, rare word", "new message").forEach { assertTrue(times.getValue(it) < 300, "$it: ${times[it]} ms") }
+        listOf("chat list, first page", "chat list without two tabs", "one tab, first page", "unread counts", "chat of 10,000, first page", "all of a sender with 10,000, first page", "search, rare word", "new message").forEach { assertTrue(times.getValue(it) < 300, "$it: ${times[it]} ms") }
         listOf("search, common word", "count, common word", "rule preview", "comparison without changes").forEach { assertTrue(times.getValue(it) < 2_000, "$it: ${times[it]} ms") }
     }
 
@@ -124,6 +126,7 @@ class SpeedTest : DataTest() {
         for (sim in listOf(SimFilter.All, SimFilter.One(SimId(1)))) {
             data.conversations.paged(ConversationFilter(sim = sim)).asSnapshot { }
             data.conversations.paged(ConversationFilter(category = CategoryId.OFFERS, sim = sim)).asSnapshot { }
+            data.conversations.paged(ConversationFilter(sim = sim, without = setOf(CategoryId.OFFERS))).asSnapshot { }
             data.conversations.paged(ConversationFilter(folder = Folder.ARCHIVE, sim = sim)).asSnapshot { }
             data.conversations.top(ConversationFilter(pinned = true, sim = sim), 20).first()
             data.categories.unreadCounts(sim).first()
@@ -133,6 +136,8 @@ class SpeedTest : DataTest() {
         data.conversations.conversation(chat.id).first()
         data.conversations.siblings(chat.id).first()
         data.messages.paged(chat.id).asSnapshot { }
+        data.messages.ofSender(chat.id).asSnapshot { }
+        data.messages.indexOfSender(chat.id, chat.last!!.id)
         data.messages.message(chat.last!!.id).first()
         data.messages.indexOf(chat.id, chat.last!!.id)
         data.messages.starred().asSnapshot { }

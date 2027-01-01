@@ -22,7 +22,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.lifecycle.Lifecycle
@@ -32,6 +34,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.dhananjaytech.messages.design.component.LocalUnseen
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.LocalCodesHiddenWhenShared
 import com.dhananjaytech.messages.design.theme.LocalNight
@@ -83,6 +86,10 @@ fun MessagesApp(graph: AppGraph, link: DeepLink?, outside: Outside = remember { 
     val secret = settings.lock.locks(LockScope.WHOLE_APP) || lockedPlace
     val paused = lockWhenAway(graph, settings, outside)
     val covered = secret && paused
+    // The switch "Hide in recent apps" alone closes nothing, so the page is only not drawn. Beside another app it stays
+    // visible while the user writes in the other one; the size of the window tells of that change.
+    val alone = LocalConfiguration.current.let { LocalActivity.current?.isInMultiWindowMode != true }
+    val unseen = paused && !covered && settings.lock.hidesRecents && alone
     // No word about a newer version while the app is started for the first time.
     val firstStart = remember { !settings.startDone }
     // Keeps the place (the pages, where each list stands) of a page that is covered for a moment.
@@ -91,12 +98,12 @@ fun MessagesApp(graph: AppGraph, link: DeepLink?, outside: Outside = remember { 
 
     // One value for the whole app: previews and single chats read `LocalNight` and so mean the same by "Auto".
     val night = night(graph, settings.look)
-    CompositionLocalProvider(LocalNight provides night, LocalCodesHiddenWhenShared provides settings.lock.hideCodesWhenSharing) {
+    CompositionLocalProvider(LocalNight provides night, LocalCodesHiddenWhenShared provides settings.lock.hideCodesWhenSharing, LocalUnseen provides unseen) {
     AppTheme(settings.look.toSpec(night, settings.screens.bottomBar.height)) {
         Window(settings, lockedPlace)
         FontsAhead()
         InLanguage(settings.language.app) {
-            Box(Modifier.fillMaxSize().background(AppTheme.colors.background)) {
+            Box(Modifier.fillMaxSize().background(AppTheme.colors.background).drawWithContent { if (!unseen) drawContent() }) {
                 // `unlocked` hears of a lock one frame after the lock closed. The lock itself is asked too, so no frame
                 // shows the open app.
                 val locked = settings.lock.scope == LockScope.WHOLE_APP && !(unlocked && graph.lock.unlocked.value)

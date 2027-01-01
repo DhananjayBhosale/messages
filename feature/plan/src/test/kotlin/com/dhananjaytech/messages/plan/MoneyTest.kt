@@ -1,12 +1,27 @@
 package com.dhananjaytech.messages.plan
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollToKeyAction
@@ -15,8 +30,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.design.glass.glassBarTop
+import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.DesignSpec
 import com.dhananjaytech.messages.fake.FakeAppGraph
 import com.dhananjaytech.messages.fake.FakeData
@@ -32,6 +49,7 @@ import com.dhananjaytech.messages.model.SimFilter
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.SimSettings
+import com.dhananjaytech.messages.plan.common.AmountText
 import com.dhananjaytech.messages.plan.money.matches
 import com.dhananjaytech.messages.testing.intoView
 import kotlinx.coroutines.flow.Flow
@@ -57,6 +75,32 @@ class MoneyTest : Stage() {
         open()
         assertEquals("Paid", rule.onNodeWithText("−₹1,856").fetchSemanticsNode().config[SemanticsProperties.StateDescription])
         assertEquals("Received", rule.onNodeWithText("+₹92,500").fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+    }
+
+    /** An amount goes from left to right in every language, and its sign stands before it. */
+    @Test fun amountsLookTheSameInARightToLeftLanguage() {
+        var way by mutableStateOf(LayoutDirection.Ltr)
+        rule.setContent {
+            AppTheme(Light) {
+                CompositionLocalProvider(LocalLayoutDirection provides way) {
+                    Column(Modifier.width(300.dp).background(Color.White), horizontalAlignment = Alignment.CenterHorizontally) {
+                        AmountText(Money(-173_144_00), hidden = false, rolls = true)
+                        AmountText(Money(-5_000_00), hidden = false)
+                    }
+                }
+            }
+        }
+        fun picture(): IntArray {
+            rule.waitForIdle()
+            val view = (rule.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+            val bitmap = Bitmap.createBitmap(300 * 2, 100 * 2, Bitmap.Config.ARGB_8888)
+            rule.runOnUiThread { view.draw(Canvas(bitmap)) }
+            return IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) }
+        }
+        val usual = picture()
+        assertTrue("nothing is drawn", usual.any { it != usual[0] })
+        way = LayoutDirection.Rtl
+        assertTrue("other letters, or in another order", usual.contentEquals(picture()))
     }
 
     @Test fun hidingLeavesNoFigureAnywhere() {

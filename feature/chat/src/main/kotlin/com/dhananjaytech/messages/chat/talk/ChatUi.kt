@@ -21,6 +21,7 @@ import com.dhananjaytech.messages.chat.common.isPayment
 import com.dhananjaytech.messages.chat.text.LocalTimeText
 import com.dhananjaytech.messages.chat.text.TextLink
 import com.dhananjaytech.messages.chat.text.withCoveredAmounts
+import com.dhananjaytech.messages.design.component.MenuFinger
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.model.AppClock
 import com.dhananjaytech.messages.model.Conversation
@@ -86,6 +87,9 @@ internal class MessageActions(
 ) {
     /** How many lines unfold or fold under a bubble because the user asked for it. The bubbles above go with it at once then. */
     var unfolding by mutableIntStateOf(0)
+
+    /** The finger that holds a message can slide on to the menu. */
+    val finger = MenuFinger()
 }
 
 /** The words of a message as the chat shows them. "Hide amounts" also covers the amounts in what a company writes. */

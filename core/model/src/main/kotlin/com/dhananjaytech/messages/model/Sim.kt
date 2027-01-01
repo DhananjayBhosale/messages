@@ -25,6 +25,13 @@ data class Sim(
     val shortName: String? = null,
 )
 
+/** The user's name for it, else the carrier's. Two SIMs with the same name also get their number: "Airtel 2". Null = it is not in the phone. */
+fun List<Sim>.nameOf(id: SimId): String? {
+    fun Sim.short() = label ?: carrier
+    val sim = firstOrNull { it.id == id } ?: return null
+    return if (count { it.short() == sim.short() } > 1) "${sim.short()} ${sim.slot + 1}" else sim.short()
+}
+
 /** The switch at the top of the inbox: All, Airtel, Jio. */
 @Serializable
 sealed interface SimFilter {

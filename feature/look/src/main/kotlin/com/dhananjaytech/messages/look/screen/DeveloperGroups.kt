@@ -8,8 +8,12 @@ import com.dhananjaytech.messages.look.preview.ticketShown
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.HomeSectionKind
 
-/** A group of Developer Options. [reset] takes the group's values from other settings and leaves everything else. */
+/** A group of Developer Settings. [reset] takes the group's values from other settings and leaves everything else. */
 internal enum class DevGroup(@param:StringRes val title: Int, val reset: AppSettings.(from: AppSettings) -> AppSettings) {
+    NOTIFICATIONS(DesignR.string.common_notifications, { from ->
+        val f = from.notifications
+        copy(notifications = notifications.copy(buttons = f.buttons, sound = f.sound, codeSound = f.codeSound, simSounds = f.simSounds, vibrations = f.vibrations))
+    }),
     TICKET(DesignR.string.common_code_ticket, { from ->
         showOnHome(HomeSectionKind.CODE_TICKET, from.ticketShown).copy(look = look.copy(ticketStyle = from.look.ticketStyle), otp = otp.copy(
             codeTicket = from.ticketShown, hideInList = from.otp.hideInList, grouping = from.otp.grouping, ticketMinutes = from.otp.ticketMinutes,

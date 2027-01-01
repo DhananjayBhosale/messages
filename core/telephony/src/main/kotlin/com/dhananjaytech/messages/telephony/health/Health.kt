@@ -24,9 +24,9 @@ import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.NotifyMode
 import com.dhananjaytech.messages.telephony.alarm.SystemAlarms
 import com.dhananjaytech.messages.telephony.db.TelephonyDb
-import com.dhananjaytech.messages.telephony.notify.ChannelKey
 import com.dhananjaytech.messages.telephony.notify.Channels
 import com.dhananjaytech.messages.telephony.notify.Notifier
+import com.dhananjaytech.messages.telephony.notify.Plan
 import com.dhananjaytech.messages.telephony.role.DefaultApp
 import com.dhananjaytech.messages.telephony.store.SmsStore
 import kotlinx.coroutines.Dispatchers
@@ -133,7 +133,7 @@ class Health internal constructor(
     private fun sound(all: AppSettings): HealthResult {
         val manager = context.getSystemService(NotificationManager::class.java)
         val loud = manager.notificationChannels.filter { it.id.startsWith("new") || ":sound" in it.id }
-        if (channels.isOff(channels.id(ChannelKey.New, all.notifications.vibrate))) return HealthResult.PROBLEM
+        if (channels.isOff(channels.id(Plan.unsorted(all), all.notifications.vibrate))) return HealthResult.PROBLEM
         if (loud.any { it.importance == NotificationManager.IMPORTANCE_NONE }) return HealthResult.PROBLEM
         val wantsSound = all.notifications.categories.values.any { it == NotifyMode.SOUND } || loud.isNotEmpty()
         return if (wantsSound && loud.any { it.importance < NotificationManager.IMPORTANCE_DEFAULT || it.sound == null }) HealthResult.WARNING else HealthResult.OK

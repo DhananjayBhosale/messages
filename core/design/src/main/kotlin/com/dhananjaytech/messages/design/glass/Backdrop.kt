@@ -84,8 +84,10 @@ fun Modifier.glassBackdrop(backdrop: GlassBackdrop?): Modifier =
         val depth = backdrop.depth
         if (depth <= 0f || !backdrop.seen) return@drawWithContent
         backdrop.layer.clip = true
+        // Read here: inside the recording the size is that of the strip, and the strip would show the top of the page.
+        val up = depth - size.height
         backdrop.layer.record(size = IntSize(size.width.toInt().coerceAtLeast(1), ceil(depth).toInt())) {
-            translate(0f, depth - this@drawWithContent.size.height) { this@drawWithContent.drawContent() }
+            translate(0f, up) { this@drawWithContent.drawContent() }
         }
     }
     else onGloballyPositioned { backdrop.origin = it.positionInRoot() }.drawWithContent {

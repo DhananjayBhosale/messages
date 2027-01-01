@@ -60,6 +60,7 @@ import com.dhananjaytech.messages.design.theme.MotionLevel
 import com.dhananjaytech.messages.design.theme.contrast
 import com.dhananjaytech.messages.fake.FakeAppGraph
 import com.dhananjaytech.messages.fake.FakeData
+import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.inbox.common.HomeMemory
 import com.dhananjaytech.messages.inbox.home.Arrival
 import com.dhananjaytech.messages.inbox.home.CardUi
@@ -85,6 +86,7 @@ import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.BackupRepository
 import com.dhananjaytech.messages.model.BackupState
 import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.ConversationAction
 import com.dhananjaytech.messages.model.ConversationFilter
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.ConversationKind
@@ -262,13 +264,28 @@ class ReviewTest : Stage() {
         assertNull(bill(28).late)
     }
 
+    @Test fun aSeatThatIsNotSureSaysSoWithItsTime() {
+        val train = runBlocking { graph().reminders.reminder(ReminderId("r3")).first()!! }
+        fun card(status: String, chart: Boolean = false) =
+            SectionMaker(maker()).reminder(train.copy(detail = (train.detail as Detail.Trip).copy(status = status), statusAt = FakeData.dec(24, 16, 12), chartReady = chart), HomeSectionKind.TRIPS)
+        card("Waitlist 12").let { assertEquals("Tomorrow, 7:15 AM · Waiting list 12", it.sub); assertEquals("Waiting list 12" to null, it.unsure to it.late); assertTrue(it.more!!.endsWith("Waiting list 12 · As of yesterday, 4:12 PM")) }
+        card("RAC 5").let { assertEquals("RAC 5" to null, it.unsure to it.late) }
+        card("Cancelled", chart = true).let { assertEquals(null to "Cancelled", it.unsure to it.late); assertFalse("Chart" in it.more!!) }
+        card("Confirmed", chart = true).let {
+            assertEquals("Tomorrow, 7:15 AM", it.sub)
+            assertNull(it.unsure ?: it.late)
+            assertTrue(it.more!!.endsWith("Confirmed · Chart prepared · As of yesterday, 4:12 PM"))
+            assertEquals("0000000123" to "PNR 000 0000 123", it.pnr!!.code to it.pnr!!.shown)
+        }
+    }
+
     // ---------- the trip of today ----------
 
     private fun travelDay(hour: Int = 6): FakeAppGraph = graph().also { it.clock.time = FakeData.dec(26, hour, 0) }
 
     @Test @Config(qualifiers = WIDE) fun theTripOfTodayTakesTheTicketPlace() {
-        home(travelDay(), waitFor = "PNR 0000000123")
-        val ticket = rule.onNode(hasContentDescription("PNR 0000000123", substring = true)).fetchSemanticsNode()
+        home(travelDay(), waitFor = "PNR 000 0000 123")
+        val ticket = rule.onNode(hasContentDescription("PNR 000 0000 123", substring = true)).fetchSemanticsNode()
         val says = ticket.config[SemanticsProperties.ContentDescription].single()
         listOf("Pune to Mumbai CSMT", "7:15 AM", "C2 41").forEach { assertTrue("$says: $it", it in says) }
         await("Rohan Kulkarni", substring = true)
@@ -356,6 +373,42 @@ class ReviewTest : Stage() {
         tab("All").fetchSemanticsNode().let { assertEquals(true, it.config.getOrNull(SemanticsProperties.Selected)) }
         tab("Transactions").performTouchInput { longClick() }
         await("Unmute")
+    }
+
+    private val others = setOf(CategoryId.MONEY, CategoryId.OTP, CategoryId.BILLS, CategoryId.TRAVEL, CategoryId.ORDERS, CategoryId.SERVICES, CategoryId.OFFERS, CategoryId.HEALTH, CategoryId.FOOD, CategoryId("school"))
+
+    /** The list, the number on its tab, "Select all" and "Mark all read" mean the same chats. */
+    @Test fun whatIsHiddenFromAllIsNotTouchedThere() {
+        val graph = home(graph(Proto.copy(tabs = Proto.tabs.copy(outOfAll = others))))
+        val before = graph.ids().associateWith { graph.chat(it)!! }
+        val shown = before.filterValues { it.pinned || it.category !in others }
+        assertTrue(rule.onAllNodesWithText("IRCTC", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        // The row of tabs has no number on "All"; the sheet with all tabs has.
+        say("All tabs").performClick()
+        await("All, ${shown.values.sumOf { it.unreadCount }} ", true)
+        rule.onNode(hasContentDescription("All, ", substring = true)).performClick()
+        awaitGone("All, ", true)
+        shoot("home_out_of_all")
+        rule.onAllNodesWithText("Rohan Kulkarni", useUnmergedTree = true).onFirst().performTouchInput { longClick() }
+        await("1 selected")
+        await("All ${shown.size}")
+        text("All ${shown.size}").performClick()
+        await("${shown.size} selected")
+        say("Stop selecting").performClick()
+        await("Messages")
+        tab("All").performTouchInput { longClick() }
+        await("Mark all read")
+        text("Mark all read").performClick()
+        rule.waitUntil(8_000) { shown.keys.all { graph.chat(it)!!.unreadCount == 0 } }
+        assertEquals(before.filterKeys { it !in shown }.mapValues { it.value.unreadCount }, before.filterKeys { it !in shown }.mapValues { graph.chat(it.key)!!.unreadCount })
+    }
+
+    @Test fun anAllWithoutRowsDoesNotSayThatThereAreNoMessages() {
+        val bare = Proto.copy(home = Proto.home.copy(sections = Proto.home.sections.map { it.copy(on = false) }))
+        val graph = graph(bare.copy(tabs = Proto.tabs.copy(outOfAll = others + CategoryId.PERSONAL)))
+        graph.does(ConversationAction.UNPIN, *graph.ids().toTypedArray())
+        home(graph, waitFor = "No messages here")
+        text("No messages yet").assertDoesNotExist()
     }
 
     @Test fun theMessagesSortThemselvesOnlyAtTheFirstVisit() {

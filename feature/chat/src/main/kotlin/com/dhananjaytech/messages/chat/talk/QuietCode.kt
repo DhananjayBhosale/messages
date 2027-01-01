@@ -30,6 +30,7 @@ import com.dhananjaytech.messages.design.theme.LocalCodesHiddenWhenShared
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.model.Message
+import com.dhananjaytech.messages.model.Reminder
 
 private const val NoEndLife = 10 * 60_000L
 private const val PassLife = 24 * 3_600_000L
@@ -46,9 +47,9 @@ private val Passes = setOf(MessageKind.SERVICE, MessageKind.APPOINTMENT, Message
 @Composable
 internal fun Modifier.hiddenWhenShared(code: Boolean = true): Modifier = if (code && LocalCodesHiddenWhenShared.current) sensitiveContent(true) else this
 
-/** A delivery code is needed until the end of its day. */
+/** A delivery code is needed until the end of its day, and a pinned one until the parcel is here. */
 @Composable
-internal fun Detail.Parcel.codeIsOver(message: Message, today: Long): Boolean = LocalTimeText.current.daysFrom(today, expectedAt ?: message.at) < 0
+internal fun Detail.Parcel.codeIsOver(message: Message, today: Long, reminder: Reminder?): Boolean = reminder?.pinned != true && LocalTimeText.current.daysFrom(today, expectedAt ?: message.at) < 0
 
 /** A code that is over, or not the newest: flat, but still easy to read and to copy. Only what a payment is about keeps its colours. */
 @Composable

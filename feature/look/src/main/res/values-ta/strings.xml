@@ -130,6 +130,9 @@
     <string name="look_add_tab">டேப் சேர்</string>
     <string name="look_open_on">ஆப் திறக்கும் டேப்</string>
     <string name="look_open_last">கடைசியாகப் பயன்படுத்திய டேப்</string>
+    <string name="look_out_of_all">%1$s டேபில் மறை</string>
+    <string name="look_out_of_all_none">எதுவும் இல்லை</string>
+    <string name="look_out_of_all_but">%1$s தவிர எல்லாம்</string>
     <string name="look_tab_counts">டேப்களில் படிக்காதவை எண்ணிக்கை</string>
     <string name="look_tab_style">டேப் ஸ்டைல்</string>
     <string name="look_tab_style_text">பெயர்</string>
@@ -174,6 +177,14 @@
     <string name="look_size_small">சிறியது</string>
     <string name="look_size_medium">நடுத்தரம்</string>
     <string name="look_size_large">பெரியது</string>
+    <string name="look_dev_buttons_title">அதிகபட்சம் மூன்று பட்டன்கள்</string>
+    <string name="look_dev_other_messages">மற்ற மெசேஜ்கள்</string>
+    <string name="look_dev_default">இயல்பானது</string>
+    <string name="look_vibration_short">குறுகியது</string>
+    <string name="look_vibration_long">நீண்டது</string>
+    <string name="look_vibration_double">இருமுறை</string>
+    <string name="look_vibration_pulse">துடிப்பு</string>
+    <string name="look_dev_no_app">இதைத் திறக்க எந்த ஆப்பும் இல்லை</string>
     <string name="look_dev_ticket_on">முகப்பில் குறியீடு கார்டு</string>
     <string name="look_dev_digits">இலக்கங்கள்</string>
     <string name="look_dev_ticket_stays">கார்டு இருக்கும் நேரம்</string>

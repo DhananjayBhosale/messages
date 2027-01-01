@@ -53,6 +53,12 @@ class ChatRegressionTest : Stage() {
         rule.onNode(named("Call Asha")).assertDoesNotExist()
     }
 
+    /** An RCS message can leave nothing but a record that nobody can read. There is no picture to wait for. */
+    @Test fun aReceivedMessageWithoutWordsIsAnEmptyMessage() {
+        chat("t9", OneChat(graph(), chat, listOf(message(1).copy(body = ""))))
+        await("Empty message")
+    }
+
     @Test fun restoringThePageKeepsThePlaceAfterAJump() {
         val store = OneChat(graph(), chat, List(60, ::message))
         val restore = StateRestorationTester(rule)

@@ -227,9 +227,9 @@ class OutboxTable(private val helper: TelephonyDb, private val now: () -> Long, 
         failed > 0
     }
 
-    /** SMS parts handed to Android since [since]. */
+    /** SMS parts handed to Android since [since]. A time in the future is from a clock that was set back: it counts no more. */
     fun partsSince(since: Long): Int =
-        db.rows("SELECT COALESCE(SUM(LENGTH(sent)), 0) FROM target WHERE claimed_at>?", since) { it.getInt(0) }.first()
+        db.rows("SELECT COALESCE(SUM(LENGTH(sent)), 0) FROM target WHERE claimed_at>? AND claimed_at<=?", since, now()) { it.getInt(0) }.first()
 
     fun sentElsewhere(id: Long) = db.change("UPDATE target SET state='SENT', error=NULL WHERE outbox=? AND state<>'SENT'", id)
 

@@ -12,13 +12,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dhananjaytech.messages.design.component.*
 import com.dhananjaytech.messages.design.glass.*
 import com.dhananjaytech.messages.design.icon.CategoryIcon
@@ -28,10 +31,13 @@ import com.dhananjaytech.messages.design.theme.DesignSpec
 import com.dhananjaytech.messages.design.theme.ThemeMode
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -82,6 +88,31 @@ class WordsTest {
         }
         assertEquals(emptyList<String>(), wrong)
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/words_stub.png")
+    }
+
+    /** The phone measured these words too narrow: the title got its smallest size, or lost its last letter. */
+    @Test fun `the title is as large in Hindi, Marathi and Bengali`() {
+        var title by mutableStateOf("")
+        rule.setContent { AppTheme(DesignSpec(mode = ThemeMode.Light)) { Column(Modifier.width(379.dp)) { HomeHeader(title, null, null); AppText(title, Modifier.width(379.dp), AppTheme.type.pageTitle.copy(letterSpacing = 0.sp)) } } }
+        for (word in listOf("Messages", "मैसेज", "मेसेज", "মেসেজ", "മെസേജ്")) {
+            rule.runOnIdle { title = word }
+            rule.waitForIdle()
+            val (line, full) = layouts(word)
+            // The size on the screen: the layout itself says nothing of a smaller one that the phone chose.
+            val drawn = rule.onAllNodesWithText(word, useUnmergedTree = true).fetchSemanticsNodes().first().size.width
+            assertTrue("$word: $drawn of ${full.getLineRight(0)}", drawn > full.getLineRight(0) * 0.9f)
+            // With a whole row for it the word has one line, also when the phone may break it.
+            assertEquals("$word: its last letter", word.length, line.getLineEnd(0))
+            assertFalse(word, line.hasVisualOverflow)
+        }
+    }
+
+    @Test fun `the word below Copy stays beside the tear line in Malayalam`() {
+        RuntimeEnvironment.setQualifiers("+ml")
+        rule.setContent { AppTheme(DesignSpec(mode = ThemeMode.Light)) { Column(Modifier.width(379.dp)) { CodeTicket(AnnotatedString("Myntra"), "482 916", "HDFC Bank", {}) } } }
+        val copy = layouts("കോപ്പി ചെയ്യുക").single()
+        assertFalse(copy.hasVisualOverflow)
+        assertFalse((0 until copy.lineCount).any(copy::isLineEllipsized))
     }
 
     @Test fun `tabs, actions, SIM names and the title are not cut`() {

@@ -19,6 +19,7 @@ import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.MmsWaiting
 import com.dhananjaytech.messages.model.Sim
 import com.dhananjaytech.messages.model.SimId
+import com.dhananjaytech.messages.model.nameOf
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockScreenText
@@ -67,8 +68,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -131,7 +134,7 @@ class Telephony(
 
     val defaultApp = DefaultApp(app)
     val sims = Sims(simReader, settings, { id -> ports?.conversations?.conversation(id) ?: flowOf(null) }, scope)
-    private val channels = Channels(app)
+    private val channels = Channels(app) { id -> sims.sims.value.nameOf(id) }
 
     /** The chat that the user is looking at, or null. Its messages need no notification. Set it to null when the app is left. */
     @Volatile
@@ -170,7 +173,7 @@ class Telephony(
             override fun country(sub: Int) = countryOf(sub)
         },
         alarm = alarms.outbox, scope = scope, now = now,
-        changed = { ref, was -> ports?.changed(ref, was) },
+        changed = { ref, was, error -> ports?.changed(ref, was, error) },
         finished = { notifier.sendResult(it) }, binned = ::isBinned, draftFiles = { ports?.draftFiles().orEmpty() },
     )
 
@@ -226,7 +229,9 @@ class Telephony(
         scope.launch { runCatching { settings.first(); if (defaultApp.isDefault()) mmsInbound.settingsReady() } }
         scope.launch { runCatching { settings.first(); notifier.restore() } }
         scope.launch { ports.reminders.reminders().collect { runCatching { reminders.tick() } } }
-        scope.launch { combine(settings, ports.categories, ::Pair).collect { (all, categories) -> runCatching { notifier.syncChannels(all, categories, ports::categoryName) } } }
+        // The names of the SIMs stand in the names of their channels.
+        val names = sims.sims.map { all -> all.map { all.nameOf(it.id) } }
+        scope.launch { combine(settings, ports.categories, names) { all, categories, now -> Triple(all, categories, now.takeIf { all.notifications.simSounds.isNotEmpty() }) }.distinctUntilChanged().collect { (all, categories) -> runCatching { notifier.syncChannels(all, categories, ports::categoryName) } } }
         watchStore()
         // Android 8 has no clipboard for a thread without a looper, and a message starts the app on such a thread.
         app.mainLooper.let { if (it.isCurrentThread) watchCopies() else Handler(it).post(::watchCopies) }

@@ -3,11 +3,14 @@ package com.dhananjaytech.messages.chat.text
 import androidx.annotation.StringRes
 import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.design.R as DesignR
+import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.ScamReason
 import com.dhananjaytech.messages.intel.SenderSuffix
 import com.dhananjaytech.messages.intel.Why
 import com.dhananjaytech.messages.intel.WhyCode
 import com.dhananjaytech.messages.model.Conversation
+import com.dhananjaytech.messages.model.ConversationKind
+import com.dhananjaytech.messages.model.Message
 
 /** The sentence for a reason of the reading engine or of the user. */
 @StringRes
@@ -64,6 +67,22 @@ internal val Why.words: String? get() = evidence?.takeIf { it.isNotBlank() && co
 
 /** The user has said that this sender is fine, so the app stops warning about it. */
 internal val Conversation.trusted: Boolean get() = why.any { it.code == WhyCode.ALLOWED }
+
+private val IndianMobile = Regex("""(?:\+?91|0)?[6-9]\d{9}""")
+
+/**
+ * News about an account ("Rs 5,000 credited to A/c XX1234") from the mobile number of a stranger. In India banks write from a sender ID,
+ * and a false "credited" is how refund fraud begins. Not a sure sign of fraud: a small shop or a forwarded text looks the same.
+ */
+internal fun Message.isBankNewsFromMobile(chat: Conversation?): Boolean {
+    if (outgoing || chat?.kind != ConversationKind.PERSON || chat.participants.any { it.isSavedContact }) return false
+    val account = when (val detail = insight?.detail) {
+        is Detail.Transaction -> detail.accountEnding
+        is Detail.Balance -> detail.accountEnding
+        else -> null
+    }
+    return account != null && insight?.scamReasons.isNullOrEmpty() && IndianMobile.matches(address.filter { it.isDigit() || it == '+' })
+}
 
 @StringRes
 internal fun ScamReason.words(): Int = when (this) {

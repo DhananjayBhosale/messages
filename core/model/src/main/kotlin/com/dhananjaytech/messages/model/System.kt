@@ -169,7 +169,7 @@ data class BackupCheck(val target: BackupTarget, val checkedAt: Long, val madeAt
 /** [filled] = messages that were there and got their picture from the file. [total] = all messages of the file; 0 = not known. */
 data class ImportResult(val added: Int, val alreadyThere: Int, val failed: Int, val filled: Int = 0, val total: Int = 0, val incompletePictures: Int = 0)
 
-enum class UndoKind { ARCHIVE, DELETE, SPAM, BLOCK, MOVE, MARK_READ, PIN, MUTE, SEND, REMINDER_DELETE, REMINDER_DONE, IGNORE, CATEGORY_DELETE, RULE_DELETE, CLEAN_UP, OTHER }
+enum class UndoKind { ARCHIVE, UNARCHIVE, DELETE, RESTORE, SPAM, NOT_SPAM, BLOCK, UNBLOCK, MOVE, MARK_READ, MARK_UNREAD, UNSTAR, PIN, MUTE, SEND, REMINDER_DELETE, REMINDER_DONE, REMINDER_OPEN, IGNORE, CATEGORY_DELETE, RULE_DELETE, CLEAN_UP, OTHER }
 
 /** The action that can be undone now. One at a time: a new action replaces the old one. */
 data class PendingUndo(
@@ -181,4 +181,6 @@ data class PendingUndo(
     val expiresAt: Long,
     /** True = the screen draws the Undo itself ([UndoRepository.showsItself]); the app's bar does not show it. */
     val shownByScreen: Boolean = false,
+    /** Of a send: the chat it goes to. */
+    val chat: ConversationId? = null,
 )

@@ -66,6 +66,13 @@ internal class EditForm(val start: EditStart, private val zone: ZoneId, home: St
     var snooze: Long? by mutableStateOf(old.snoozedUntil)
 
     val alertMinute: Int get() = alerts.values.firstOrNull() ?: MORNING
+    /** The times that ring on the chosen days, in the order of the days. */
+    val alertMinutes: List<Int> get() = alerts.toSortedMap().values.distinct()
+    /** How many alerts ring. Hours before mean nothing without an hour. */
+    val alertCount: Int get() = alerts.size + if (time == null) 0 else early.size
+    /** What can be ticked: the usual ones, and what the reminder came with. */
+    val hourChoices: List<Int> get() = if (time == null) emptyList() else (listOf(60, 180) + old.alerts.mapNotNull { it.minutesBefore } + early).distinct().sorted()
+    val dayChoices: List<Int> get() = (listOf(0, 1, 3, 7) + old.alerts.byDay().keys).distinct().sorted()
     val amountWrong: Boolean get() = amount.isNotBlank() && parseAmount(amount, currency) == null
     /** Something would be lost without a Save. */
     val changed: Boolean get() = amountWrong || result() != old

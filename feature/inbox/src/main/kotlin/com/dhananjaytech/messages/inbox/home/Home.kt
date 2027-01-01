@@ -233,7 +233,13 @@ private fun HomeBody(
     val flight = rememberFlightDeck()
     var over by remember { mutableStateOf<Over?>(null) }
 
-    LaunchedEffect(tabNow.id) { model.remember(tabNow.id) }
+    val open = remember { mutableStateOf(tabNow.id) }
+    LaunchedEffect(tabNow.id) {
+        // The open tab is gone. The pager stays at its place, where another tab stands now: back to the first page.
+        if (tabs.none { it.id == open.value }) pager.scrollToPage(settings.tabs.firstPage(tabs))
+        open.value = tabs[pager.settledPage.coerceIn(0, tabs.lastIndex)].id
+        model.remember(open.value)
+    }
 
     val askRole = rememberDefaultAppRequest(graph)
     val askSms = rememberSmsPermissionRequest(graph)

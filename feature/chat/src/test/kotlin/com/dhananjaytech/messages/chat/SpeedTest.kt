@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -252,18 +253,24 @@ class SpeedTest : Stage() {
         await("News number 2504 ")
     }
 
-    /** 20 people and the groups are one card, but only the rows on the screen are made. */
+    /** Thousands of contacts, but only the rows on the screen are made. */
     @Test fun aNewMessageMakesOnlyThePeopleOnTheScreen() {
         val fake = graph()
-        val people = List(20) { Participant("+91 90000 001%02d".format(it), "Person number $it") }
+        val people = List(8) { Participant("+91 90000 001%02d".format(it), "Person number $it") }
+        val everybody = List(5_000) { Participant("+91 9000%06d".format(it), "Contact number $it") }
         val many = object : AppGraph by fake {
-            override val contacts = object : ContactRepository by fake.contacts { override fun frequent(limit: Int): Flow<List<Participant>> = flowOf(people) }
+            override val contacts = object : ContactRepository by fake.contacts {
+                override fun frequent(limit: Int): Flow<List<Participant>> = flowOf(people)
+                override fun all(): Flow<List<Participant>> = flowOf(everybody)
+            }
         }
         measure("a new message opens") { show(Moving) { NewMessageScreen(many, freshNav) }; await("Person number 0") }
         val rows = Regex("""PersonRow (\d+)""").find(log)?.groupValues?.get(1)?.toInt() ?: 0
         write("new")
-        assertTrue("$rows of 20 people were made", rows in 5..14)
+        assertTrue("$rows of 5000 people were made", rows in 5..16)
         list().performScrollToNode(hasText("Book Club", substring = true))
+        list().performScrollToIndex(5_000)
+        await("Contact number 4990")
     }
 
     @Test fun aSearchWhileMoneyIsLocked() {

@@ -30,6 +30,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppText
+import com.dhananjaytech.messages.design.component.HideWithThePage
 import com.dhananjaytech.messages.design.component.tap
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.design.theme.LocalCodesHiddenWhenShared
@@ -38,6 +39,7 @@ import com.dhananjaytech.messages.design.theme.LocalCodesHiddenWhenShared
 @Composable
 internal fun BigCode(code: String, onClose: () -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        HideWithThePage()
         val view = LocalView.current
         DisposableEffect(view) {
             (view.parent as? DialogWindowProvider)?.window?.run {

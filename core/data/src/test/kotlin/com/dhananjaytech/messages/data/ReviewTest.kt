@@ -623,9 +623,31 @@ class ReviewTest : DataTest() {
         data.conversations.markRead(chat("+919876500001").id)
         assertEquals(0, chat("+919876500001").unreadCount)
         assertNull(data.undo.pending.value)
-        data.undo.showsItself(UndoKind.ARCHIVE, true)
-        data.conversations.apply(setOf(chat("+919876500001").id), ConversationAction.ARCHIVE)
-        assertTrue(data.undo.pending.value!!.shownByScreen)
+    }
+
+    @Test fun theUndoOfASendStandsInItsChatOnly() = test {
+        val (chat, other) = listOf("+919000000001", "+919000000002").map { com.dhananjaytech.messages.model.ConversationId(it) }
+        fun shown() = data.undo.pending.value!!.shownByScreen
+        data.undo.showsItself(chat, true)
+        data.undo.offer(UndoKind.SEND, 1, chat = chat) { }
+        assertTrue(shown())
+        // Another chat comes over it, and only then the first one goes.
+        data.undo.showsItself(other, true)
+        assertTrue(shown())
+        data.undo.showsItself(chat, false)
+        assertFalse(shown())
+        // A second page of the same chat comes before the first one goes.
+        data.undo.showsItself(chat, true)
+        data.undo.showsItself(chat, true)
+        data.undo.showsItself(chat, false)
+        assertTrue(shown())
+        data.undo.offer(UndoKind.ARCHIVE, 1) { }
+        assertFalse(shown())
+        data.undo.dismissSend()
+        assertEquals(UndoKind.ARCHIVE, data.undo.pending.value?.kind)
+        data.undo.offer(UndoKind.SEND, 1, chat = chat) { }
+        data.undo.dismissSend()
+        assertNull(data.undo.pending.value)
     }
 
     @Test fun aParcelKeepsItsSpendingCategoryAndNotMoneyIsVisible() = test {

@@ -36,10 +36,12 @@ internal class Part(
     val moved: Boolean = false,
     /** It only reminds of the day of a visit, and books none. */
     val reminds: Boolean = false,
+    /** The railway has made the chart of the train. */
+    val chart: Boolean = false,
 ) {
     val detail: Detail by lazy(LazyThreadSafetyMode.NONE) { facts.model() }
-    fun late(late: Boolean) = if (late == this.late) this else Part(at, by, kind, chat, name, facts, late, shared, moved, reminds)
-    fun shared() = if (shared) this else Part(at, by, kind, chat, name, facts, late, shared = true, moved, reminds)
+    fun late(late: Boolean) = if (late == this.late) this else Part(at, by, kind, chat, name, facts, late, shared, moved, reminds, chart)
+    fun shared() = if (shared) this else Part(at, by, kind, chat, name, facts, late, shared = true, moved, reminds, chart)
 }
 
 /** The message that booked it last. "See you on the 28th" books nothing, so it does not bring back what was cancelled before it. */
@@ -48,6 +50,9 @@ internal fun List<Part>.booked(): Part? = lastOrNull { !it.reminds } ?: firstOrN
 internal val ORDER = compareBy<Part>({ it.at }, { it.by })
 
 internal fun partsText(parts: List<Part>): String = dataJson.encodeToString(ListSerializer(Part.serializer()), parts)
+
+/** The user keeps a parcel that is not here yet. */
+internal val ReminderRow.pinned: Boolean get() = kind == ReminderKind.PARCEL.name && doneByUser && !done
 
 /** For what the user does with a reminder: all that it is made of now stays with it. */
 internal fun ReminderRow.held(): ReminderRow = if (parts?.contains(LATE) == true) copy(parts = parts.replace(LATE, "")) else this
@@ -72,7 +77,8 @@ internal suspend fun ReminderDao.owners(message: Long, deleted: Boolean? = null)
     withMessage(message, deleted).filter { message in it.ownMessages() }
 
 /** Null when this message is about nothing that comes. */
-internal fun partOf(row: MessageRow, insight: SmsInsight? = insightOf(row.insight)): Part? {
+internal fun partOf(row: MessageRow, read: SmsInsight? = insightOf(row.insight)): Part? {
+    val insight = read?.checked(row.body)
     if (row.outgoing || insight == null || insight.kind == MessageKind.SPAM || insight.kind == MessageKind.SCAM) return null
     val kind = when (val d = insight.detail) {
         is Detail.Bill -> when {
@@ -100,7 +106,7 @@ internal fun partOf(row: MessageRow, insight: SmsInsight? = insightOf(row.insigh
         is Detail.Parcel -> ReminderKind.PARCEL
         else -> return null
     }
-    return Part(row.at, row.fingerprint, kind, row.chat, insight.sender.name ?: row.address, insight.detail!!.json(), moved = insight.detail is Detail.Event && isMoved(row.body),
+    return Part(row.at, row.fingerprint, kind, row.chat, insight.sender.name ?: row.address, insight.detail!!.json(), chart = kind == ReminderKind.TRAIN && RailAnswer.read(row.body)?.chart == true, moved = insight.detail is Detail.Event && isMoved(row.body),
         reminds = insight.detail.let { it is Detail.Event && it.dayOnly && !it.cancelled } && onlyReminds(row.body))
 }
 
@@ -208,10 +214,12 @@ internal fun groupParcels(groups: List<Group>, free: List<Part>, zone: ZoneId, i
         val p = part.detail as Detail.Parcel
         fun Group.facts() = factsOf(parts.filter { it.at <= part.at }.ifEmpty { parts.take(1) }, zone) as Detail.Parcel
         fun near(days: Int) = all.filter { abs(part.at - it.last(part.at).at) <= days * DAY }
-        fun Group.open() = parts.first().at <= part.at && !facts().stage.ended && row?.let { it.deleted && !isIn(ignored) || (it.doneByUser && it.done && (it.doneAt ?: 0) <= part.at) } != true
+        fun Group.open() = parts.first().at <= part.at && (!facts().stage.ended || row?.pinned == true) && row?.let { it.deleted && !isIn(ignored) || (it.doneByUser && it.done && (it.doneAt ?: 0) <= part.at) } != true
         val wrong = part.by in ignored
         val home = if (p.nameless) near(30).filter { it.open() }.let { fit -> fit.filter { it.isIn(ignored) == wrong }.ifEmpty { if (wrong) emptyList() else fit.filter { abs(part.at - it.last(part.at).at) <= 14 * DAY } } } else {
             val same = near(30).run { filter { p.names(it.facts()) }.ifEmpty { filter { p.linked(it.facts()) } } }
+                // "Delivered" long after the last word about it: only the courier's own number can say so.
+                .ifEmpty { if (p.stage.ended) all.filter { it.open() && p.hasNumberOf(it.facts()) } else emptyList() }
             // A message without a name came first. Its code must not go to another parcel, so then it must be of the same day.
             same.sortedBy { it.last(part.at).at }.takeLast(1).ifEmpty { near(14).filter { g -> g.open() && g.isIn(ignored) == wrong && g.facts().let { it.nameless && (it.deliveryCode == null || part.at - g.last(part.at).at <= DAY) } } }
         }

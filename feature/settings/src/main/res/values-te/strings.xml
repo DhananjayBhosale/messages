@@ -22,7 +22,6 @@
         <item quantity="other">%1$d సంవత్సరాలు</item>
     </plurals>
     <string name="settings_search">సెట్టింగ్‌లలో వెతకండి</string>
-    <string name="settings_notifications">నోటిఫికేషన్‌లు</string>
     <string name="settings_swipes">స్వైప్ చర్యలు</string>
     <string name="settings_sending">మెసేజ్‌లు పంపడం</string>
     <string name="settings_clean_up">పాత మెసేజ్‌ల తొలగింపు</string>
@@ -54,7 +53,7 @@
     <string name="settings_find_backup">గూగుల్ డ్రైవ్ క్లౌడ్ సేవ్ ఎన్‌క్రిప్ట్ రికవరీ ఫైల్ బ్యాకప్ google drive cloud save encrypt recovery xml file</string>
     <string name="settings_find_lock">వేలిముద్ర ముఖం పిన్ ప్రైవసీ గోప్యత భద్రత సెక్యూరిటీ డబ్బు కోడ్‌లు దాచండి లాక్ fingerprint face pin privacy security money hide codes</string>
     <string name="settings_find_blocked">బ్లాక్ స్పామ్ మోసం ఫ్రాడ్ నంబర్ మాట అనుమతించండి లిస్ట్ లింక్‌లు blocked spam scam fraud number word allow list links</string>
-    <string name="settings_find_developer">హోమ్ లేఅవుట్ సెక్షన్‌లు కార్డ్‌లు ట్యాబ్ బార్ వైబ్రేషన్ మూలలు కదలికలు వేగం ఎక్స్‌పోర్ట్ సెట్టింగ్‌లు థీమ్ ఫైల్ రీసెట్ ఎంటర్ కీ లింక్‌లు హెచ్చరిక రిప్లైలు కోడ్‌లు దాచండి చదవనివి బ్యాడ్జ్ home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge</string>
+    <string name="settings_find_developer">హోమ్ లేఅవుట్ సెక్షన్‌లు కార్డ్‌లు ట్యాబ్ బార్ వైబ్రేషన్ మూలలు కదలికలు వేగం ఎక్స్‌పోర్ట్ సెట్టింగ్‌లు థీమ్ ఫైల్ రీసెట్ ఎంటర్ కీ లింక్‌లు హెచ్చరిక రిప్లైలు కోడ్‌లు దాచండి చదవనివి బ్యాడ్జ్ home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge notification buttons sound ringtone tone vibration vibrate sim otp options నోటిఫికేషన్‌లు బటన్‌లు సౌండ్ రింగ్‌టోన్ వైబ్రేట్ ఆప్షన్‌లు</string>
     <string name="settings_find_about">వెర్షన్ ఓపెన్ సోర్స్ ఫాంట్‌లు ప్రైవసీ గోప్యత పాలసీ సమస్య రేటింగ్ రీసెట్ version open source fonts privacy policy problem rate reset</string>
     <string name="settings_find_spendsense">డబ్బు బడ్జెట్ ఖర్చులు spendsense money budget</string>
     <string name="settings_mode_sound">సౌండ్</string>
@@ -70,8 +69,6 @@
     <string name="settings_lock_text_all">అన్నీ చూపించండి</string>
     <string name="settings_lock_text_codes">కోడ్‌లు దాచండి</string>
     <string name="settings_lock_text_none">అన్నీ దాచండి</string>
-    <string name="settings_buttons">బటన్‌లు</string>
-    <string name="settings_buttons_title">గరిష్ఠంగా మూడు బటన్‌లు</string>
     <string name="settings_preview">మెసేజ్ చూపించండి</string>
     <string name="settings_sticky">OTP అలాగే ఉంచండి</string>
     <string name="settings_quiet">రాత్రి నిశ్శబ్దం</string>
@@ -79,9 +76,6 @@
     <string name="settings_quiet_note">కోడ్‌లు, వ్యక్తిగత మెసేజ్‌లు, మోసం హెచ్చరికలు మాత్రం మోగుతాయి.</string>
     <string name="settings_vibrate">వైబ్రేట్</string>
     <string name="settings_sounds">ఈ ఫోన్‌లోని సౌండ్‌లు</string>
-    <string name="settings_button_read">చదివాను</string>
-    <string name="settings_button_reply">రిప్లై ఇవ్వండి</string>
-    <string name="settings_button_paid">చెల్లించాను</string>
     <string name="settings_sample_text">Amazonలో ₹2,499 కోసం మీ కోడ్ %1$s</string>
     <string name="settings_checking">చెక్ చేస్తోంది</string>
     <string name="settings_health_no_problem">ఏ సమస్యా కనిపించలేదు</string>
@@ -353,7 +347,7 @@
         <item>కాంటాక్ట్ పేర్లు, నంబర్లు ఫోన్‌లో ఉంచి ఫోటోలు చూపుతుంది. మీరు జోడిస్తేనే కాంటాక్ట్ పంపుతుంది. ఫోన్ అనుమతితో SIM, నంబర్ గుర్తిస్తుంది. స్క్రీన్ లాక్ లేదా వేలిముద్రను Android తనిఖీ చేస్తుంది. యాప్‌కు వేలిముద్ర అందదు.</item>
         <item>నోటిఫికేషన్‌లు, అలారాలు, రీస్టార్ట్ తర్వాత ప్రారంభ అనుమతితో హెచ్చరికలు, షెడ్యూల్ మెసేజ్‌లు సమయానికి వెళ్తాయి. ఎక్కువసేపు పట్టే బ్యాకప్, పునరుద్ధరణ కొనసాగడానికి ఫోర్‌గ్రౌండ్ నోటిఫికేషన్ తోడ్పడుతుంది. యాప్ పిల్లల కోసం కాదు.</item>
         <item>ప్రతి SMS యాప్‌లో లాగే, SMS, ఫోటో మెసేజ్‌లు మీ మొబైల్ కంపెనీ ద్వారా వెళ్తాయి. మీరు పంపేవి, షేర్ చేసేవి లేదా రిపోర్ట్ చేసేవి ఫోన్ నుంచి బయటకు వెళ్తాయి.</item>
-        <item>మీ ఆమోదంతో 1909 ఫిర్యాదులో మెసేజ్, పంపినవారు, తేదీ వెళ్తాయి. కాపీ, షేర్ లేదా మ్యాప్ తెరిస్తే ఎంచుకున్న యాప్‌కు టెక్స్ట్ అందుతుంది. చదివి వినిపించేందుకు స్పీచ్ యాప్ ఆఫ్‌లైన్ వాయిస్ వాడుతుంది. ఆపరేటర్ ఛార్జీ విధించవచ్చు.</item>
+        <item>మీ ఆమోదంతో 1909 ఫిర్యాదులో మెసేజ్, పంపినవారు, తేదీ వెళ్తాయి. 139కు PNR అడిగితే PNR మాత్రమే వెళ్తుంది. కాపీ, షేర్ లేదా మ్యాప్ తెరిస్తే ఎంచుకున్న యాప్‌కు టెక్స్ట్ అందుతుంది. చదివి వినిపించేందుకు స్పీచ్ యాప్ ఆఫ్‌లైన్ వాయిస్ వాడుతుంది. ఆపరేటర్ ఛార్జీ విధించవచ్చు.</item>
         <item>బ్యాకప్‌లు, ఎక్స్‌పోర్ట్‌లు మీరు ఎంచుకున్న చోటికి వెళ్తాయి. ఆ చోటు క్లౌడ్ యాప్ వంటి వేరే యాప్‌దైతే, అది వాటిని అప్‌లోడ్ చేయవచ్చు. పాస్‌వర్డ్ లేకపోతే, ఫైల్ దొరికిన ఎవరైనా దాన్ని చదవగలరు. ఎక్స్‌పోర్ట్‌లకు ఎప్పుడూ పాస్‌వర్డ్ ఉండదు.</item>
         <item>బ్యాకప్‌లో మెసేజ్‌లు, సెట్టింగ్‌లు, SIM పేర్లు, నంబర్లు, నియమాలు, బ్లాక్ చేసిన పంపినవారు, దిద్దుబాట్లు, ఖాతా ఎంపికలు, రిమైండర్లు ఉంటాయి. సెట్టింగ్‌ల ఎగుమతిలో నియమాలు, బ్లాక్ చేసిన నంబర్లు ఉంటాయి. క్లౌడ్ ఫోల్డర్ షెడ్యూల్ బ్యాకప్‌లను కూడా అప్‌లోడ్ చేయవచ్చు. సందేశాలు XML లేదా CSV ఫైల్‌గా ఎగుమతి అవుతాయి.</item>
         <item>యాప్ తీసేస్తే సెట్టింగ్‌లు, విశ్లేషణ తొలగుతాయి. మెసేజ్‌లు Androidలో ఉంటాయి. బిన్ ఆన్‌లో ఉంటే తొలగించిన మెసేజ్‌లు మొదట అక్కడికి వెళ్తాయి. స్థానిక బ్యాకప్‌లను వాటి ఫోల్డర్‌లో తొలగించండి. Android కొత్త ఫోన్‌కు సంతకం, త్వరిత ప్రత్యుత్తరాల వంటి సెట్టింగ్‌లు తరలించగలదు. మెసేజ్ డేటాబేస్ తరలదు.</item>
@@ -374,7 +368,7 @@
     <string name="settings_privacy_offline">యాప్‌కు ఇంటర్నెట్ అనుమతి లేదు</string>
     <string name="settings_privacy_tracking">ప్రకటనలు లేవు, ట్రాకింగ్ లేదు</string>
     <string name="settings_licences">ఫాంట్‌లు, లైసెన్స్‌లు</string>
-    <string name="settings_show_developer">డెవలపర్ ఆప్షన్‌లు చూపించండి</string>
+    <string name="settings_show_developer">డెవలపర్ సెట్టింగ్‌లు చూపించండి</string>
     <string name="settings_no_active_sim">సక్రియ సిమ్ లేదు</string>
     <string name="settings_channel_off">మెసేజ్ నోటిఫికేషన్‌లు బ్లాక్ అయ్యాయి</string>
 </resources>

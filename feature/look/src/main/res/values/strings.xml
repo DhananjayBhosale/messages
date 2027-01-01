@@ -144,6 +144,9 @@
     <string name="look_add_tab">Add a tab</string>
     <string name="look_open_on">Open on</string>
     <string name="look_open_last">Last used tab</string>
+    <string name="look_out_of_all">Hide from %1$s</string>
+    <string name="look_out_of_all_none">None</string>
+    <string name="look_out_of_all_but">All except %1$s</string>
     <string name="look_tab_counts">Unread count on tabs</string>
     <string name="look_tab_style">Tab style</string>
     <string name="look_tab_style_text">Name</string>
@@ -193,7 +196,15 @@
     <string name="look_size_medium">Medium</string>
     <string name="look_size_large">Large</string>
 
-    <!-- Developer Options -->
+    <!-- Developer Settings -->
+    <string name="look_dev_buttons_title">Up to three buttons</string>
+    <string name="look_dev_other_messages">Other messages</string>
+    <string name="look_dev_default">Default</string>
+    <string name="look_vibration_short">Short</string>
+    <string name="look_vibration_long">Long</string>
+    <string name="look_vibration_double">Double</string>
+    <string name="look_vibration_pulse">Pulse</string>
+    <string name="look_dev_no_app">No app can open this</string>
     <string name="look_dev_ticket_on">Code ticket on Home</string>
     <string name="look_dev_digits">Digits</string>
     <string name="look_dev_ticket_stays">Ticket stays</string>

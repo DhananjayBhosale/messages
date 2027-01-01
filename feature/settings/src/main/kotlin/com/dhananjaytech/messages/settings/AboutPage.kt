@@ -81,7 +81,7 @@ internal data class Addresses(
     val store: String? = null,
 ) {
     companion object {
-        private const val CODE = "https://github.com/DhananjayBhosale/messages"
+        private const val CODE = "https://github.com/DhananjayBhosale/taar"
         val Release = Addresses(source = CODE, policy = "$CODE/blob/main/PRIVACY.md")
     }
 }

@@ -194,6 +194,7 @@ internal fun DeveloperPage(graph: AppGraph, back: () -> Unit, openHomeLayout: ()
         AppCard(Modifier.padding(bottom = 4.dp)) {
             GoRow(DesignR.string.common_home_layout, TileIcon.HomeLayout.ref, openHomeLayout, false, settings.home.sections.count { settings.homeShows(it) }.let { pluralStringResource(R.plurals.look_n_on, it, it) })
         }
+        Group(DevGroup.NOTIFICATIONS) { NotificationRows(editor, sims, toast) }
         val look = settings.look
         Group(DevGroup.TICKET) {
             val touch = { show(DevGroup.TICKET) }

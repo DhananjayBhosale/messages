@@ -57,6 +57,8 @@ class Composer(
 ) : ComposerRepository {
     private val lock = Mutex()
     private var last: Sent? = null
+    /** The message of the last "Undo" that was offered. */
+    @Volatile private var offered: Long? = null
 
     private class Sent(val request: SendRequest, val at: Long, val id: MessageId)
 
@@ -100,6 +102,7 @@ class Composer(
         // Everybody would see the others, and the screen said something else. The text goes back; the next look says "group".
         check(!(request.asGroup == false && asMms)) { "this group talks by group MMS" }
         val to = destinations.of(people, request.conversationId, request.simId.value, request.to) { chat }
+        check(request.only == null || !asMms && to == listOf(request.only)) { "this chat is not only ${request.only}" }
         val holdMs = if (request.sendAt == null) all.delaySeconds * 1_000L else 0
         val item = outbox.submit(
             Outgoing(
@@ -113,7 +116,7 @@ class Composer(
         last = Sent(request, now(), id)
         // Some of the delay may be over: the index was told first. "Undo" does not stand there longer than it works.
         val left = if (item.phase == Phase.HELD) item.sendAt!! - now() else 0
-        if (left >= SHORTEST_UNDO) runCatching { ports.offerSendUndo(left) { cancel(id) } }
+        if (left >= SHORTEST_UNDO) runCatching { offered = item.id; ports.offerSendUndo(request.conversationId, left) { cancel(id) } }
         drafts.finish()
         return id
     }
@@ -130,6 +133,7 @@ class Composer(
         val back = item.conversationId?.let { Drafts.write(it, Draft(item.body.unsigned(signature), outbox.pictures(item), SimId(item.sub))) }
         if (outbox.cancel(item.id, back) == null) return@detached
         last = null
+        if (offered == item.id) runCatching { ports.withdrawSendUndo() }
         drafts.finish()
     }
 

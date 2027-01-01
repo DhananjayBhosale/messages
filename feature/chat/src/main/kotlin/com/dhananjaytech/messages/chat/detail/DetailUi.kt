@@ -47,6 +47,8 @@ internal sealed interface DetailOver {
     data object Report : DetailOver
     data object AutoDelete : DetailOver
     data class Link(val link: TextLink, val stranger: Boolean) : DetailOver
+    /** Asks the railway about this PNR. */
+    data class Live(val pnr: String) : DetailOver
 }
 
 /** Words in the SMS that a tapped fact came from. [turn] grows with each tap, so the line under them is drawn again. */
@@ -72,12 +74,12 @@ internal class DetailUi(
     val title: String get() = state.chat?.title ?: state.message.address
 
     /** Does it, and goes back when it is done. */
-    fun leave(action: MessageAction) = leaveBy { model.apply(action, it) }
-    fun leave(action: ConversationAction) = leaveBy { model.apply(action, it) }
+    fun leave(action: MessageAction) = leaveBy(nav.back) { model.apply(action, it) }
+    fun leave(action: ConversationAction) = leaveBy(if (action == ConversationAction.MARK_UNREAD) nav.backPastChat else nav.back) { model.apply(action, it) }
 
-    private fun leaveBy(act: ((Boolean) -> Unit) -> Unit) {
+    private fun leaveBy(way: () -> Unit, act: ((Boolean) -> Unit) -> Unit) {
         leaving(true)
-        act { done -> if (done) nav.back() else leaving(false) }
+        act { done -> if (done) way() else leaving(false) }
     }
 
     fun open(link: TextLink, stranger: Boolean) {

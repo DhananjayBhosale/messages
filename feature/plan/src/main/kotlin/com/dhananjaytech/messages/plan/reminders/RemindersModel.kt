@@ -184,6 +184,7 @@ class RemindersModel(private val graph: AppGraph) : ViewModel() {
     val ignores = graph.ignored.ignored.map { it.isNotEmpty() }.catch { emit(false) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     /** The time now. [RemindersUi.now] can be hours old, because the page wakes only when it has something new to say. */
     fun now(): Long = graph.clock.now()
+    fun pin(id: ReminderId, on: Boolean) = act { graph.reminders.pin(id, on) }
     fun snooze(id: ReminderId, until: Long) = act { graph.reminders.snooze(id, until) }
     fun showAmounts(show: Boolean) = act { graph.settings.update { it.copy(money = it.money.copy(hideAmounts = !show)) } }
 

@@ -58,8 +58,11 @@ interface AppDataStore {
 
     /** Chats with a choice of the user, and always the chats in [include]. */
     suspend fun chats(include: Set<ConversationId>): List<ChatState>
-    /** Returns the id on this phone for each [ChatState.id] of the file. */
-    suspend fun mergeChats(chats: List<ChatState>): Map<ConversationId, ConversationId>
+    /**
+     * Returns the id on this phone for each [ChatState.id] of the file. They are several when an older version had all messages
+     * of a company in one chat: a lock counts for each of them. Without [ChatState.participants] the id says who it is.
+     */
+    suspend fun mergeChats(chats: List<ChatState>): Map<ConversationId, Set<ConversationId>>
 
     /** Reminders that the user made, changed, snoozed or finished. The others are read again from the messages. */
     suspend fun reminders(): List<LinkedReminder>

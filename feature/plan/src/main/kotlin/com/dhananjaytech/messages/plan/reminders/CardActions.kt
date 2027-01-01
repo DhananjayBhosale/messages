@@ -25,6 +25,7 @@ internal fun cardActions(reminder: Reminder, world: CardWorld): List<CardAction>
     return buildList {
         if (source != null) add(CardAction(stringResource(R.string.plan_open_message), LineIcons.Message) { world.openMessage(source) })
         if (send != null) add(CardAction(stringResource(if (reminder.detail is Detail.Parcel) R.string.plan_send_to else R.string.plan_send_ticket), LineIcons.Send, run = send))
+        if (reminder.pins) add(CardAction(stringResource(reminder.pinWord()), if (reminder.pinned) LineIcons.PinFilled else LineIcons.Pin) { world.onPin(reminder) })
         add(CardAction(stringResource(R.string.plan_snooze_hour), LineIcons.Clock) { world.onSnooze(reminder, world.clock() + 3_600_000) })
         add(CardAction(stringResource(R.string.plan_snooze_tomorrow), LineIcons.Clock) { world.onSnooze(reminder, tomorrowMorning(world.clock(), world.dates)) })
         if (reminder.byApp) add(CardAction(stringResource(DesignR.string.common_ignore), LineIcons.Close) { world.onRemove(reminder) })

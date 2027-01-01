@@ -1,5 +1,14 @@
 package com.dhananjaytech.messages.chat
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasText
+import com.dhananjaytech.messages.design.theme.AppTheme
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -16,11 +25,13 @@ import com.dhananjaytech.messages.model.Correction
 import com.dhananjaytech.messages.model.DeliveryState
 import com.dhananjaytech.messages.model.Draft
 import com.dhananjaytech.messages.model.Message
+import com.dhananjaytech.messages.model.MessageAction
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.MmsWaiting
 import com.dhananjaytech.messages.model.SendRequest
 import com.dhananjaytech.messages.model.SimId
 import com.dhananjaytech.messages.model.SystemState
+import com.dhananjaytech.messages.model.UndoRepository
 import com.dhananjaytech.messages.model.settings.ChatOptions
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -28,6 +39,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 private val Aai = ConversationId("t2")
 
@@ -142,6 +154,60 @@ class ChatTest : Stage() {
         chat("s1", OneChat(graph(), chat, listOf(message)))
         await("Not sent")
         await("Try again")
+    }
+
+    /** Undo, Cancel and Try again under a message look like the buttons that they are. */
+    @Test fun theActionsUnderAMessageLieOnAPill() {
+        val chat = person("s1", "Isha Rao")
+        fun sent(id: String, minute: Int, state: DeliveryState) = Message(
+            MessageId(id), chat.id, "+91 90000 00042", "Are you there?", at(25, 9, minute), true, state = state, simId = SimId(1), sendAt = at(26, 9, 0).takeIf { state == DeliveryState.SCHEDULED },
+        )
+        val graph = OneChat(graph(), chat, listOf(sent("f1", 0, DeliveryState.FAILED), sent("f2", 1, DeliveryState.SCHEDULED), sent("f3", 2, DeliveryState.HELD)))
+        var pill = Color.Unspecified
+        show {
+            pill = AppTheme.colors.accentSoft
+            ChatScreen(graph, chat.id, nav)
+        }
+        await("Undo")
+        val view = (rule.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+        val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { view.draw(Canvas(picture)) }
+        for (word in listOf("Undo", "Cancel", "Try again")) {
+            val words = rule.onNode(hasText(word), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            for (x in listOf(words.left - 12, words.right + 12)) assertEquals("beside $word", pill, Color(picture.getPixel(x.toInt(), words.center.y.toInt())))
+        }
+    }
+
+    /** The newest message is deleted and comes back: the list stands at its end again, as before. */
+    @Test @Config(qualifiers = "en-rIN-w392dp-h420dp-xhdpi") fun theNewestMessageComesBackInSight() {
+        val graph = chat("t2")
+        val last = graph.last("t2")
+        fun place() = rule.onAllNodesWithText(last.body, substring = true, useUnmergedTree = true).fetchSemanticsNodes().lastOrNull()?.positionInRoot?.y
+        rule.waitForIdle()
+        val before = place()!!
+        runBlocking { graph.messages.apply(setOf(last.id), MessageAction.DELETE) }
+        rule.waitUntil(5_000) { place() == null }
+        rule.waitForIdle()
+        runBlocking { graph.undo.undo(graph.undo.pending.value!!.id) }
+        rule.waitUntil(5_000) { place() != null }
+        rule.waitForIdle()
+        assertEquals(before, place()!!, 1f)
+    }
+
+    /** The bar of the app would lie over the message that has its own Undo. */
+    @Test fun aChatShowsTheUndoOfASendItself() {
+        val fake = graph()
+        val told = mutableListOf<Pair<ConversationId, Boolean>>()
+        val graph = object : AppGraph by fake {
+            override val undo = object : UndoRepository by fake.undo { override fun showsItself(chat: ConversationId, on: Boolean) { told += chat to on } }
+        }
+        val open = mutableStateOf(true)
+        show { if (open.value) ChatScreen(graph, ConversationId("t2"), nav) }
+        rule.waitForIdle()
+        assertEquals(listOf(ConversationId("t2") to true), told)
+        open.value = false
+        rule.waitForIdle()
+        assertEquals(listOf(ConversationId("t2") to true, ConversationId("t2") to false), told)
     }
 
     @Test fun remindMeOpensTheTimeAndSavesOneReminder() {

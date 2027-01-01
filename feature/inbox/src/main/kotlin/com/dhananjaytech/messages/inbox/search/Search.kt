@@ -198,7 +198,7 @@ internal fun Search(graph: AppGraph, nav: ListNav, modifier: Modifier, inChat: C
             }
             val chips = rememberScrollState()
             LaunchedEffect(filters) { if (filters.any) chips.animateScrollTo(0, motion.fade()) }
-            if (!selection.on) Row(Modifier.fillMaxWidth().edgeFade(chips).horizontalScroll(chips).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+            if (!selection.on) Row(Modifier.fillMaxWidth().edgeFade(chips).horizontalScroll(chips).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 val simChosen = when (val sim = filters.sim) {
                     SimFilter.All -> null
                     SimFilter.Unknown -> stringResource(R.string.inbox_unknown_sim)
@@ -307,9 +307,9 @@ private fun LazyListScope.before(model: SearchModel, nav: ListNav, inChat: Conve
         val shown = recent.ifEmpty { ideas }
         if (shown.isEmpty()) return@item
         Column(Modifier.padding(horizontal = Edge)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                GroupTitle(stringResource(if (recent.isEmpty()) R.string.inbox_try else R.string.inbox_recent), Modifier.weight(1f))
-                if (recent.isNotEmpty()) TextAction(stringResource(R.string.inbox_clear_searches), model::clearRecent, style = AppTheme.type.buttonSmall)
+            Row {
+                GroupTitle(stringResource(if (recent.isEmpty()) R.string.inbox_try else R.string.inbox_recent), Modifier.weight(1f).alignByBaseline())
+                if (recent.isNotEmpty()) TextAction(stringResource(R.string.inbox_clear_searches), model::clearRecent, Modifier.alignByBaseline(), style = AppTheme.type.buttonSmall)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 shown.forEach { word -> FilterChip(word, null, { onWord(word) }, {}, menu = false) }

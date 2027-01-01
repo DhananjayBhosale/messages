@@ -108,7 +108,7 @@
     <string name="inbox_as_of_yesterday">நேற்றைய நிலவரப்படி</string>
     <string name="inbox_pnr_copied">PNR நகலானது</string>
     <string name="inbox_open">திற</string>
-    <string name="inbox_ticket_left">%1$s · இன்னும் %2$d:%3$s</string>
+    <string name="inbox_ticket_left">%1$s · இன்னும் %2$s:%3$s</string>
     <string name="inbox_ticket_long">%1$s · இன்னும் %2$d மணிநேரம் %3$d நிமிடம்</string>
     <string name="inbox_deletes_hour">1 மணிநேரத்தில் நீக்கப்படும்</string>
     <string name="inbox_deletes_day">24 மணிநேரத்தில் நீக்கப்படும்</string>

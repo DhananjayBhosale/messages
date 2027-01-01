@@ -1,5 +1,6 @@
 package com.dhananjaytech.messages.data.index
 
+import com.dhananjaytech.messages.data.alertsOf
 import com.dhananjaytech.messages.data.alertsText
 import com.dhananjaytech.messages.data.db.MessageDao
 import com.dhananjaytech.messages.data.db.MessageRow
@@ -19,11 +20,15 @@ import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.intel.SmsInsight
 import com.dhananjaytech.messages.model.AppClock
+import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderAlert
+import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.Repeat
+import com.dhananjaytech.messages.model.alertTimes
 import java.time.Instant
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
 /**
@@ -85,6 +90,16 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
         visits += messages.chatsAbout("Event", earliest())
         settle()
         journeys(null, earliest())
+    }
+
+    /** Works out the trips again from their messages: an older version read some of them in another way. */
+    suspend fun trips() {
+        journeys(null, earliest())
+        for (row in dao.journeys()) if ((detailOf(row.detail) as? Detail.Trip)?.let { it.mode == Detail.Trip.Mode.TRAIN && it.reference == null } == true) {
+            val parts = partsOf(row)
+            val now = messages.byFingerprints(parts.map { it.by }).mapNotNull(::partOf).associateBy { it.by }
+            if (now.isNotEmpty()) write(row.id, row, parts.map { now[it.by] ?: it }.sortedWith(ORDER))
+        }
     }
 
     suspend fun settle() {
@@ -329,7 +344,34 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
     /** The round that [next] made, as long as nobody changed, snoozed or finished it and its bill did not come. It is worked out where it was made: a day begins at another moment elsewhere. */
     suspend fun untouched(done: ReminderRow): ReminderRow? = dao.startingWith(done.id.substringBefore("#") + "#").firstOrNull { row ->
         val there = row.zone?.let(ZoneId::of) ?: here
-        done.after(there)?.let { row == round(done, it, there).copy(createdAt = row.createdAt) } == true
+        // Up to 0.3.6 the next round was always one step after the old date.
+        !row.done && setOfNotNull(nextTime(done, done.doneAt, there), done.step(1, there)).any { row == round(done, it, there).copy(createdAt = row.createdAt) }
+    }
+
+    /**
+     * When a reminder that repeats comes again. [doneAt] = when it was done: the first round after that, so "every day",
+     * done two days late, goes on tomorrow and not silently in the past. Null = it does not repeat.
+     */
+    suspend fun nextTime(done: ReminderRow, doneAt: Long?, zone: ZoneId = here): Long? {
+        val first = done.step(1, zone) ?: return null
+        val day = dayOfMonth(done, zone)
+        val alerts = alertsOf(done.alerts)
+        // The rounds far before that moment are not looked at one by one: the date can be many years old.
+        val from = if (doneAt == null || doneAt <= first) 1L else (done.rounds(doneAt, zone) - 1).coerceAtLeast(1)
+        return generateSequence(from) { it + 1 }.mapNotNull { done.step(it, zone, day) }.first { doneAt == null || done.ends(it, alerts, zone) > doneAt }
+    }
+
+    /** The 31st is the 28th in February, and the 31st again in March: the rounds before this one still know the day. */
+    private suspend fun dayOfMonth(done: ReminderRow, zone: ZoneId): Int? {
+        fun day(row: ReminderRow) = row.localAt(zone)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+        val last = day(done)?.takeIf { it.dayOfMonth == it.lengthOfMonth() && enumOr(done.repeat, Repeat.NONE) in setOf(Repeat.MONTHLY, Repeat.YEARLY) } ?: return null
+        val id = done.id.substringBefore("#")
+        var most = last.dayOfMonth
+        for (before in (dao.startingWith("$id#") + listOfNotNull(dao.byId(id))).mapNotNull(::day).filter { it < last }.sortedDescending()) {
+            most = maxOf(most, before.dayOfMonth)
+            if (before.dayOfMonth < before.lengthOfMonth()) break
+        }
+        return most
     }
 
     private fun round(done: ReminderRow, at: Long, zone: ZoneId): ReminderRow {
@@ -428,9 +470,9 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
             val old = bill.row
             if (bill.paidBy == old.paidByFingerprint && (bill.paidBy != null || bill.maybe == old.maybePaidBy)) continue
             // The payment was not for this bill after all. Then its next round goes too, unless the user changed that one.
-            if (bill.paidBy == null && old.done && old.after(this.here) != null) untouched(old)?.let { dao.remove(it.id) }
+            if (bill.paidBy == null && old.done && old.step(1, this.here) != null) untouched(old)?.let { dao.remove(it.id) }
             dao.put(old.copy(done = bill.paidBy != null, doneAt = bill.paidAt, paidByFingerprint = bill.paidBy, maybePaidBy = bill.maybe.takeIf { bill.paidBy == null }, snoozedUntil = old.snoozedUntil.takeIf { bill.paidBy == null }))
-            if (bill.paidBy != null && !old.done) old.after(this.here)?.let { next(old, it) }?.let { dao.put(it.row) }
+            if (bill.paidBy != null && !old.done) nextTime(old, bill.paidAt)?.let { next(old, it) }?.let { dao.put(it.row) }
         }
     }
 
@@ -581,7 +623,11 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
         // The due day of the empty round was only a guess, so it never counts as chosen by the user.
         val at = if (round != null) face.at to face.allDay else value(face.at to face.allDay, { it.at to it.allDay }, { it.at to it.allDay })
         val kind = kindOf(parts)
-        val end = parts.firstOrNull { (it.detail as? Detail.Parcel)?.stage?.ended == true }
+        val ends = parts.filter { (it.detail as? Detail.Parcel)?.stage?.ended == true }
+        // The parcel that the user waits for has come: then the pin has done its work. What had ended before they said "not delivered" does not count.
+        val came = if (old?.pinned == true) ends.lastOrNull { !it.late }.let { known -> ends.firstOrNull { it.late && (known == null || it.at > known.at) } } else null
+        val end = came ?: ends.firstOrNull()
+        val byUser = old?.doneByUser == true && came == null
         val next = ReminderRow(
             id = id, kind = if (own != null && before.isNotEmpty() && own.kind != kindOf(before).name) own.kind else kind.name,
             title = value(face.title ?: sender, { it.title }, { it.title ?: before.newest()?.name ?: sender }),
@@ -590,7 +636,7 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
             currency = own?.currency ?: (face.amount ?: face.minimumDue)?.currency ?: old?.currency,
             minimumDue = if (round != null) face.minimumDue?.minor else value(face.minimumDue?.minor, { it.minimumDue }, { it.minimumDue?.minor }),
             note = value(face.note, { it.note }, { it.note }), repeat = base?.repeat ?: Repeat.NONE.name, alerts = base?.alerts ?: alertsText(alertsFor(facts)), snoozedUntil = base?.snoozedUntil,
-            done = if (facts is Detail.Parcel && old?.doneByUser != true) end != null else old?.done == true, doneAt = if (facts is Detail.Parcel && old?.doneByUser != true) end?.at else old?.doneAt, doneByUser = old?.doneByUser == true,
+            done = if (facts is Detail.Parcel && !byUser) end != null else old?.done == true, doneAt = if (facts is Detail.Parcel && !byUser) end?.at else old?.doneAt, doneByUser = byUser,
             sourceFingerprint = last.by, paidByFingerprint = old?.paidByFingerprint, maybePaidBy = old?.maybePaidBy,
             detail = detailText(facts), edited = own != null, senderKey = last.chat, ending = (facts as? Detail.Bill)?.accountEnding,
             sourceAt = last.at, createdAt = if (facts is Detail.Parcel || facts is Detail.Trip) parts.first().at else minOf(parts.first().at, old?.createdAt ?: Long.MAX_VALUE), parts = partsText(parts), deleted = gone,
@@ -624,18 +670,40 @@ class ReminderBook(private val dao: ReminderDao, private val messages: MessageDa
 /** The next round of a bill, made before the bill itself came: "#" and no amount. */
 internal val ReminderRow.isRound: Boolean get() = id.startsWith("bill:") && '#' in id && sourceFingerprint == null && amount == null
 
-/** The next time of a reminder that repeats. */
-internal fun ReminderRow.after(zone: ZoneId): Long? {
+/** The time [n] rounds later, for a reminder that repeats. [day] = the day of the month that it is meant for, when this round has another one. */
+private fun ReminderRow.step(n: Long, zone: ZoneId, day: Int? = null): Long? {
     val t = Instant.ofEpochMilli(localAt(zone) ?: return null).atZone(zone)
-    return when (enumOr(repeat, Repeat.NONE)) {
+    val then = when (enumOr(repeat, Repeat.NONE)) {
         Repeat.NONE -> null
-        Repeat.DAILY -> t.plusDays(1)
-        Repeat.WEEKLY -> t.plusWeeks(1)
-        Repeat.EVERY_28_DAYS -> t.plusDays(28)
-        Repeat.MONTHLY -> t.plusMonths(1)
-        Repeat.EVERY_84_DAYS -> t.plusDays(84)
-        Repeat.YEARLY -> t.plusYears(1)
-    }?.toInstant()?.toEpochMilli()
+        Repeat.DAILY -> t.plusDays(n)
+        Repeat.WEEKLY -> t.plusWeeks(n)
+        Repeat.EVERY_28_DAYS -> t.plusDays(28 * n)
+        Repeat.MONTHLY -> t.plusMonths(n)
+        Repeat.EVERY_84_DAYS -> t.plusDays(84 * n)
+        Repeat.YEARLY -> t.plusYears(n)
+    } ?: return null
+    return (if (day == null) then else then.withDayOfMonth(minOf(day, then.toLocalDate().lengthOfMonth()))).toInstant().toEpochMilli()
+}
+
+/** How many whole rounds fit between this one and [until]. */
+private fun ReminderRow.rounds(until: Long, zone: ZoneId): Long {
+    val from = Instant.ofEpochMilli(localAt(zone)!!).atZone(zone)
+    val to = Instant.ofEpochMilli(until).atZone(zone)
+    return when (enumOr(repeat, Repeat.NONE)) {
+        Repeat.NONE -> 0
+        Repeat.DAILY -> ChronoUnit.DAYS.between(from, to)
+        Repeat.WEEKLY -> ChronoUnit.WEEKS.between(from, to)
+        Repeat.EVERY_28_DAYS -> ChronoUnit.DAYS.between(from, to) / 28
+        Repeat.MONTHLY -> ChronoUnit.MONTHS.between(from, to)
+        Repeat.EVERY_84_DAYS -> ChronoUnit.DAYS.between(from, to) / 84
+        Repeat.YEARLY -> ChronoUnit.YEARS.between(from, to)
+    }
+}
+
+/** When a round at [at] is over: after its time and its last alert. A whole day without an alert: at its end. */
+private fun ReminderRow.ends(at: Long, alerts: List<ReminderAlert>, zone: ZoneId): Long {
+    val last = Reminder(ReminderId(id), ReminderKind.OWN, "", at, allDay = allDay, alerts = alerts).alertTimes(zone).lastOrNull()
+    return if (last != null) maxOf(at, last) else if (allDay) Instant.ofEpochMilli(at).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() else at
 }
 
 /** "28 December" is 28 December everywhere, but a train leaves at one moment. */

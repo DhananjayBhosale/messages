@@ -71,8 +71,8 @@
     <string name="plan_any_time">நேரம் இல்லை</string>
     <string name="plan_day_earlier">ஒரு நாள் முன்</string>
     <string name="plan_day_later">ஒரு நாள் பின்</string>
-    <string name="plan_choose_date">தேதியைத் தேர்ந்தெடு</string>
     <string name="plan_alert">எப்போது ஒலிக்கும்</string>
+    <string name="plan_alert_none">இல்லை</string>
     <plurals name="plan_days_before">
         <item quantity="one">%1$d நாள் முன்பு</item>
         <item quantity="other">%1$d நாட்கள் முன்பு</item>

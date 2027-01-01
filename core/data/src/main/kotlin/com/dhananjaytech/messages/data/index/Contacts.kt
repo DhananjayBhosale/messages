@@ -8,6 +8,7 @@ import android.provider.ContactsContract.Contacts
 import com.dhananjaytech.messages.data.db.ContactRow
 import com.dhananjaytech.messages.data.db.MetaRow
 import com.dhananjaytech.messages.data.db.UserDao
+import com.dhananjaytech.messages.data.provider.RcsAddress
 import com.dhananjaytech.messages.data.search.SearchText
 import com.dhananjaytech.messages.model.Participant
 
@@ -31,7 +32,7 @@ class ContactBook(private val context: Context, private val dao: UserDao, privat
 
     fun participant(address: String): Participant {
         val row = known(senders.chat(address))
-        return Participant(address, row?.name, row?.photoUri, row != null)
+        return Participant(RcsAddress.plain(address), row?.name, row?.photoUri, row != null)
     }
 
     /** The contacts of the phone. [stamp] changes whenever one of them does. */
@@ -70,27 +71,52 @@ class ContactBook(private val context: Context, private val dao: UserDao, privat
     /** Null = the phone does not say. */
     private fun stamp(): String? = if (!allowed) "none" else runCatching {
         context.contentResolver.query(Contacts.CONTENT_URI, arrayOf(Contacts.CONTACT_LAST_UPDATED_TIMESTAMP), null, null, Contacts.CONTACT_LAST_UPDATED_TIMESTAMP + " DESC")
-            ?.use { c -> if (c.moveToFirst() && c.getLong(0) > 0) "${c.count} ${c.getLong(0)} ${senders.region()}" else null }
+            ?.use { c -> if (c.moveToFirst() && c.getLong(0) > 0) "$READ_AS ${c.count} ${c.getLong(0)} ${senders.region()}" else null }
     }.getOrNull()
 
     private fun read(): Map<String, ContactRow>? {
         if (!allowed) return emptyMap()
         val columns = arrayOf(Phone.NUMBER, Phone.DISPLAY_NAME_PRIMARY, Phone.PHOTO_THUMBNAIL_URI, Phone.IS_SUPER_PRIMARY)
-        val cursor = runCatching { context.contentResolver.query(Phone.CONTENT_URI, columns, null, null, null) }.getOrNull() ?: return null
-        return cursor.use { c ->
-            val out = HashMap<String, ContactRow>()
-            while (c.moveToNext()) {
-                val number = c.getString(0)?.takeIf { it.isNotBlank() } ?: continue
-                val name = c.getString(1)?.takeIf { it.isNotBlank() } ?: continue
-                val key = senders.chat(number)
-                // Two contacts with one number: the first name in the alphabet, so the choice never flips.
-                val row = ContactRow(key, number, name, c.getString(2), SearchText.normalise(name))
-                val other = out[key]
-                if (other == null || row.name < other.name) out[key] = row
+        val found = LinkedHashMap<String, MutableList<Entry>>()
+        try {
+            context.contentResolver.query(Phone.CONTENT_URI, columns, null, null, null).use { c ->
+                if (c == null) return null
+                var rows = 0
+                while (c.moveToNext()) {
+                    rows++
+                    val number = c.getString(0)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                    // A contact without a name is shown by its number.
+                    val name = c.getString(1)?.trim()?.takeIf { it.isNotEmpty() } ?: number
+                    found.getOrPut(senders.chat(number)) { ArrayList(1) } += Entry(number, name, c.getString(2), c.getInt(3) != 0)
+                }
+                // Cut off in the middle: the others must not look deleted, and the next look asks again.
+                if (rows < c.count) return null
             }
-            out
+        } catch (_: RuntimeException) { return null }
+        val out = HashMap<String, ContactRow>()
+        for ((key, all) in found) {
+            // Several contacts with one number: the chat has the name that reads like one, then the one with the default number, then the
+            // first in the alphabet, so the choice never flips. The others can be found too.
+            all.sortedWith(compareBy({ !it.isNamed }, { !it.first }, { it.name }, { it.number })).distinctBy { it.name }.forEachIndexed { i, one ->
+                val own = if (i == 0) key else key + OTHER + one.name
+                out[own] = ContactRow(own, one.number, one.name, one.photo, SearchText.normalise(one.name))
+            }
         }
+        return out
     }
 
-    private companion object { const val STAMP = "contacts" }
+    private class Entry(val number: String, val name: String, val photo: String?, /** The user's default number for this contact. */ val first: Boolean) {
+        /** Not only a number, a sign or a mail address, which some apps write as the name. */
+        val isNamed = '@' !in name && name.any(Char::isLetter)
+    }
+
+    companion object {
+        private const val STAMP = "contacts"
+        /** Part of the stamp. Another number = the contacts are read again after an update. */
+        private const val READ_AS = 2
+        /** In the key of a second contact with the same number. No chat has such a key. */
+        private const val OTHER = '\n'
+        /** The chat key under which a [ContactRow] was made. */
+        fun chatOf(key: String) = key.substringBefore(OTHER)
+    }
 }

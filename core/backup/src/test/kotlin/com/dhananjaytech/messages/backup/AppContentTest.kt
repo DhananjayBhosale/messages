@@ -1,16 +1,17 @@
 package com.dhananjaytech.messages.backup
 
 import com.dhananjaytech.messages.backup.appdata.AppContent
+import com.dhananjaytech.messages.backup.appdata.ChatState
 import com.dhananjaytech.messages.backup.appdata.LinkedReminder
 import com.dhananjaytech.messages.backup.appdata.ReminderData
 import com.dhananjaytech.messages.backup.appdata.SimData
 import com.dhananjaytech.messages.backup.format.BackupInfo
+import com.dhananjaytech.messages.backup.format.BackupReader
 import com.dhananjaytech.messages.backup.format.BackupWriter
+import com.dhananjaytech.messages.backup.format.CollectingVisitor
 import com.dhananjaytech.messages.backup.format.FORMAT
 import com.dhananjaytech.messages.backup.format.FORMAT_VERSION
 import com.dhananjaytech.messages.backup.format.MessageFeed
-import com.dhananjaytech.messages.backup.format.BackupReader
-import com.dhananjaytech.messages.backup.format.CollectingVisitor
 import com.dhananjaytech.messages.backup.format.backupJson
 import com.dhananjaytech.messages.backup.restore.Restorer
 import com.dhananjaytech.messages.backup.store.Box
@@ -24,15 +25,23 @@ import com.dhananjaytech.messages.model.BlockRule
 import com.dhananjaytech.messages.model.Category
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.CategoryOrigin
+import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderAlert
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.Repeat
+import com.dhananjaytech.messages.model.RuleCondition
 import com.dhananjaytech.messages.model.SimLook
+import com.dhananjaytech.messages.model.SortRule
 import com.dhananjaytech.messages.model.settings.AppSettings
+import com.dhananjaytech.messages.model.settings.ChatOverrides
 import com.dhananjaytech.messages.model.settings.FontChoice
+import com.dhananjaytech.messages.model.settings.LockScope
+import com.dhananjaytech.messages.model.settings.LockSettings
+import com.dhananjaytech.messages.model.settings.NotifyMode
 import com.dhananjaytech.messages.model.settings.OtpAutoDelete
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -57,6 +66,51 @@ class AppContentTest {
         val (_, known) = Restorer(to.store, to.content::mergeMarks).restore(feed) {}
         to.content.check(parts)
         to.content.merge(parts, known, withSettings = true)
+    }
+
+    /** A backup of 0.3.6 has a company that writes by RCS as one chat with a person. Here it has a chat in each tab. */
+    @Test fun `a lock and a hidden text of an old chat are in all chats that it is now`() = runBlocking {
+        val agent = ConversationId("mail:somebank_ab12cd34_agent@rbm.goog")
+        val second = ConversationId("mail:somebank_cd34ef56_agent@rbm.goog")
+        val tabs = setOf("otp", "money").mapTo(LinkedHashSet()) { ConversationId("hdr:SOMEBANK/$it") }
+        val (codes, money) = tabs.toList()
+        fun old() = FakePhone(
+            AppSettings(chats = mapOf(agent to ChatOverrides(notify = NotifyMode.NONE), second to ChatOverrides(hideText = true)), lock = LockSettings(scope = LockScope.CHOSEN_CHATS, chats = setOf(agent))),
+        ).also { it.data.chats = listOf(agent, second).map { id -> ChatState(id, listOf(id.value.removePrefix("mail:")), category = CategoryId.PERSONAL) } }
+        // With the list of chats, and as a file with settings only.
+        for (withList in listOf(true, false)) {
+            val new = FakePhone(AppSettings(chats = mapOf(codes to ChatOverrides(sound = "content://here"))))
+            new.data.places = mapOf(agent to tabs, second to setOf(codes))
+            if (withList) old().moveTo(new) else new.content.mergeSettings(old().content.readSettings())
+            val now = new.settings.settings.value
+            assertEquals<Set<ConversationId>>(tabs, now.lock.chats)
+            assertEquals(ChatOverrides(notify = NotifyMode.NONE), now.chats[money])
+            assertEquals(ChatOverrides(notify = NotifyMode.NONE, hideText = true), now.chats[codes])
+            assertEquals(emptySet(), now.chats.keys.filterTo(HashSet()) { it.value.startsWith("mail:") })
+        }
+    }
+
+    /** 0.3.6 had the technical address of an RCS group in the id of its chat. A file with settings only has no list of chats. */
+    @Test fun `the lock of an old group with known people comes back from the settings alone`() = runBlocking {
+        val old = ConversationId("g:mail:room@rcs.google.com,tel:+919000000001")
+        val group = ConversationId("g:rcs:room@rcs.google.com")
+        val phone = FakePhone(AppSettings(chats = mapOf(old to ChatOverrides(hideText = true)), lock = LockSettings(scope = LockScope.CHOSEN_CHATS, chats = setOf(old))))
+        val new = FakePhone().also { it.data.places = mapOf(old to setOf(group)) }
+        new.content.mergeSettings(phone.content.readSettings())
+        assertEquals(setOf(group), new.settings.settings.value.lock.chats)
+        assertEquals(mapOf(group to ChatOverrides(hideText = true)), new.settings.settings.value.chats)
+    }
+
+    /** A rule of the file can move messages to another tab, and the lock must be where they are then. */
+    @Test fun `the places of the chats are asked after the rules`() = runBlocking {
+        val old = FakePhone()
+        old.categories.saveRule(SortRule("r", CategoryId.MONEY, listOf(RuleCondition.SenderIs("hdr:SOMEBANK"))))
+        old.data.chats = listOf(ChatState(ConversationId("chat"), listOf("+919000000001"), category = CategoryId.PERSONAL))
+        val new = FakePhone()
+        var rules = -1
+        new.data.onChats = { rules = new.categories.rules.first().size }
+        old.moveTo(new)
+        assertEquals(1, rules)
     }
 
     @Test fun `every repeat and an alert in minutes come back`() = runBlocking {
@@ -105,6 +159,8 @@ class AppContentTest {
             "accountId" to "read again from the message",
             "covered" to "only says that its chat is locked now",
             "waitlist" to "read again from the messages",
+            "statusAt" to "read again from the messages",
+            "chartReady" to "read again from the messages",
             "over" to "worked out from the date each time",
             "byApp" to "worked out from the id and the source message each time",
         )

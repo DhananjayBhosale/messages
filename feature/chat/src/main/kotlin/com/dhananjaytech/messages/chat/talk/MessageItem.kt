@@ -58,6 +58,7 @@ import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.common.PersonAvatar
 import com.dhananjaytech.messages.chat.text.LinkKind
 import com.dhananjaytech.messages.chat.text.LocalTimeText
+import com.dhananjaytech.messages.chat.text.isBankNewsFromMobile
 import com.dhananjaytech.messages.chat.text.TextLink
 import com.dhananjaytech.messages.chat.text.daysFrom
 import com.dhananjaytech.messages.chat.text.findLinks
@@ -67,7 +68,7 @@ import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppIcon
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.SimTag
-import com.dhananjaytech.messages.design.component.TextAction
+import com.dhananjaytech.messages.design.component.SmallButton
 import com.dhananjaytech.messages.design.component.personColor
 import com.dhananjaytech.messages.design.component.smallTap
 import com.dhananjaytech.messages.design.component.tap
@@ -157,6 +158,7 @@ internal fun MessageItem(
         val indent = if (group) Modifier.padding(start = 36.dp) else Modifier
         Box(indent) { Below(message, ui, open, mine && lastOfRun, newer) }
         if (ui.scamWarnings && message.insight?.scamReasons?.isNotEmpty() == true) ScamStrip({ ui.actions.open(message.id) }, indent)
+        else if (ui.scamWarnings && message.isBankNewsFromMobile(ui.chat)) CautionStrip(indent)
         else if (ui.options.remindSuggestion) RemindChip(message, ui, reminder, offersReminder, indent)
     }
 }
@@ -180,7 +182,7 @@ private fun Bubble(
             // While it is held it is drawn above the menu, and a message is never there twice.
             .graphicsLayer { alpha = if (ui.actions.held() == message.id) 0f else 1f }
             .then(if (message.picturesOnly == 1) Modifier.clip(shape) else Modifier)
-            .touch(stringResource(R.string.chat_show_time), stringResource(R.string.chat_message_menu), onTap) { ui.actions.hold(message) { place[0]?.takeIf { it.isAttached }?.boundsInRoot() } }
+            .touch(stringResource(R.string.chat_show_time), stringResource(R.string.chat_message_menu), ui.actions.finger, onTap) { ui.actions.hold(message) { place[0]?.takeIf { it.isAttached }?.boundsInRoot() } }
             .semantics(mergeDescendants = true) { stateDescription = spoken },
         tail,
     ) { ink -> BubbleContent(message, parts, ink, ui) }
@@ -208,7 +210,7 @@ internal fun BubbleContent(message: Message, parts: List<com.dhananjaytech.messa
         } else if (parts.isEmpty() && message.subject.isNullOrBlank() && message.waiting == null) {
             Row(Modifier.heightIn(min = 28.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 AppIcon(LineIcons.Image, size = 20.dp, tint = ink)
-                AppText(stringResource(if (message.outgoing) R.string.chat_empty_message else R.string.chat_mms_waiting), style = AppTheme.type.value, color = ink)
+                AppText(stringResource(R.string.chat_empty_message), style = AppTheme.type.value, color = ink)
             }
         }
     }
@@ -299,7 +301,7 @@ private fun StateMark(message: Message, ui: ChatUi) {
         DeliveryState.HELD -> {
             AppIcon(LineIcons.Clock, size = 13.dp, tint = colors.inkSoft)
             AppText(stringResource(R.string.chat_sending), style = style, color = colors.inkSoft, maxLines = 1)
-            TextAction(stringResource(DesignR.string.common_undo), { ui.actions.cancel(message) }, style = AppTheme.type.label)
+            SmallButton(stringResource(DesignR.string.common_undo), { ui.actions.cancel(message) }, soft = true)
         }
         DeliveryState.SCHEDULED -> {
             Row(
@@ -309,7 +311,7 @@ private fun StateMark(message: Message, ui: ChatUi) {
                 AppIcon(LineIcons.Clock, size = 13.dp, tint = colors.inkSoft)
                 AppText(time.nearTime(message.sendAt ?: message.at, ui.today), style = style, color = colors.inkSoft, maxLines = 1)
             }
-            TextAction(stringResource(DesignR.string.common_cancel), { ui.actions.cancel(message) }, style = AppTheme.type.label)
+            SmallButton(stringResource(DesignR.string.common_cancel), { ui.actions.cancel(message) }, soft = true)
         }
         DeliveryState.FAILED -> {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -317,7 +319,7 @@ private fun StateMark(message: Message, ui: ChatUi) {
                 val because = message.error.words()
                 AppText(if (because == null) stringResource(R.string.chat_failed) else stringResource(R.string.chat_failed_because, stringResource(because)), Modifier.atMost(0.72f), style, colors.error)
             }
-            TextAction(stringResource(DesignR.string.common_try_again), { ui.actions.retry(message) }, style = AppTheme.type.label)
+            SmallButton(stringResource(DesignR.string.common_try_again), { ui.actions.retry(message) }, soft = true)
         }
         DeliveryState.NONE -> Unit
     }
@@ -410,5 +412,18 @@ internal fun ScamStrip(onOpen: () -> Unit, modifier: Modifier = Modifier) {
         AppIcon(LineIcons.Alert, size = 19.dp, tint = colors.onDanger)
         AppText(stringResource(R.string.chat_likely_scam), Modifier.weight(1f, fill = false), AppTheme.type.bodyStrong, colors.onDanger, maxLines = 2)
         AppIcon(LineIcons.ChevronRight, size = 16.dp, tint = colors.onDanger)
+    }
+}
+
+/** Weaker than [ScamStrip]: something to look at, no verdict. */
+@Composable
+internal fun CautionStrip(modifier: Modifier = Modifier) {
+    val colors = AppTheme.colors
+    Row(
+        modifier.padding(top = 5.dp, bottom = 3.dp).clip(AppTheme.shapes.menu).drawBehind { drawRect(colors.warnSoft) }.padding(horizontal = 12.dp, vertical = 7.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        AppIcon(LineIcons.Alert, size = 17.dp, tint = colors.warn)
+        AppText(stringResource(R.string.chat_scam_personal_number), Modifier.weight(1f, fill = false), AppTheme.type.label, colors.warn)
     }
 }

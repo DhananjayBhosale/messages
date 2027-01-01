@@ -20,8 +20,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onParent
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
@@ -103,6 +105,7 @@ class KeptTest : Stage() {
         tap("Back")
         rule.waitUntil("the page is left", 6_000) { opened == listOf("back") }
         val chat = runBlocking { graph.conversations.findOrCreate(listOf(asha)) }
+        rule.waitUntil("the draft is stored", 6_000) { graph.stored(chat) != null }
         assertEquals(listOf("content://pictures/1"), graph.stored(chat)?.attachments?.map { it.uri })
     }
 
@@ -189,5 +192,14 @@ class KeptTest : Stage() {
 
     @Test @Config(qualifiers = "en-rIN-w360dp-h320dp-xhdpi") fun splitScreenWithManyPeople() = sendStaysInReach(Light, "chat_new_many_split")
     @Test @Config(qualifiers = "en-rIN-w360dp-h320dp-xhdpi") fun splitScreenWithManyPeopleAndLargeText() = sendStaysInReach(Big, "chat_new_many_split_large")
+    /** A phone on its side with the keyboard open: what is left of the window shows at least one name for the letters. */
+    @Test @Config(qualifiers = "en-rIN-w800dp-h210dp-land-xhdpi") fun aNameCanBeChosenOnTheSide() {
+        show(Light) { NewMessageScreen(graph(), freshNav) }
+        await("Attach")
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("roh")
+        await("Rohan")
+        rule.onAllNodes(named("Rohan", true) and tappable).onFirst().inReach("the name")
+    }
+
     @Test fun manyPeopleOnAWholePhoneWithLargeText() = sendStaysInReach(Big, "chat_new_many_large")
 }

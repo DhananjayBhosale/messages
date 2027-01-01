@@ -9,7 +9,9 @@ import com.dhananjaytech.messages.model.settings.LookSettings
 import com.dhananjaytech.messages.model.settings.NotificationSettings
 import com.dhananjaytech.messages.model.settings.NotifyMode
 import com.dhananjaytech.messages.model.settings.SettingsCodec
+import com.dhananjaytech.messages.model.settings.TabSettings
 import com.dhananjaytech.messages.model.settings.ThemeMode
+import com.dhananjaytech.messages.model.settings.Vibration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -27,6 +29,33 @@ class SettingsRulesTest {
     }
 
     @Test
+    fun allKeepsWhatHasNoTabOfItsOwn() {
+        fun tab(id: CategoryId, hidden: Boolean = false) = Category(id, colour = 0, iconKey = "", hidden = hidden)
+        val tabs = listOf(tab(CategoryId.ALL), tab(CategoryId.PERSONAL), tab(CategoryId.OTP), tab(CategoryId.OFFERS, hidden = true), tab(CategoryId.SPAM))
+        assertEquals(emptySet(), TabSettings().leftOutOfAll(tabs))
+        val chosen = TabSettings(outOfAll = setOf(CategoryId.ALL, CategoryId.OTP, CategoryId.OFFERS, CategoryId.SPAM, CategoryId("gone")))
+        assertEquals(setOf(CategoryId.OTP), chosen.leftOutOfAll(tabs))
+        // The backup and the file of the settings carry the choice as it is, so a tab that comes back is left out again.
+        assertEquals(chosen, SettingsCodec.decode(SettingsCodec.encode(AppSettings(tabs = chosen)))?.tabs)
+        assertFalse("outOfAll" in SettingsCodec.encode(AppSettings()))
+    }
+
+    @Test
+    fun healthAndFoodVibrateLikeTransactionsAndTheRestLikeAll() {
+        val own = NotificationSettings(vibrations = mapOf(CategoryId.MONEY to Vibration.LONG, CategoryId.OTP to Vibration.PULSE, CategoryId.ALL to Vibration.SHORT))
+        assertEquals(listOf(Vibration.LONG, Vibration.LONG, Vibration.LONG, Vibration.PULSE, Vibration.SHORT, Vibration.SHORT), listOf(CategoryId.MONEY, CategoryId.HEALTH, CategoryId.FOOD, CategoryId.OTP, CategoryId.BILLS, CategoryId("own")).map(own::vibrationOf))
+        assertEquals(Vibration.DEFAULT, NotificationSettings().vibrationOf(CategoryId.MONEY))
+    }
+
+    @Test
+    fun twoSimsWithOneNameAlsoHaveTheirNumber() {
+        fun sim(id: Int, carrier: String, label: String? = null) = Sim(SimId(id), id - 1, carrier, label, defaultSimColour(id - 1))
+        val same = listOf(sim(1, "Airtel"), sim(2, "Airtel"))
+        assertEquals(listOf("Airtel 1", "Airtel 2", null), listOf(1, 2, 3).map { same.nameOf(SimId(it)) })
+        assertEquals(listOf("Airtel", "Work"), listOf(sim(1, "Airtel"), sim(2, "Airtel", "Work")).let { all -> all.map { all.nameOf(it.id) } })
+    }
+
+    @Test
     fun onANewPhoneNoChoiceNamesASim() {
         val friend = ConversationId("tel:+910000000001")
         val bank = ConversationId("brand:hdfc-bank")
@@ -38,6 +67,7 @@ class SettingsRulesTest {
                 newMessagesWith = SimChoice(SimRule.ASK, SimId(4)),
                 looks = mapOf(3 to SimLook("Work", number = "+910000000009")),
             ),
+            notifications = NotificationSettings(sound = "content://bell", simSounds = mapOf(3 to "content://chime"), vibrations = mapOf(CategoryId.OTP to Vibration.LONG)),
             chats = mapOf(friend to ChatOverrides(simId = SimId(3)), bank to ChatOverrides(notify = NotifyMode.SILENT, simId = SimId(4))),
             startDone = true,
             phoneId = "old phone",
@@ -46,6 +76,7 @@ class SettingsRulesTest {
 
         assertEquals(SimSettings(), here.sims) // the filter, the fixed SIM, the names and the typed own number are gone
         assertEquals(mapOf(bank to ChatOverrides(notify = NotifyMode.SILENT)), here.chats) // a chat that only named a SIM is as new
+        assertEquals(old.notifications.copy(simSounds = emptyMap()), here.notifications)
         assertEquals("new phone", here.phoneId)
         assertEquals(old.look, here.look)
         assertTrue(here.startDone)

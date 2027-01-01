@@ -69,6 +69,8 @@
     <string name="chat_loading">লোড হচ্ছে</string>
     <string name="chat_send_to">এই নম্বরে পাঠান: %1$s</string>
     <string name="chat_find_contact">কন্টাক্ট খুঁজুন</string>
+    <string name="chat_frequent">প্রায়ই</string>
+    <string name="chat_all_contacts">সব কন্টাক্ট</string>
     <string name="chat_no_contact">কোনও কন্টাক্ট পাওয়া যায়নি</string>
     <string name="chat_file_problem">এই ফাইলটি যোগ করা যায়নি</string>
     <string name="chat_no_app">এটি খোলার মতো কোনও অ্যাপ নেই</string>
@@ -112,7 +114,6 @@
     <string name="chat_not_downloaded">ডাউনলোড হয়নি</string>
     <string name="chat_download">ডাউনলোড করুন</string>
     <string name="chat_picture_message">ছবির মেসেজ</string>
-    <string name="chat_mms_waiting">ছবির মেসেজ, এখনও ডাউনলোড হয়নি</string>
     <string name="chat_sending">পাঠানো হচ্ছে</string>
     <string name="chat_scheduled">শিডিউল করা</string>
     <string name="chat_sent">পাঠানো হয়েছে</string>
@@ -174,9 +175,15 @@
     <string name="chat_copy_number">নম্বর কপি করুন</string>
     <string name="chat_copy_consumer">গ্রাহক নম্বর কপি করুন</string>
     <string name="chat_live_status">লাইভ স্ট্যাটাস দেখুন</string>
+    <string name="chat_sms_to">%1$s-এ SMS</string>
+    <string name="chat_sms_may_cost">এই SMS-এর জন্য অপারেটর চার্জ নিতে পারে</string>
+    <string name="chat_asked">জিজ্ঞাসা করা হয়েছে</string>
+    <string name="chat_answer_came">উত্তর এসেছে</string>
+    <string name="chat_running_status">রানিং স্ট্যাটাস</string>
     <string name="chat_parcel">পার্সেল</string>
     <string name="chat_order_number">অর্ডার নম্বর</string>
     <string name="chat_tracking_number">ট্র্যাকিং নম্বর</string>
+    <string name="chat_track">ট্র্যাক করুন</string>
     <string name="chat_offer">অফার</string>
     <string name="chat_film_ticket">সিনেমার টিকিট</string>
     <string name="chat_doctor">ডাক্তার</string>
@@ -225,8 +232,6 @@
     <string name="chat_forward">ফরওয়ার্ড করুন</string>
     <string name="chat_details">বিবরণ</string>
     <string name="chat_notify_sim">নোটিফিকেশন ও SIM</string>
-    <string name="chat_sound">সাউন্ড</string>
-    <string name="chat_sound_own">নিজস্ব সাউন্ড</string>
     <string name="chat_hide_text">নোটিফিকেশনে লেখা লুকান</string>
     <string name="chat_always_reply">সবসময় যা দিয়ে উত্তর যাবে</string>
     <string name="chat_group_people">গ্রুপের সদস্য</string>

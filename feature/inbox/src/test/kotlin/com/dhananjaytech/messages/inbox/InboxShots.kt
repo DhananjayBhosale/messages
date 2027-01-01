@@ -14,6 +14,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.dhananjaytech.messages.design.theme.ListDensity as Density
 import com.dhananjaytech.messages.fake.FakeAppGraph
+import com.dhananjaytech.messages.fake.FakeData
+import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.design.theme.toSpec
 import com.dhananjaytech.messages.testing.assertSizes
 import com.dhananjaytech.messages.model.settings.AppSettings
@@ -38,6 +40,7 @@ import com.dhananjaytech.messages.model.IndexPhase
 import com.dhananjaytech.messages.model.IndexState
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.MessageId
+import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.settings.CodeGrouping
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockSettings
@@ -45,6 +48,7 @@ import com.dhananjaytech.messages.model.settings.Side
 import com.dhananjaytech.messages.model.settings.TabStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -66,6 +70,23 @@ class InboxShots : Stage() {
     @Test fun homeBlack() { home(graph(), Black); shoot("inbox_black") }
     @Test fun homeBig() { home(graph(), Big, "Today"); shoot("inbox_big") }
     @Test fun homeWithSimNames() { home(graph()); shoot("inbox_names") }
+    /** A waiting list and a pinned code, in the strip and as large cards. */
+    private fun waits(name: String, spec: DesignSpec, size: SectionSize) {
+        val graph = graph(Proto.section(HomeSectionKind.TRIPS, size = size).section(HomeSectionKind.PARCELS, size = size))
+        runBlocking {
+            val train = graph.reminders.reminder(ReminderId("r3")).first()!!
+            graph.reminders.save(train.copy(detail = (train.detail as Detail.Trip).copy(status = "Waitlist 12", seats = emptyList()), note = null, waitlist = listOf(24, 12), statusAt = FakeData.dec(24, 16, 12)))
+            val lamp = graph.reminders.reminder(ReminderId("r6")).first()!!
+            graph.reminders.save(lamp.copy(id = ReminderId("pin"), title = "Books", at = FakeData.dec(20, 19, 0), doneByHand = true, detail = (lamp.detail as Detail.Parcel).copy(item = "Books", deliveryCode = "4410")))
+        }
+        home(graph, spec, "Books")
+        shoot(name)
+    }
+    @Test @Config(qualifiers = "en-rIN-w390dp-h1500dp-xhdpi") fun waitsLarge() = waits("inbox_waits_large", Light, SectionSize.LARGE)
+    @Test @Config(qualifiers = "en-rIN-w390dp-h1500dp-xhdpi") fun waitsLargeDark() = waits("inbox_waits_large_dark", Dark, SectionSize.LARGE)
+    @Test @Config(qualifiers = "en-rIN-w390dp-h2600dp-xhdpi") fun waitsLargeBig() = waits("inbox_waits_large_big", Big, SectionSize.LARGE)
+    @Test fun waitsStrip() = waits("inbox_waits_strip", Light, SectionSize.MEDIUM)
+
     @Test @Config(qualifiers = "en-rIN-w320dp-h640dp-xhdpi") fun homeNarrow() { home(graph(), waitFor = "Today"); shoot("inbox_320") }
     @Test @Config(qualifiers = "en-rIN-w844dp-h390dp-land-xhdpi") fun homeLandscape() { home(graph(), waitFor = "482 916"); await("Today"); shoot("inbox_land") }
     @Test fun homeOneLine() { home(graph(Proto.copy(look = Proto.look.copy(density = ListDensity.ONE_LINE))), Light.copy(density = Density.OneLine)); shoot("inbox_oneline") }
@@ -159,7 +180,7 @@ class InboxShots : Stage() {
     @Test fun binBig() { show(Big) { BinScreen(kept(), list) }; await("Loan offer", true); shoot("bin_big") }
     @Test fun binEmpty() { show { BinScreen(graph(), list) }; await("The bin is empty"); shoot("bin_empty") }
 
-    // ---------- the settings of Look and Developer Options ----------
+    // ---------- the settings of Look and Developer Settings ----------
 
     @Test fun homeOwnChoices() {
         val s = Proto.copy(

@@ -98,9 +98,20 @@ internal class AgendaSync(val list: LazyListState, val strip: LazyListState, pri
     internal fun show(agenda: Agenda, head: Int) {
         if (agenda === this.agenda && head == this.head) return
         // The list holds on to the card on top. At the very top, what is new above it must be seen.
-        if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
+        if (list.firstVisibleItemScrollOffset == 0) if (list.firstVisibleItemIndex == 0) list.requestScrollToItem(0) else comeBack(agenda)?.let { list.requestScrollToItem(head + it) }
         this.agenda = agenda
         this.head = head
+    }
+
+    /** The same with a day further on at the very top: where the cards begin in [new] that came right above the first one. Null = nothing came there. */
+    private fun comeBack(new: Agenda): Int? {
+        val first = agenda.rows.getOrNull(list.firstVisibleItemIndex - head)?.key ?: return null
+        val now = new.rows.indexOfFirst { it.key == first }
+        if (now <= 0) return null
+        val known = agenda.rows.mapTo(HashSet()) { it.key }
+        var start = now
+        while (start > 0 && new.rows[start - 1].key !in known) start--
+        return start.takeIf { it < now }
     }
 
     /** The day's header to the top in 240 ms when it is close; a far day is simply there and fades in. */

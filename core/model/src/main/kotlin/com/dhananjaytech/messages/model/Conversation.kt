@@ -65,6 +65,8 @@ data class ConversationFilter(
     val pinned: Boolean? = null,
     /** Without the chats of companies ([ConversationKind.COMPANY]): the unread count on the bottom bar is for people only. */
     val peopleOnly: Boolean = false,
+    /** Categories that the "All" tab leaves out, see [leftOutOfAll]. A pinned chat stays: the user wants it at hand. Has no effect on another tab. */
+    val without: Set<CategoryId> = emptySet(),
 )
 
 /**

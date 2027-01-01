@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -13,6 +14,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dhananjaytech.messages.design.text.asTextSize
 import com.dhananjaytech.messages.design.text.rememberTextDensity
 import com.dhananjaytech.messages.design.theme.AppTheme
@@ -28,18 +30,24 @@ const val HOME_SIM_TEXT = 1.15f
 @Composable
 fun HomeHeader(title: String, sims: (@Composable () -> Unit)?, search: (@Composable () -> Unit)?) {
     val colors = AppTheme.colors
-    val style = AppTheme.type.pageTitle.capped(1.3f)
+    // The letters of a title stand a little closer. Where several characters make one letter, as in Hindi, the phone then
+    // finds no room for the last letter and breaks the word: such a title has the usual space.
+    val close = title.none { it in '\u0900'..'\u0DFF' }
+    val style = AppTheme.type.pageTitle.capped(1.3f).let { if (close) it else it.copy(letterSpacing = 0.sp) }
     val measurer = rememberTextMeasurer()
     val density = rememberTextDensity()
     val smallest = style.copy(fontSize = 17.dp.asTextSize())
     val whole = remember(measurer, density, title, style) { measurer.measure(title, style, softWrap = false, maxLines = 1, density = density).size.width + 2 }
     val least = remember(measurer, density, title, smallest) { measurer.measure(title, smallest, softWrap = false, maxLines = 1, density = density).size.width + 2 }
     Layout({
-        BasicText(
-            title, Modifier.semantics { heading() }, style, maxLines = 1, softWrap = false, color = { colors.ink },
-            // In dp: a limit in sp grows with the text, and then the word is cut.
-            autoSize = TextAutoSize.StepBased(minFontSize = 9.dp.asTextSize(), maxFontSize = style.fontSize, stepSize = 0.5.dp.asTextSize()),
-        )
+        // A new word starts afresh: the phone keeps the size it found for the old one, also when the user changes the language.
+        key(title) {
+            BasicText(
+                title, Modifier.semantics { heading() }, style, maxLines = 1, softWrap = false, color = { colors.ink },
+                // In dp: a limit in sp grows with the text, and then the word is cut.
+                autoSize = TextAutoSize.StepBased(minFontSize = 9.dp.asTextSize(), maxFontSize = style.fontSize, stepSize = 0.5.dp.asTextSize()),
+            )
+        }
         Box { sims?.invoke() }
         Box { search?.invoke() }
     }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) { (name, switch, button), constraints ->

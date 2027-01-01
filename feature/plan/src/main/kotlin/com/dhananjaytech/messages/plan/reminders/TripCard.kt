@@ -55,6 +55,7 @@ import com.dhananjaytech.messages.design.motion.StrikeText
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.model.Reminder
+import com.dhananjaytech.messages.model.groupReference
 import com.dhananjaytech.messages.plan.R
 import com.dhananjaytech.messages.plan.common.WholeWords
 import com.dhananjaytech.messages.plan.common.copy
@@ -112,6 +113,7 @@ internal fun TripCard(reminder: Reminder, trip: Detail.Trip, world: CardWorld, s
             if (!big) TripStatus(trip, color, stamp = reminder.waitlist.isNotEmpty())
         }
         if (big) TripStatus(trip, color, Modifier.padding(top = 4.dp), stamp = reminder.waitlist.isNotEmpty())
+        StatusTime(reminder, world, Modifier.padding(top = 3.dp))
         reminder.snoozed(world)?.let { AppText(it, { colors.inkSoft }, Modifier.padding(top = 3.dp), type.sub) }
         val leaves = if (timed) world.dates.time(departs) else ""
         val arrives = trip.arrivesAt?.takeIf { timed }?.let(world.dates::time).orEmpty()
@@ -189,6 +191,15 @@ internal fun TripStatus(trip: Detail.Trip, color: Color, modifier: Modifier = Mo
             words.last().trim().takeIf { it.isNotEmpty() }?.let { AppText(it, tint, style = style, maxLines = 1) }
         }
     }
+}
+
+/** "Chart prepared · As of 24 Dec, 4:12 PM": an old status must not look like the one of now. */
+@Composable
+internal fun StatusTime(reminder: Reminder, world: CardWorld, modifier: Modifier = Modifier) {
+    val chart = if (reminder.chartReady && !reminder.cancelled) stringResource(DesignR.string.common_chart_prepared) else null
+    val asOf = reminder.statusAt?.let { stringResource(DesignR.string.common_as_of, world.dates.dayAndTime(it, world.today, inside = true)) }
+    val text = listOfNotNull(chart, asOf).joinToString(" · ")
+    if (text.isNotEmpty()) AppText(text, modifier, AppTheme.type.sub, AppTheme.colors.inkSoft)
 }
 
 /** The engine's English status in the user's language. */
@@ -276,9 +287,9 @@ private fun PnrChip(pnr: String, color: Color) {
     // The whole number: people read it to the ticket checker. With large text "PNR" stands before it, not inside.
     val big = AppTheme.bigText
     val chip: @Composable (String) -> Unit = { CopyChip(it, color, { if (context.copy(pnr)) copied++ }, copied = copied > 0, small = true) }
-    if (!big) return chip(stringResource(DesignR.string.common_pnr_number, pnr))
+    if (!big) return chip(stringResource(DesignR.string.common_pnr_number, groupReference(pnr)))
     FlowRow(Modifier, Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         AppText(stringResource(DesignR.string.common_pnr_number, "").trim(), style = AppTheme.type.sub, color = AppTheme.colors.inkSoft)
-        chip(pnr)
+        chip(groupReference(pnr))
     }
 }

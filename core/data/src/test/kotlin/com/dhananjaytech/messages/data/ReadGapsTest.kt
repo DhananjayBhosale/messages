@@ -21,6 +21,8 @@ import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.Correction
 import com.dhananjaytech.messages.model.DeliveryState
 import com.dhananjaytech.messages.model.MessageAction
+import com.dhananjaytech.messages.model.SendError
+import kotlin.test.assertNull
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -187,6 +189,27 @@ class ReadGapsTest : DataTest() {
         phone.db.execSQL("UPDATE mms SET msg_box = 5 WHERE _id = 50")
         data.syncer.sync()
         assertEquals(DeliveryState.FAILED, state())
+    }
+
+    /** Android's store says only that it failed. Telephony knows why. */
+    @Test fun aMessageThatWasNotSentSaysWhy() = test {
+        phone.sms(asha, "on my way", NOW, type = 5)
+        data.syncer.sync()
+        val ref = Ref(Source.SMS, rows("SELECT providerId FROM message").single().toLong())
+        suspend fun shown() = texts(inbox().single()).single().let { it.state to it.error }
+        data.changed(ref, error = SendError.AIRPLANE_MODE)
+        assertEquals(DeliveryState.FAILED to SendError.AIRPLANE_MODE, shown())
+        data.syncer.sync()
+        data.syncer.syncIds(Source.SMS, listOf(ref.id))
+        assertEquals(DeliveryState.FAILED to SendError.AIRPLANE_MODE, shown())
+        // Tried again.
+        data.changed(ref)
+        assertNull(shown().second)
+        // The reason of the first try can come late, when the second one is on its way.
+        phone.db.execSQL("UPDATE sms SET type = 4")
+        data.syncer.syncIds(Source.SMS, listOf(ref.id))
+        data.changed(ref, error = SendError.AIRPLANE_MODE)
+        assertEquals(DeliveryState.SENDING to null, shown())
     }
 
     @Test fun f08_whenTheVisibleCopyGoesAnotherIsShown() = test {

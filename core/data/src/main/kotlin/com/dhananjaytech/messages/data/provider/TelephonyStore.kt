@@ -12,6 +12,7 @@ import com.dhananjaytech.messages.data.db.Source
 import com.dhananjaytech.messages.data.waitingText
 import com.dhananjaytech.messages.model.DeliveryState
 import com.dhananjaytech.messages.model.MessagePart
+import com.dhananjaytech.messages.model.RcsRecord
 import java.nio.charset.Charset
 import java.security.MessageDigest
 
@@ -27,6 +28,8 @@ class RawMessage(
     val waiting: String? = null,
     /** To and Cc can include the phone itself. */
     val recipients: List<String> = emptyList(),
+    /** Address and words as Android has them, also where others are shown. The fingerprint is made of these. */
+    val from: String = address, val words: String = body.ifEmpty { subject.orEmpty() },
 )
 
 /** Names one stored message. The time is part of it: Android gives the id of a deleted message to a new one. */
@@ -78,14 +81,15 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
 
     /** The other side of a message that cannot be read, where Android still tells it. */
     fun senderOf(source: Int, id: Long): String? = try {
-        (if (source == Source.SMS) query(SMS, arrayOf("address"), "_id = $id").all { it.getString(0) }.firstOrNull() else addresses(id)[ADDR_FROM]?.firstOrNull())?.takeIf { it.isNotBlank() }
+        (if (source == Source.SMS) query(SMS, arrayOf("address"), "_id = $id").all { it.getString(0) }.firstOrNull() else addresses(id)[ADDR_FROM]?.let(RcsAddress::people)?.firstOrNull())?.takeIf { it.isNotBlank() }
     } catch (_: StoreUnavailable) { null }
 
     private fun readSms(ids: List<Long>): List<RawMessage> = query(SMS, SMS_ALL, "type != 3 AND _id IN (${ids.joinToString(",")})").all { c ->
         val type = c.getInt(5)
         RawMessage(
-            Source.SMS, c.getLong(0), c.getLong(3), c.getString(7).orEmpty(), c.getString(8).orEmpty(), c.getString(9)?.takeIf { it.isNotBlank() },
+            Source.SMS, c.getLong(0), c.getLong(3), c.getString(7).orEmpty(), RcsRecord.without(c.getString(8).orEmpty()), words(c.getString(9)),
             c.getLong(1), c.getLong(2), type != 1, smsState(type, c.getIntOr(6, -1)), sim(c, 10), c.getInt(4) != 0 || type != 1, emptyList(),
+            words = c.getString(8).orEmpty().ifEmpty { c.getString(9)?.takeIf { it.isNotBlank() }.orEmpty() },
         )
     }
 
@@ -104,13 +108,17 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
                 changed += id
                 return@all null
             }
-            val addresses = addresses(id)
+            val all = addresses(id)
+            val addresses = all.mapValues { (_, list) -> RcsAddress.people(list) }
+            val from = if (box == 1) ADDR_FROM else ADDR_TO
+            val subject = if (waiting == null) subject(c.getString(10), c.getIntOr(11, 0)) else null
             val own = if (waiting == null || c.getInt(9) == DEFERRED) parts[id].orEmpty() else emptyList()
             RawMessage(
-                Source.MMS, id, c.getLong(3), addresses[if (box == 1) ADDR_FROM else ADDR_TO]?.firstOrNull().orEmpty(),
-                own.mapNotNull { it.text }.joinToString("\n"), if (waiting == null) subject(c.getString(10), c.getIntOr(11, 0)) else null,
+                Source.MMS, id, c.getLong(3), addresses[from]?.firstOrNull().orEmpty(),
+                own.mapNotNull { it.shown }.joinToString("\n"), if (words(c.getString(10)) == null) null else words(subject), // in another charset a record looks like words
                 c.getLong(1) * 1000, c.getLong(2) * 1000, box != 1, mmsState(box, c.getInt(9)), sim(c, 12), c.getInt(4) != 0 || box != 1, own.mapNotNull { it.file }, waiting,
-                addresses[ADDR_TO].orEmpty() + addresses[ADDR_CC].orEmpty(),
+                (all[ADDR_TO].orEmpty() + all[ADDR_CC].orEmpty()).filterNot(RcsAddress::isGroup),
+                all[from]?.firstOrNull().orEmpty(), own.mapNotNull { it.text }.joinToString("\n").ifEmpty { subject.orEmpty() },
             )
         }.filterNotNull()
         return if (retry && changed.isNotEmpty()) rows + readMms(changed, retry = false) else rows
@@ -121,7 +129,10 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         return waitingText(WaitingJson(c.getLong(7).takeIf { it > 0 }, c.getLong(8).takeIf { it > 0 }?.let { it * 1000 }))
     }
 
-    private class Part(val text: String?, val file: MessagePart?)
+    private class Part(val text: String?, val file: MessagePart?) {
+        /** [text] without the record of Google Messages. */
+        val shown = text?.let { all -> RcsRecord.without(all).takeIf { it.isNotEmpty() || all.isEmpty() } }
+    }
 
     private fun part(c: Rows): Part {
         val id = c.getLong(0)
@@ -149,7 +160,7 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         return query(Uri.parse("content://mms-sms/conversations?simple=true"), arrayOf("_id", "recipient_ids"), null)
             .all { c ->
                 val people = c.getString(1).orEmpty().split(' ').filter { it.isNotBlank() }.map { addresses[it].orEmpty() }
-                c.getLong(0) to people.takeIf { it.none(String::isBlank) }.orEmpty()
+                c.getLong(0) to RcsAddress.members(people.takeIf { it.none(String::isBlank) }.orEmpty())
             }.toMap()
     }
 
@@ -279,6 +290,9 @@ class TelephonyStore(context: Context, val access: SmsAccess) {
         val decoded = String(raw.toByteArray(Charsets.ISO_8859_1), name)
         return if ('\uFFFD' in decoded) raw else decoded
     }
+
+    /** A subject that says something. */
+    private fun words(subject: String?): String? = subject?.let(RcsRecord::without)?.takeIf { it.isNotBlank() }
 
     companion object {
         val SMS: Uri = Uri.parse("content://sms")

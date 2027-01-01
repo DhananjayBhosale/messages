@@ -41,6 +41,7 @@ import com.dhananjaytech.messages.model.IndexState
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.SavedCorrection
+import com.dhananjaytech.messages.model.SendError
 import com.dhananjaytech.messages.model.SystemRepository
 import com.dhananjaytech.messages.model.SystemState
 import com.dhananjaytech.messages.model.UndoKind
@@ -50,6 +51,7 @@ import com.dhananjaytech.messages.telephony.Store
 import com.dhananjaytech.messages.telephony.StoredRef
 import com.dhananjaytech.messages.telephony.Telephony
 import com.dhananjaytech.messages.telephony.TelephonyPorts
+import com.dhananjaytech.messages.telephony.notify.unknownSender
 import com.dhananjaytech.messages.telephony.receive.IncomingSms
 import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
@@ -92,7 +94,7 @@ internal suspend fun realGraph(app: Application): AppGraph {
 private const val ROWS_WAIT = 3_000L
 
 /** Made once for the process, at the first use and only after the phone was unlocked. See [HostApplication]. */
-internal class RealParts(app: Application) {
+internal class RealParts(private val app: Application) {
     // Only the kind of error: a message text must never reach the log.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Log.e("Messages", "background work failed: ${e.javaClass.name}") })
     private val clock: AppClock = object : AppClock {
@@ -125,8 +127,9 @@ internal class RealParts(app: Application) {
         override val waiting = flow { emitAll(telephony.waitingMms.map { all -> all.filterKeys { it.store == Store.MMS }.mapKeys { it.key.id } }) }
         override suspend fun download(mmsId: Long) = telephony.download(StoredRef(Store.MMS, mmsId))
     }
-    val data: DataLayer = standIn?.let { DataLayer(it.context, intel, clock, scope, outbox, access = it.access, uptime = { Uptime.of(app) }, mms = mms, model = model) }
-        ?: DataLayer(app, intel, clock, scope, outbox = outbox, mms = mms, model = model)
+    val data: DataLayer = standIn?.let { DataLayer(it.context, intel, clock, scope, outbox, access = it.access, uptime = { Uptime.of(app) }, mms = mms, model = model, unknownSender = ::nobody) }
+        ?: DataLayer(app, intel, clock, scope, outbox = outbox, mms = mms, model = model, unknownSender = ::nobody)
+    private fun nobody() = unknownSender(app, data.settings.settings.value.language)
     private val phone = PhoneMark(app, data.settings)
 
     /** The settings are read, and SIM choices of another phone are out of them. Nothing is sent or shown before this. */
@@ -228,7 +231,7 @@ internal class Ports(private val data: DataLayer, override val model: ModelReade
     private suspend fun previewed(sms: IncomingSms, at: Long, reading: ModelReading?): Arrival? =
         data.preview(sms.address, sms.body, sms.subject, at, if (sms.sentAt > 0) sms.sentAt else at, sms.sub, reading)?.toStored()
     private fun DataLayer.Arrived.toStored() = Arrival(conversation, message)
-    override suspend fun changed(ref: StoredRef, was: StoredRef?) { data.changed(ref.toData(), was?.toData()) }
+    override suspend fun changed(ref: StoredRef, was: StoredRef?, error: SendError?) { data.changed(ref.toData(), was?.toData(), error) }
     // "90000 00001" is no number of a SIM from another country; the chat knows which country was meant.
     override fun filedAs(chat: ConversationId): List<String> = Senders.filedAs(chat.value)
     override fun messageId(ref: StoredRef): MessageId = data.messageId(ref.toData())
@@ -247,7 +250,8 @@ internal class Ports(private val data: DataLayer, override val model: ModelReade
     override fun draft(id: ConversationId): Flow<Draft?> = data.drafts.draft(id)
     override suspend fun saveDraft(id: ConversationId, draft: Draft?) { data.drafts.save(id, draft) }
     override suspend fun draftFiles() = data.drafts.files()
-    override fun offerSendUndo(windowMs: Long, undo: suspend () -> Unit) { data.undo.offer(UndoKind.SEND, 1, windowMs) { undo() } }
+    override fun offerSendUndo(chat: ConversationId, windowMs: Long, undo: suspend () -> Unit) { data.undo.offer(UndoKind.SEND, 1, windowMs, chat = chat) { undo() } }
+    override fun withdrawSendUndo() = data.undo.dismissSend()
 }
 
 /** Role, permissions and health come from telephony; the state of the index from data. */
@@ -303,7 +307,7 @@ internal class BackupData(private val user: UserData) : AppDataStore {
     override suspend fun chats(include: Set<ConversationId>): List<ChatState> =
         user.chats(include).map { ChatState(it.id, it.participants, it.groupKey, it.category, it.pinned, it.muted, it.archived, it.blocked) }
 
-    override suspend fun mergeChats(chats: List<ChatState>): Map<ConversationId, ConversationId> =
+    override suspend fun mergeChats(chats: List<ChatState>): Map<ConversationId, Set<ConversationId>> =
         user.keepChats(chats.map { UserData.Chat(it.id, it.participants, it.groupKey, it.category, it.pinned, it.muted, it.archived, it.blocked) })
 
     override suspend fun reminders(): List<LinkedReminder> = user.reminders().map { LinkedReminder(it.reminder, it.source?.toBackup(), it.paidBy?.toBackup()) }

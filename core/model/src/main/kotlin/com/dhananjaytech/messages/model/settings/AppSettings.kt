@@ -1,5 +1,6 @@
 package com.dhananjaytech.messages.model.settings
 
+import com.dhananjaytech.messages.model.Category
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.SimId
@@ -51,6 +52,7 @@ data class AppSettings(
             replyWith = if (sims.replyWith.rule == SimRule.FIXED) SimSettings().replyWith else sims.replyWith.copy(simId = null),
             newMessagesWith = if (sims.newMessagesWith.rule == SimRule.FIXED) SimSettings().newMessagesWith else sims.newMessagesWith.copy(simId = null),
         ),
+        notifications = notifications.copy(simSounds = emptyMap()),
         chats = chats.mapValues { it.value.copy(simId = null) }.filterValues { it != ChatOverrides() },
         phoneId = phoneId,
     )
@@ -71,7 +73,13 @@ data class TabSettings(
     val bottomBar: List<BottomTab> = BottomTab.entries,
     /** A category tab with its own row size. A tab that is not in the map uses `look.density`. */
     val density: Map<CategoryId, ListDensity> = emptyMap(),
-)
+    /** Categories that the user keeps out of "All". Read it with [leftOutOfAll]. */
+    val outOfAll: Set<CategoryId> = emptySet(),
+) {
+    /** Only a category with a tab of its own on the screen: the messages of any other could not be found any more. */
+    fun leftOutOfAll(tabs: List<Category>): Set<CategoryId> =
+        if (outOfAll.isEmpty()) outOfAll else tabs.filter { !it.hidden && it.id != CategoryId.ALL && it.id != CategoryId.SPAM && it.id in outOfAll }.mapTo(LinkedHashSet()) { it.id }
+}
 
 @Serializable
 enum class NotifyMode { SOUND, SILENT, NONE }
@@ -82,6 +90,19 @@ enum class NotificationButton { COPY_CODE, MARK_READ, REPLY, DELETE, PAID, ARCHI
 @Serializable
 enum class LockScreenText { ALL, HIDE_CODES, HIDE_ALL }
 
+/**
+ * How a notification vibrates: pause, on, pause, on, in milliseconds. A channel of Android keeps its pattern for ever, so
+ * another pattern needs another name here.
+ */
+@Serializable
+enum class Vibration(vararg pattern: Long) {
+    /** The phone's own pattern. These times are only for trying it out. */
+    DEFAULT(0, 250, 250, 250), SHORT(0, 100), LONG(0, 2_500), DOUBLE(0, 700, 300, 700), PULSE(0, 120, 100, 120, 100, 120, 100, 120, 100, 120, 100, 120), OFF;
+
+    private val times = pattern
+    val pattern: LongArray get() = times.copyOf()
+}
+
 @Serializable
 data class NotificationSettings(
     /** A category that is not in the map uses SOUND. */
@@ -90,11 +111,26 @@ data class NotificationSettings(
     val buttons: List<NotificationButton> = listOf(NotificationButton.COPY_CODE, NotificationButton.MARK_READ, NotificationButton.REPLY),
     val lockScreen: LockScreenText = LockScreenText.ALL,
     val vibrate: Boolean = true,
+    /** The sound of all notifications, as a URI string. Null = the phone's. Sounds count in this order: the chat's own, [codeSound], [simSounds], this one. */
+    val sound: String? = null,
+    /** The sound of codes. */
+    val codeSound: String? = null,
+    /** The sound of the messages on one SIM. Key: `SimId.value`. */
+    val simSounds: Map<Int, String> = emptyMap(),
+    /** Read [vibrationOf]. MONEY and OTP are for themselves; ALL is for every other category. */
+    val vibrations: Map<CategoryId, Vibration> = emptyMap(),
     /** Show the message text in the notification. */
     val preview: Boolean = true,
     /** No sound and no vibration during [QuietNight]. Codes, Personal and scam warnings still ring. */
     val quietAtNight: Boolean = false,
 ) {
+    /** Payments in Health and Food vibrate like those in Transactions. */
+    fun vibrationOf(id: CategoryId): Vibration = when (id) {
+        CategoryId.OTP -> vibrations[id]
+        CategoryId.MONEY, CategoryId.HEALTH, CategoryId.FOOD -> vibrations[CategoryId.MONEY]
+        else -> vibrations[CategoryId.ALL]
+    } ?: Vibration.DEFAULT
+
     /** Health and Food hold payments that came from Transactions, so they sound like it until the user chooses for them. */
     fun modeOf(id: CategoryId): NotifyMode = categories[id] ?: categories[CategoryId.MONEY].takeIf { id == CategoryId.HEALTH || id == CategoryId.FOOD } ?: NotifyMode.SOUND
 }
@@ -283,7 +319,7 @@ data class LanguageSettings(
 
 @Serializable
 data class DeveloperSettings(
-    /** Shows the Developer Options row in Settings. */
+    /** Shows the Developer Settings row in Settings. */
     val shown: Boolean = true,
     /** Show how sure the reading engine was, next to "Why is this here?". */
     val showConfidence: Boolean = false,

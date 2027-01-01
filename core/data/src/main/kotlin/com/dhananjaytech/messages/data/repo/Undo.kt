@@ -16,6 +16,7 @@ import com.dhananjaytech.messages.data.provider.StoreRef
 import com.dhananjaytech.messages.data.provider.StoreUnavailable
 import com.dhananjaytech.messages.data.provider.TelephonyStore
 import com.dhananjaytech.messages.model.AppClock
+import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.PendingUndo
 import com.dhananjaytech.messages.model.UndoKind
 import com.dhananjaytech.messages.model.UndoRepository
@@ -44,17 +45,24 @@ class UndoCenter(private val clock: AppClock, private val scope: CoroutineScope)
     override val pending: StateFlow<PendingUndo?> = current
 
     /** [rows] = messages in the bin that this undo brings back; they are not deleted for good while it is possible. */
-    @Synchronized fun offer(kind: UndoKind, count: Int, windowMs: Long = WINDOW, rows: Set<Long> = emptySet(), revert: suspend () -> Unit) {
+    @Synchronized fun offer(kind: UndoKind, count: Int, windowMs: Long = WINDOW, rows: Set<Long> = emptySet(), chat: ConversationId? = null, revert: suspend () -> Unit) {
         if (count <= 0) return
-        val shown = PendingUndo(nextId++, kind, count, clock.now() + windowMs, shownByScreen = kind in ownScreens)
+        val shown = PendingUndo(nextId++, kind, count, clock.now() + windowMs, shownByScreen = chat != null && chat in ownPages, chat = chat)
         offer = Offer(shown, rows, revert)
         current.value = shown
         timer?.cancel()
         timer = scope.launch { delay(windowMs); dismiss(shown.id) }
     }
 
-    private val ownScreens = HashSet<UndoKind>()
-    @Synchronized override fun showsItself(kind: UndoKind, on: Boolean) { if (on) ownScreens += kind else ownScreens -= kind }
+    /** A list: while one page of a chat goes and another one of it comes, it is there twice. */
+    private val ownPages = ArrayList<ConversationId>()
+    @Synchronized override fun showsItself(chat: ConversationId, on: Boolean) {
+        if (on) ownPages += chat else ownPages -= chat
+        current.value = current.value?.let { if (it.chat == chat) it.copy(shownByScreen = chat in ownPages) else it }
+    }
+
+    /** The send was taken back in another way. */
+    fun dismissSend() { current.value?.takeIf { it.kind == UndoKind.SEND }?.let { dismiss(it.id) } }
 
     /** Pressed in time is pressed: it goes on to the end, also when the screen that asked for it closes. */
     override suspend fun undo(id: Long) {

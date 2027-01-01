@@ -60,6 +60,7 @@ internal fun FakeDb.list(filter: ConversationFilter): List<Conversation> {
         .map { view(it, bin) }
         .filter { it.last != null || (!bin && it.draft != null) }
         .filter { if (filter.category == null || filter.category == CategoryId.ALL) filter.folder != Folder.INBOX || it.category != CategoryId.SPAM else it.category == filter.category }
+        .filter { filter.category != null && filter.category != CategoryId.ALL || filter.folder != Folder.INBOX || it.pinned || it.category !in filter.without }
         .filter { filter.sim.matches(it.last) }
         .filter { !filter.unreadOnly || it.unreadCount > 0 }
         .filter { !filter.peopleOnly || it.kind != ConversationKind.COMPANY }

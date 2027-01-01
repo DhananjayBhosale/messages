@@ -56,7 +56,3 @@ internal fun groupCode(code: String, grouping: CodeGrouping = CodeGrouping.AUTO)
     }
     return code.chunked(size).joinToString(" ")
 }
-
-/** A 10-digit PNR as the railway prints it: 000 0000 123. */
-internal fun groupReference(reference: String): String =
-    if (reference.length == 10 && reference.all(Char::isDigit)) "${reference.take(3)} ${reference.substring(3, 7)} ${reference.takeLast(3)}" else reference

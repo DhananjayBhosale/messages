@@ -1,6 +1,7 @@
 package com.dhananjaytech.messages.data.index
 
 import com.dhananjaytech.messages.data.db.SortInput
+import com.dhananjaytech.messages.data.provider.RcsAddress
 import com.dhananjaytech.messages.data.whyText
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.intel.MessageKind
@@ -113,7 +114,7 @@ class Prepared(val rule: SortRule, keyOf: (String) -> String) {
     fun matches(m: SortInput, base: String): Boolean {
         if (m.outgoing || rule.conditions.isEmpty()) return false
         fun test(i: Int): Boolean = when (val c = rule.conditions[i]) {
-            is RuleCondition.SenderIs -> m.chat in keys[i]!!
+            is RuleCondition.SenderIs -> m.chat in keys[i]!! || c.key == Senders.mail(m.address)
             is RuleCondition.SenderContains -> c.text.isNotBlank() && m.address.contains(c.text.trim(), ignoreCase = true)
             is RuleCondition.BodyContains -> words[i]?.containsMatchIn(m.body) ?: (c.text.isNotBlank() && m.body.contains(c.text.trim(), ignoreCase = true))
             is RuleCondition.KindIs -> m.kind == c.kind.name
@@ -127,7 +128,8 @@ class Prepared(val rule: SortRule, keyOf: (String) -> String) {
 private class BlockMatcher(val rule: BlockRule, keyOf: (String) -> String) {
     private val value = rule.value.trim()
     val bySender = rule.kind == BlockKind.NUMBER || rule.kind == BlockKind.SENDER_ID
-    private val key = if (bySender) keyOf(value) else null
+    /** One RCS address of a company is not the company: its texts still come. */
+    private val key = if (bySender && RcsAddress.company(value) == null) keyOf(value) else null
     /** "*" stands for any text and "?" for one character. No regular expressions: a bad one could hang the app. */
     private val pattern = if (rule.kind == BlockKind.PATTERN) glob(value) else null
     /** "140*" is written as people dial it, and the number arrives as "+91140…". Tested against the chat key, which has the country. */

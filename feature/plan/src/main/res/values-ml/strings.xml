@@ -71,8 +71,8 @@
     <string name="plan_any_time">ഏത് സമയത്തും</string>
     <string name="plan_day_earlier">ഒരു ദിവസം നേരത്തേ</string>
     <string name="plan_day_later">ഒരു ദിവസം കഴിഞ്ഞ്</string>
-    <string name="plan_choose_date">തീയതി തിരഞ്ഞെടുക്കുക</string>
     <string name="plan_alert">അലർട്ട്</string>
+    <string name="plan_alert_none">ഒന്നുമില്ല</string>
     <plurals name="plan_days_before">
         <item quantity="one">%1$d ദിവസം മുമ്പ്</item>
         <item quantity="other">%1$d ദിവസം മുമ്പ്</item>

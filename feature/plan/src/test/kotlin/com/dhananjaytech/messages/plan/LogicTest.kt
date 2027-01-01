@@ -100,6 +100,17 @@ class LogicTest {
         assertEquals(listOf("loose"), undated.map { it.id.value })
     }
 
+    @Test fun aPinnedParcelStandsBeforeWhatIsLate() {
+        val late = open.first { it.id.value == "r1" }.copy(id = ReminderId("late"), at = FakeData.dec(20))
+        val lamp = open.first { it.id.value == "r6" }
+        val pins = listOf(lamp.copy(id = ReminderId("old"), at = FakeData.dec(1), doneByHand = true), lamp.copy(id = ReminderId("no day"), at = null, doneByHand = true), lamp.copy(id = ReminderId("later"), at = FakeData.dec(30), doneByHand = true))
+        val (days, undated) = agenda(open + late + pins, today, zone)
+        assertEquals(listOf("no day", "old", "later", "late", "r6"), days.first { it.date == today }.items.map { it.id.value })
+        assertTrue(undated.isEmpty())
+        val (left, _) = agenda(open + late + pins.drop(1), today, zone)
+        assertEquals("until its farewell is over", days, Agenda(today, left, emptyList()).keeping(pins.take(1), zone).days)
+    }
+
     @Test fun everyCardHasARowAndEveryDayABeginning() {
         val late = List(3) { open.first().copy(id = ReminderId("late$it"), at = FakeData.dec(20) + it) }
         val loose = late[0].copy(id = ReminderId("loose"), at = null)

@@ -10,26 +10,38 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.dhananjaytech.messages.design.component.MenuFinger
 import com.dhananjaytech.messages.design.theme.AppTheme
+
+/** So far the finger goes from where it held before it can choose in the menu: more than a finger that only trembles. */
+private val Clear = 24.dp
 
 /** Tap and hold for a bubble. The hold is seen before the links inside the text, so it works on a link too. */
 @Composable
-internal fun Modifier.touch(tapLabel: String, holdLabel: String, onTap: () -> Unit, onHold: () -> Unit): Modifier {
+internal fun Modifier.touch(tapLabel: String, holdLabel: String, finger: MenuFinger, onTap: () -> Unit, onHold: () -> Unit): Modifier {
     val hold by rememberUpdatedState(onHold)
     val haptics = AppTheme.haptics
     val source = remember { MutableInteractionSource() }
+    val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
     fun held() {
         haptics.hold()
         hold()
     }
     return this
-        .pointerInput(Unit) {
+        .onPlaced { place[0] = it }
+        .pointerInput(finger) {
+            fun PointerInputChange.inRoot() = place[0]?.takeIf { it.isAttached }?.localToRoot(position) ?: Offset.Unspecified
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val stayed = try {
@@ -47,11 +59,23 @@ internal fun Modifier.touch(tapLabel: String, holdLabel: String, onTap: () -> Un
                 }
                 if (!stayed) return@awaitEachGesture
                 held()
+                finger.begin(down.inRoot())
                 // The rest of this touch belongs to the menu, not to a link or the list.
-                do {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    event.changes.forEach { it.consume() }
-                } while (event.changes.any { it.pressed })
+                try {
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val own = event.changes.singleOrNull()?.takeIf { it.id == down.id && !it.isConsumed }
+                        when {
+                            // A touch that the system took away chooses nothing.
+                            own == null -> finger.end()
+                            own.pressed -> if (finger.move(own.inRoot(), Clear.toPx())) haptics.tick()
+                            else -> finger.lift(own.inRoot())
+                        }
+                        event.changes.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
+                } finally {
+                    finger.end()
+                }
             }
         }
         .clickable(source, indication = null, onClickLabel = tapLabel, onClick = onTap)

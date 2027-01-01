@@ -38,6 +38,9 @@ internal fun Context.speaking(language: LanguageSettings): Context {
     return createConfigurationContext(Configuration(resources.configuration).apply { setLocales(LocaleList(*locales)) })
 }
 
+/** The name of a chat when nobody knows who writes. */
+fun unknownSender(context: Context, language: LanguageSettings): String = context.speaking(language).getString(R.string.tel_unknown_sender)
+
 /** Short limits, so that a long row of digits in a hostile message costs no time. */
 private const val NUMBER = """\p{Nd}(?:,?\p{Nd}){0,30}(?:\.\p{Nd}{1,4})?(?:\s{0,3}(?:lakhs?|lacs?|crores?|cr|k)(?!\p{L}))?"""
 

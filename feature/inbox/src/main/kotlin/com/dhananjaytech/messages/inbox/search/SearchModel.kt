@@ -10,6 +10,7 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import androidx.paging.filter
 import androidx.paging.map
+import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.icon.icon
 import com.dhananjaytech.messages.design.phone.SafeWrites
 import com.dhananjaytech.messages.inbox.common.PlaceCounts
@@ -32,6 +33,7 @@ import com.dhananjaytech.messages.model.ConversationAction
 import com.dhananjaytech.messages.model.ConversationFilter
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.ConversationKind
+import com.dhananjaytech.messages.model.DeliveryState
 import com.dhananjaytech.messages.model.Folder
 import com.dhananjaytech.messages.model.MessageAction
 import com.dhananjaytech.messages.model.MessageId
@@ -142,11 +144,14 @@ internal class SearchModel(private val graph: AppGraph, val inChat: Conversation
         val marks = if (shown == message.body) hit.matches else query.split(' ').filter { it.isNotBlank() }.flatMap { word ->
             Regex(Regex.escape(word), RegexOption.IGNORE_CASE).findAll(shown).map { it.range }
         }
-        val (text, matches) = excerpt(shown, marks)
+        val (found, places) = excerpt(shown, marks)
+        // As in the row on Home: it was not sent yet.
+        val lead = if (message.state == DeliveryState.SCHEDULED) m.words.get(DesignR.string.common_scheduled_list) + ": " else ""
+        val text = lead + found
         return HitUi(
-            hit.message.id, hit.message.conversationId, row.title, row.picture, text, matches, row.time, row.sim, hit.message.starred,
+            hit.message.id, hit.message.conversationId, row.title, row.picture, text, places.map { it.first + lead.length..it.last + lead.length }, row.time, row.sim, hit.message.starred,
             listOf(row.title, text, m.words.spokenTime(hit.message.at, m.today)).joinToString(", "),
-            hit.message.isMoney, if (m.prefs.moneyLock) excerpt(m.plain(safe, message.insight?.detail, hideAmounts = true), emptyList()).first else null, row.simName, hit.message.hasCode,
+            hit.message.isMoney, if (m.prefs.moneyLock) lead + excerpt(m.plain(safe, message.insight?.detail, hideAmounts = true), emptyList()).first else null, row.simName, hit.message.hasCode,
         )
     }
 

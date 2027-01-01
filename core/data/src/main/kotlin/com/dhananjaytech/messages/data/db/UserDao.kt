@@ -57,9 +57,8 @@ interface UserDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putContacts(rows: List<ContactRow>)
     @Query("SELECT * FROM contact") suspend fun contacts(): List<ContactRow>
+    @Query("SELECT * FROM contact") fun watchContacts(): Flow<List<ContactRow>>
     @Query("DELETE FROM contact WHERE `key` IN (:keys)") suspend fun removeContacts(keys: List<String>)
-    @Query("SELECT * FROM contact WHERE searchName LIKE :start || '%' OR searchName LIKE '% ' || :start || '%' OR (:digits != '' AND `key` LIKE '%' || :digits || '%') ORDER BY name LIMIT :limit")
-    suspend fun searchContacts(start: String, digits: String, limit: Int): List<ContactRow>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(row: RecentSearchRow)
     @Query("SELECT text FROM recent_search ORDER BY at DESC LIMIT 10") fun recentSearches(): Flow<List<String>>

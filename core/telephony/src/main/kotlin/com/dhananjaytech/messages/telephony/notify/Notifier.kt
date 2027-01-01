@@ -33,11 +33,13 @@ import com.dhananjaytech.messages.model.ConversationKind
 import com.dhananjaytech.messages.model.DeepLink
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.MessageId
+import com.dhananjaytech.messages.model.RcsRecord
 import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.SendError
 import com.dhananjaytech.messages.model.Sim
+import com.dhananjaytech.messages.model.SimId
 import com.dhananjaytech.messages.model.hasCode
 import com.dhananjaytech.messages.model.mayHoldCode
 import com.dhananjaytech.messages.model.plainForCodes
@@ -103,6 +105,7 @@ class Notifier(
 ) : ArrivalNotifier {
     private val manager get() = context.getSystemService(NotificationManager::class.java)
     private val sound = SoundRules(now)
+    private val sounds = Sounds(context)
 
     override fun lost() = lostMessage(context)
 
@@ -126,7 +129,7 @@ class Notifier(
             hideText = true, night = isNight(all) && !isPhoneNumber(entry.sms.address), unsure = unknown,
         )
         // Nobody knows yet whether it is a payment, and a payment shows none of its words while amounts are hidden.
-        val hideMoney = Plan.hidesMoney(all) && mayBePayment(entry.sms.address, entry.sms.body)
+        val hideMoney = Plan.hidesMoney(all) && mayBePayment(entry.sms.address, entry.text)
         if (chat == null) {
             // The sender may be blocked or silent. And also where the index says "new": a hidden chat that was emptied is not
             // in it any more, so no such message shows its text while something is hidden.
@@ -145,12 +148,13 @@ class Notifier(
     private fun isNight(all: AppSettings) = all.notifications.quietAtNight && QuietNight.covers(Instant.ofEpochMilli(now()).atZone(zone()).hour)
 
     /** The own channel of this chat when it has one: its sound is the one that is heard. */
-    private fun firstChannel(chat: Conversation?, all: AppSettings, words: Words): String {
+    private fun firstChannel(chat: Conversation?, sub: Int, all: AppSettings, words: Words): String {
+        val sim = SimId(sub)
         if (chat != null) {
-            val key = Plan.ofChat(all, chat) ?: ChannelKey.OfCategory(chat.category, Plan.mode(all, chat))
+            val key = Plan.ofChat(all, chat, sim) ?: Plan.ofCategory(all, chat.category, Plan.mode(all, chat), sim)
             return channel(key, chat, all, words) { shortcut(chat) }
         }
-        return channels.ensure(ChannelKey.New, null, all.notifications.vibrate, words.context)
+        return channels.ensure(Plan.unsorted(all, sim), null, all.notifications.vibrate, words.context)
     }
 
     override suspend fun plain(entry: Entry): Boolean {
@@ -204,13 +208,13 @@ class Notifier(
         val tag = plainTag(entry)
         val sender = place.chat?.title ?: sender(entry, words)
         val lockScreen = all.notifications.lockScreen
-        val hasCode = holdsCode(entry.sms.body)
+        val hasCode = holdsCode(entry.text)
         val silent = place.silent || (place.chat == null || place.chat.isOneOfSeveral()) && channels.hasQuietOverride()
         // A code or an offer from a company: nobody knows yet. If it may ring at night, it rings when it is sorted.
         val quieted = !silent && !place.night && sound.quiet(entry.sms.address, urgent = entry.sms.flash)
-        val channel = firstChannel(place.chat, all, words)
+        val channel = firstChannel(place.chat, entry.sms.sub, all, words)
         fun version(title: String, showText: Boolean): NotificationCompat.Builder {
-            val text = entry.sms.body.takeIf { showText && it.isNotBlank() }
+            val text = entry.text.takeIf { showText && it.isNotBlank() }
                 ?: words.context.getString(if (showText && entry.kind == IncomingKind.MMS) R.string.tel_picture_message else R.string.tel_new_message)
             return base(channel, words)
                 .setContentTitle(title)
@@ -218,10 +222,10 @@ class Notifier(
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setWhen(entry.receivedAt)
                 .setContentIntent(OpenIntent.pending(context, OpenIntent.list(context)))
-                .setPublicVersion(redacted(channels.ensure(ChannelKey.New, null, all.notifications.vibrate, words.context), all, words, null))
+                .setPublicVersion(redacted(channels.ensure(Plan.unsorted(all), null, all.notifications.vibrate, words.context), all, words, null))
                 .addExtras(extras(place.chat?.id?.takeUnless { entry.kind == IncomingKind.MMS }, listOfNotNull(refOf(entry)), Face.CHAT))
                 .addExtras(Bundle().apply { putBoolean(RANG, !silent); putBoolean(QUIETED, quieted); putBoolean(NIGHT, place.night); putBoolean(UNSURE, place.unsure) })
-                .apply { if (showText) addExtras(cover(place.chat?.takeIf { !it.isOneOfSeveral() }?.id?.value ?: UNKNOWN, money = mayBePayment(entry.sms.address, entry.sms.body), code = hasCode)) }
+                .apply { if (showText) addExtras(cover(place.chat?.takeIf { !it.isOneOfSeveral() }?.id?.value ?: UNKNOWN, money = mayBePayment(entry.sms.address, entry.text), code = hasCode)) }
         }
         val full = version(sender, showText = !place.hideText)
         val hideOnLock = lockScreen == LockScreenText.HIDE_ALL || lockScreen == LockScreenText.HIDE_CODES && hasCode
@@ -253,7 +257,7 @@ class Notifier(
         val rang = before?.notification?.extras?.getBoolean(UNSURE) == false
         val words = words(all)
         val press = ButtonPress(Button.DOWNLOAD, tag, refs = listOf(StoredRef(Store.MMS, storeId)))
-        val channel = firstChannel(place.chat, all, words)
+        val channel = firstChannel(place.chat, entry.sms.sub, all, words)
         fun version(title: String, text: Int) = base(channel, words)
             .setContentTitle(title)
             .setContentText(words.context.getString(text))
@@ -948,8 +952,9 @@ class Notifier(
 
     /** The self-test. The caller looks with [isShown] whether Android really shows it. */
     suspend fun test(): String {
-        val words = words(settingsNow())
-        val channel = channels.ensure(ChannelKey.New, null, settingsNow().notifications.vibrate, words.context)
+        val all = settingsNow()
+        val words = words(all)
+        val channel = channels.ensure(Plan.unsorted(all), null, all.notifications.vibrate, words.context)
         post(TEST, base(channel, words).setContentTitle(words.context.getString(R.string.tel_test_title)).setContentText(words.context.getString(R.string.tel_test_text)).setTimeoutAfter(TEST_STAYS))
         return channel
     }
@@ -1136,7 +1141,7 @@ class Notifier(
             // After a restart of the app nobody may hold those banners any more. The job, if there is one, takes the code back in 3 seconds.
             active().forEach { sendHome(it, all) }
         } finally {
-            channels.sync(all, categories, context.speaking(all.language), active().flatMap { listOf(it.notification.channelId, it.notification.ownChannel()) }.toSet(), nameOf)
+            channels.sync(sounds.present(all), categories, context.speaking(all.language), active().flatMap { listOf(it.notification.channelId, it.notification.ownChannel()) }.toSet(), nameOf)
         }
     }
 
@@ -1206,7 +1211,7 @@ class Notifier(
     /** Android draws the group itself; it only needs one entry that stands for it. */
     private fun summary(group: String, plan: Plan, all: AppSettings, words: Words) {
         if (active(GROUP + group) != null) return
-        val channel = if (plan.channel is ChannelKey.OfChat) channels.ensure(ChannelKey.New, null, all.notifications.vibrate, words.context) else channels.ensure(plan.channel, null, all.notifications.vibrate, words.context)
+        val channel = if (plan.channel is ChannelKey.OfChat) channels.ensure(Plan.unsorted(all), null, all.notifications.vibrate, words.context) else channels.ensure(plan.channel, null, all.notifications.vibrate, words.context)
         // Android gives the whole group the place of its lowest entry.
         hand(GROUP + group, base(channel, words).setPriority(if (group.startsWith(STICKY_CODE)) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH).setContentTitle(words.context.getString(R.string.tel_channel_new)).setGroup(group).setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).setSilent(true).setNumber(0))
     }
@@ -1217,14 +1222,14 @@ class Notifier(
             // Each alone: Android gives a group the place of its lowest entry, also when that is an old code.
             all.otp.sticky && plan.face == Face.CODE -> STICKY_CODE + tag
             key is ChannelKey.OfCategory -> key.id.value
-            key is ChannelKey.OfChat || key == ChannelKey.New -> "chats"
+            key is ChannelKey.OfChat || key is ChannelKey.New -> "chats"
             key == ChannelKey.Scam -> "scam"
             else -> "other"
         }
     }
 
     private fun channel(key: ChannelKey, chat: Conversation, all: AppSettings, words: Words, shortcut: () -> String?): String =
-        channels.ensure(key, chat.title.takeIf { key is ChannelKey.OfChat }, all.notifications.vibrate, words.context) { if (chat.kind != ConversationKind.COMPANY) shortcut() else null }
+        channels.ensure(key, chat.title.takeIf { key is ChannelKey.OfChat }, all.notifications.vibrate, words.context, Plan.unsorted(all)) { if (chat.kind != ConversationKind.COMPANY) shortcut() else null }
 
     private fun base(channel: String, words: Words) = NotificationCompat.Builder(context, channel)
         .setSmallIcon(R.drawable.tel_ic_message)
@@ -1265,7 +1270,7 @@ class Notifier(
      * Codes that are off the lock screen in Android's settings are so for the whole app: the limit holds only on the channel of the codes, and one
      * that is not sorted yet, or that the AI model still reads, is on another one.
      */
-    private suspend fun settingsNow(): AppSettings = ownSettings().let {
+    private suspend fun settingsNow(): AppSettings = sounds.present(ownSettings()).let {
         if (it.notifications.lockScreen == LockScreenText.ALL && channels.hidesCodes()) it.copy(notifications = it.notifications.copy(lockScreen = LockScreenText.HIDE_CODES)) else it
     }
 
@@ -1276,6 +1281,9 @@ class Notifier(
     private fun words(all: AppSettings) = Words(context.speaking(all.language), now(), zone(), all.language.use24Hour)
 
     private fun refOf(entry: Entry): StoredRef? = entry.storeId?.let { StoredRef(if (entry.kind == IncomingKind.SMS) Store.SMS else Store.MMS, it) }
+
+    /** Its words as the app shows them: a record of Google Messages is none. */
+    private val Entry.text get() = RcsRecord.without(sms.body)
 
     private fun plainTag(entry: Entry) = NEW + entry.receivedAt
 
@@ -1628,7 +1636,7 @@ class Notifier(
         fun lostMessage(context: Context) = post(context, LOST, R.string.tel_unreadable)
 
         private fun post(context: Context, tag: String, title: Int) {
-            val channel = Channels(context).ensure(ChannelKey.New, null, true)
+            val channel = Channels(context).ensure(ChannelKey.New(), null, true)
             val shown = NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.tel_ic_message)
                 .setContentTitle(context.getString(title)).setCategory(NotificationCompat.CATEGORY_MESSAGE).setAutoCancel(true)
                 .setContentIntent(OpenIntent.pending(context, OpenIntent.list(context)))

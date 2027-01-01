@@ -2,6 +2,7 @@ package com.dhananjaytech.messages.inbox
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -233,6 +234,19 @@ class HomeTest : Stage() {
         await("IRCTC", true)
         rule.waitForIdle()
         rule.onNode(hasContentDescription("Travel", substring = true) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).assertIsSelected()
+    }
+
+    /** The tab that is open can go: deleted, or with "Reset all settings". Home does not stay on the one that takes its place. */
+    @Test fun aTabThatGoesLeadsToTheFirstOne() {
+        val graph = home()
+        fun tab(name: String) = rule.onNode(hasContentDescription(name, substring = true) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        tab("School").performScrollTo().performClick()
+        rule.waitForIdle()
+        tab("School").assertIsSelected()
+        runBlocking { graph.categories.delete(CategoryId("school")) }
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("School").fetchSemanticsNodes().isEmpty() }
+        rule.waitForIdle()
+        rule.waitUntil("All is open", 5_000) { tab("All").fetchSemanticsNode().config[SemanticsProperties.Selected] }
     }
 
     @Test fun oneSimShowsItsOwnMessagesAndIsRemembered() {

@@ -69,6 +69,8 @@
     <string name="chat_loading">लोड हो रहा है</string>
     <string name="chat_send_to">%1$s को भेजें</string>
     <string name="chat_find_contact">संपर्क खोजें</string>
+    <string name="chat_frequent">अक्सर</string>
+    <string name="chat_all_contacts">सभी संपर्क</string>
     <string name="chat_no_contact">कोई संपर्क नहीं मिला</string>
     <string name="chat_file_problem">यह फ़ाइल जोड़ी नहीं जा सकी</string>
     <string name="chat_no_app">इसे खोलने वाला कोई ऐप नहीं है</string>
@@ -112,7 +114,6 @@
     <string name="chat_not_downloaded">डाउनलोड नहीं हुआ</string>
     <string name="chat_download">डाउनलोड करें</string>
     <string name="chat_picture_message">फ़ोटो मैसेज</string>
-    <string name="chat_mms_waiting">फ़ोटो मैसेज, अभी डाउनलोड नहीं हुआ</string>
     <string name="chat_sending">भेजा जा रहा है</string>
     <string name="chat_scheduled">शेड्यूल किया गया</string>
     <string name="chat_sent">भेज दिया गया</string>
@@ -174,9 +175,15 @@
     <string name="chat_copy_number">नंबर कॉपी करें</string>
     <string name="chat_copy_consumer">कंज़्यूमर नंबर कॉपी करें</string>
     <string name="chat_live_status">लाइव स्टेटस देखें</string>
+    <string name="chat_sms_to">%1$s को SMS</string>
+    <string name="chat_sms_may_cost">इस SMS के लिए मोबाइल कंपनी शुल्क ले सकती है</string>
+    <string name="chat_asked">पूछा</string>
+    <string name="chat_answer_came">जवाब आया</string>
+    <string name="chat_running_status">रनिंग स्टेटस</string>
     <string name="chat_parcel">पार्सल</string>
     <string name="chat_order_number">ऑर्डर नंबर</string>
     <string name="chat_tracking_number">ट्रैकिंग नंबर</string>
+    <string name="chat_track">ट्रैक करें</string>
     <string name="chat_offer">ऑफ़र</string>
     <string name="chat_film_ticket">फ़िल्म टिकट</string>
     <string name="chat_doctor">डॉक्टर</string>
@@ -225,8 +232,6 @@
     <string name="chat_forward">फ़ॉरवर्ड करें</string>
     <string name="chat_details">जानकारी</string>
     <string name="chat_notify_sim">नोटिफ़िकेशन और SIM</string>
-    <string name="chat_sound">आवाज़</string>
-    <string name="chat_sound_own">अपनी अलग आवाज़</string>
     <string name="chat_hide_text">नोटिफ़िकेशन में टेक्स्ट छिपाएं</string>
     <string name="chat_always_reply">हमेशा इससे जवाब दें</string>
     <string name="chat_group_people">लोग</string>

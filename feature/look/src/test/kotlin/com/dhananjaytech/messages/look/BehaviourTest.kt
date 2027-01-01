@@ -263,6 +263,22 @@ internal class BehaviourTest : Stage() {
         rule.onNodeWithContentDescription("Show Bills").assertIsOff()
     }
 
+    @Test fun tabsAreKeptOutOfAllOneByOneOrTogether() {
+        val graph = graph()
+        show(graph) { TabsScreen(graph, {}, {}) }
+        tap("Hide from All")
+        fun switch(name: String) { rule.onAllNodesWithText(name).onLast().intoView().performClick(); rule.waitForIdle() }
+        switch("Bills")
+        assertEquals(setOf(CategoryId.BILLS), graph.now.tabs.outOfAll)
+        switch("All except Personal")
+        val tabs = runBlocking { graph.categories.categories.first() }.map { it.id }.toSet() - setOf(CategoryId.ALL, CategoryId.SPAM)
+        assertEquals(tabs - CategoryId.PERSONAL, graph.now.tabs.outOfAll)
+        switch("Personal")
+        assertEquals(tabs, graph.now.tabs.outOfAll)
+        switch("All except Personal")
+        assertEquals(setOf(CategoryId.PERSONAL), graph.now.tabs.outOfAll)
+    }
+
     @Test fun aSpendingCategoryBecomesATab() {
         val graph = graph()
         show(graph) { TabsScreen(graph, {}, {}) }

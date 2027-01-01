@@ -22,7 +22,6 @@
         <item quantity="other">%1$d ವರ್ಷಗಳು</item>
     </plurals>
     <string name="settings_search">ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಹುಡುಕಿ</string>
-    <string name="settings_notifications">ನೋಟಿಫಿಕೇಶನ್‌ಗಳು</string>
     <string name="settings_swipes">ಸ್ವೈಪ್ ಮಾಡಿದಾಗ</string>
     <string name="settings_sending">ಮೆಸೇಜ್ ಕಳುಹಿಸುವುದು</string>
     <string name="settings_clean_up">ಹಳೆಯ ಮೆಸೇಜ್ ಅಳಿಸಿ</string>
@@ -54,7 +53,7 @@
     <string name="settings_find_backup">ಗೂಗಲ್ ಡ್ರೈವ್ ಕ್ಲೌಡ್ ಸೇವ್ ಬ್ಯಾಕಪ್ ಪಾಸ್‌ವರ್ಡ್ ರಿಕವರಿ ಫೈಲ್ google drive cloud save encrypt recovery xml file</string>
     <string name="settings_find_lock">ಫಿಂಗರ್‌ಪ್ರಿಂಟ್ ಬೆರಳಚ್ಚು ಮುಖ ಪಿನ್ ಗೌಪ್ಯತೆ ಸುರಕ್ಷತೆ ಹಣ ಮರೆಮಾಡಿ ಕೋಡ್ ಲಾಕ್ fingerprint face pin privacy security money hide codes</string>
     <string name="settings_find_blocked">ಬ್ಲಾಕ್ ಸ್ಪ್ಯಾಮ್ ವಂಚನೆ ಮೋಸ ಫ್ರಾಡ್ ನಂಬರ್ ಪದ ಅನುಮತಿ ಪಟ್ಟಿ ಲಿಂಕ್ blocked spam scam fraud number word allow list links</string>
-    <string name="settings_find_developer">ಹೋಮ್ ಜೋಡಣೆ ಭಾಗಗಳು ಕಾರ್ಡ್ ಟ್ಯಾಬ್ ಬಾರ್ ವೈಬ್ರೇಶನ್ ಮೂಲೆ ಅನಿಮೇಶನ್ ಚಲನೆ ವೇಗ ಎಕ್ಸ್‌ಪೋರ್ಟ್ ಸೆಟ್ಟಿಂಗ್ಸ್ ಥೀಮ್ ಫೈಲ್ ರೀಸೆಟ್ ಎಂಟರ್ ಕೀ ಲಿಂಕ್ ಎಚ್ಚರಿಕೆ ಉತ್ತರ ಕೋಡ್ ಮರೆಮಾಡಿ ಓದದಿರುವವು home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge</string>
+    <string name="settings_find_developer">ಹೋಮ್ ಜೋಡಣೆ ಭಾಗಗಳು ಕಾರ್ಡ್ ಟ್ಯಾಬ್ ಬಾರ್ ವೈಬ್ರೇಶನ್ ಮೂಲೆ ಅನಿಮೇಶನ್ ಚಲನೆ ವೇಗ ಎಕ್ಸ್‌ಪೋರ್ಟ್ ಸೆಟ್ಟಿಂಗ್ಸ್ ಥೀಮ್ ಫೈಲ್ ರೀಸೆಟ್ ಎಂಟರ್ ಕೀ ಲಿಂಕ್ ಎಚ್ಚರಿಕೆ ಉತ್ತರ ಕೋಡ್ ಮರೆಮಾಡಿ ಓದದಿರುವವು home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge notification buttons sound ringtone tone vibration vibrate sim otp options ನೋಟಿಫಿಕೇಶನ್‌ಗಳು ಬಟನ್‌ಗಳು ಸೌಂಡ್ ರಿಂಗ್‌ಟೋನ್ ವೈಬ್ರೇಟ್ ಆಯ್ಕೆಗಳು</string>
     <string name="settings_find_about">ಆವೃತ್ತಿ ವರ್ಷನ್ ಓಪನ್ ಸೋರ್ಸ್ ಫಾಂಟ್ ಗೌಪ್ಯತೆ ನೀತಿ ಸಮಸ್ಯೆ ರೇಟಿಂಗ್ ರೀಸೆಟ್ version open source fonts privacy policy problem rate reset</string>
     <string name="settings_find_spendsense">ಸ್ಪೆಂಡ್‌ಸೆನ್ಸ್ ಹಣ ಖರ್ಚು ಬಜೆಟ್ spendsense money budget</string>
     <string name="settings_mode_sound">ಸೌಂಡ್</string>
@@ -70,8 +69,6 @@
     <string name="settings_lock_text_all">ಎಲ್ಲವನ್ನೂ ತೋರಿಸಿ</string>
     <string name="settings_lock_text_codes">ಕೋಡ್‌ಗಳನ್ನು ಮರೆಮಾಡಿ</string>
     <string name="settings_lock_text_none">ಎಲ್ಲವನ್ನೂ ಮರೆಮಾಡಿ</string>
-    <string name="settings_buttons">ಬಟನ್‌ಗಳು</string>
-    <string name="settings_buttons_title">ಹೆಚ್ಚೆಂದರೆ ಮೂರು ಬಟನ್‌ಗಳು</string>
     <string name="settings_preview">ಮೆಸೇಜ್ ತೋರಿಸಿ</string>
     <string name="settings_sticky">OTP ಹಾಗೇ ಇರಿಸಿ</string>
     <string name="settings_quiet">ರಾತ್ರಿ ಸೈಲೆಂಟ್</string>
@@ -79,9 +76,6 @@
     <string name="settings_quiet_note">ಕೋಡ್‌ಗಳು, ವೈಯಕ್ತಿಕ ಮೆಸೇಜ್‌ಗಳು ಮತ್ತು ವಂಚನೆ ಎಚ್ಚರಿಕೆಗಳಿಗೆ ಆಗಲೂ ಸೌಂಡ್ ಬರುತ್ತದೆ.</string>
     <string name="settings_vibrate">ವೈಬ್ರೇಟ್ ಮಾಡಿ</string>
     <string name="settings_sounds">ಈ ಫೋನ್‌ನಲ್ಲಿರುವ ಸೌಂಡ್‌ಗಳು</string>
-    <string name="settings_button_read">ಓದಿದೆ</string>
-    <string name="settings_button_reply">ಉತ್ತರಿಸಿ</string>
-    <string name="settings_button_paid">ಪಾವತಿಸಿದೆ</string>
     <string name="settings_sample_text">Amazon ನಲ್ಲಿ ₹2,499 ಗಾಗಿ ನಿಮ್ಮ ಕೋಡ್ %1$s</string>
     <string name="settings_checking">ಚೆಕ್ ಮಾಡಲಾಗುತ್ತಿದೆ</string>
     <string name="settings_health_no_problem">ಯಾವುದೇ ಸಮಸ್ಯೆ ಸಿಗಲಿಲ್ಲ</string>
@@ -353,7 +347,7 @@
         <item>ಸಂಪರ್ಕಗಳ ಹೆಸರು ಮತ್ತು ಸಂಖ್ಯೆಗಳನ್ನು ಫೋನ್‌ನಲ್ಲಿ ಉಳಿಸಿ ಫೋಟೊಗಳನ್ನು ತೋರಿಸುತ್ತದೆ. ನೀವು ಲಗತ್ತಿಸಿದಾಗ ಮಾತ್ರ ಸಂಪರ್ಕ ಕಳುಹಿಸುತ್ತದೆ. ಫೋನ್ ಅನುಮತಿಯಿಂದ SIM ಮತ್ತು ಸಂಖ್ಯೆ ಗುರುತಿಸುತ್ತದೆ. ಸ್ಕ್ರೀನ್ ಲಾಕ್ ಅಥವಾ ಬೆರಳಚ್ಚನ್ನು Android ಪರಿಶೀಲಿಸುತ್ತದೆ. ಆ್ಯಪ್‌ಗೆ ಬೆರಳಚ್ಚು ಸಿಗುವುದಿಲ್ಲ.</item>
         <item>ಅಧಿಸೂಚನೆಗಳು, ಅಲಾರಂಗಳು ಮತ್ತು ಮರುಪ್ರಾರಂಭದ ಬಳಿಕ ಚಾಲನೆಯ ಅನುಮತಿ ಎಚ್ಚರಿಕೆ ಮತ್ತು ನಿಗದಿತ ಸಂದೇಶಗಳನ್ನು ಸಮಯಕ್ಕೆ ತಲುಪಿಸುತ್ತವೆ. ದೀರ್ಘ ಬ್ಯಾಕಪ್ ಮತ್ತು ಮರುಸ್ಥಾಪನೆ ಮುಂದುವರಿಯಲು ಮುನ್ನೆಲೆ ಅಧಿಸೂಚನೆ ಸಹಾಯ ಮಾಡುತ್ತದೆ. ಈ ಆ್ಯಪ್ ಮಕ್ಕಳಿಗಲ್ಲ.</item>
         <item>ಎಲ್ಲ SMS ಆ್ಯಪ್‌ಗಳಂತೆ, SMS ಮತ್ತು ಫೋಟೋ ಮೆಸೇಜ್‌ಗಳು ನಿಮ್ಮ ಮೊಬೈಲ್ ಕಂಪನಿಯ ಮೂಲಕ ಹೋಗುತ್ತವೆ. ನೀವು ಕಳುಹಿಸುವ, ಹಂಚಿಕೊಳ್ಳುವ ಅಥವಾ ವರದಿ ಮಾಡುವ ವಿಷಯ ಫೋನ್‌ನಿಂದ ಹೊರಗೆ ಹೋಗುತ್ತದೆ.</item>
-        <item>ನಿಮ್ಮ ಒಪ್ಪಿಗೆಯಿಂದ 1909 ವರದಿಯಲ್ಲಿ ಸಂದೇಶ, ಕಳುಹಿಸಿದವರು ಮತ್ತು ದಿನಾಂಕ ಹೋಗುತ್ತವೆ. ನಕಲಿಸಿದರೆ, ಹಂಚಿದರೆ ಅಥವಾ ನಕ್ಷೆ ತೆರೆದರೆ ಆಯ್ದ ಆ್ಯಪ್‌ಗೆ ಪಠ್ಯ ಸಿಗುತ್ತದೆ. ಓದಿ ಹೇಳಲು ಸ್ಪೀಚ್ ಆ್ಯಪ್‌ನ ಆಫ್‌ಲೈನ್ ಧ್ವನಿ ಬಳಸುತ್ತದೆ. ಸೇವಾದಾರರು ಶುಲ್ಕ ವಿಧಿಸಬಹುದು.</item>
+        <item>ನಿಮ್ಮ ಒಪ್ಪಿಗೆಯಿಂದ 1909 ವರದಿಯಲ್ಲಿ ಸಂದೇಶ, ಕಳುಹಿಸಿದವರು ಮತ್ತು ದಿನಾಂಕ ಹೋಗುತ್ತವೆ. 139ಕ್ಕೆ PNR ಕೇಳಿದರೆ PNR ಮಾತ್ರ ಹೋಗುತ್ತದೆ. ನಕಲಿಸಿದರೆ, ಹಂಚಿದರೆ ಅಥವಾ ನಕ್ಷೆ ತೆರೆದರೆ ಆಯ್ದ ಆ್ಯಪ್‌ಗೆ ಪಠ್ಯ ಸಿಗುತ್ತದೆ. ಓದಿ ಹೇಳಲು ಸ್ಪೀಚ್ ಆ್ಯಪ್‌ನ ಆಫ್‌ಲೈನ್ ಧ್ವನಿ ಬಳಸುತ್ತದೆ. ಸೇವಾದಾರರು ಶುಲ್ಕ ವಿಧಿಸಬಹುದು.</item>
         <item>ಬ್ಯಾಕಪ್‌ಗಳು ಮತ್ತು ಎಕ್ಸ್‌ಪೋರ್ಟ್‌ಗಳು ನೀವು ಆಯ್ಕೆ ಮಾಡಿದ ಜಾಗಕ್ಕೆ ಹೋಗುತ್ತವೆ. ಆ ಜಾಗ ಕ್ಲೌಡ್ ಆ್ಯಪ್‌ನಂತಹ ಬೇರೆ ಆ್ಯಪ್‌ನದ್ದಾಗಿದ್ದರೆ, ಅದು ಅವುಗಳನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಬಹುದು. ಪಾಸ್‌ವರ್ಡ್ ಇಲ್ಲದಿದ್ದರೆ, ಫೈಲ್ ಸಿಕ್ಕ ಯಾರಾದರೂ ಅದನ್ನು ಓದಬಹುದು. ಎಕ್ಸ್‌ಪೋರ್ಟ್‌ಗಳಿಗೆ ಎಂದಿಗೂ ಪಾಸ್‌ವರ್ಡ್ ಇರುವುದಿಲ್ಲ.</item>
         <item>ಬ್ಯಾಕಪ್‌ನಲ್ಲಿ ಸಂದೇಶಗಳು, ಸೆಟ್ಟಿಂಗ್‌ಗಳು, SIM ಹೆಸರು ಮತ್ತು ಸಂಖ್ಯೆ, ನಿಯಮಗಳು, ನಿರ್ಬಂಧಿಸಿದ ಕಳುಹಿಸುವವರು, ತಿದ್ದುಪಡಿಗಳು, ಖಾತೆ ಆಯ್ಕೆಗಳು ಮತ್ತು ಜ್ಞಾಪನೆಗಳು ಇರುತ್ತವೆ. ಸೆಟ್ಟಿಂಗ್‌ಗಳ ರಫ್ತಿನಲ್ಲಿ ನಿಯಮಗಳು ಮತ್ತು ನಿರ್ಬಂಧಿಸಿದ ಸಂಖ್ಯೆಗಳಿರುತ್ತವೆ. ಕ್ಲೌಡ್ ಫೋಲ್ಡರ್ ನಿಗದಿತ ಬ್ಯಾಕಪ್‌ಗಳನ್ನೂ ಅಪ್‌ಲೋಡ್ ಮಾಡಬಹುದು. ಸಂದೇಶಗಳನ್ನು XML ಅಥವಾ CSV ಫೈಲ್‌ಗೆ ರಫ್ತು ಮಾಡಲಾಗುತ್ತದೆ.</item>
         <item>ಆ್ಯಪ್ ತೆಗೆದರೆ ಸೆಟ್ಟಿಂಗ್‌ಗಳು ಮತ್ತು ವಿಶ್ಲೇಷಣೆ ಅಳಿಯುತ್ತವೆ. ಸಂದೇಶಗಳು Android ನಲ್ಲಿರುತ್ತವೆ. ಬಿನ್ ಆನ್ ಇದ್ದರೆ ಅಳಿಸಿದ ಸಂದೇಶಗಳು ಮೊದಲು ಅಲ್ಲಿಗೆ ಹೋಗುತ್ತವೆ. ಸ್ಥಳೀಯ ಬ್ಯಾಕಪ್‌ಗಳನ್ನು ಅವುಗಳ ಫೋಲ್ಡರ್‌ನಲ್ಲಿ ಅಳಿಸಿ. Android ಹೊಸ ಫೋನ್‌ಗೆ ಸಹಿ, ತ್ವರಿತ ಉತ್ತರಗಳಂತಹ ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ವರ್ಗಾಯಿಸಬಹುದು. ಸಂದೇಶ ಡೇಟಾಬೇಸ್ ವರ್ಗಾವಣೆಯಾಗದು.</item>
@@ -374,7 +368,7 @@
     <string name="settings_privacy_offline">ಆ್ಯಪ್‌ಗೆ ಇಂಟರ್ನೆಟ್ ಅನುಮತಿ ಇಲ್ಲ</string>
     <string name="settings_privacy_tracking">ಜಾಹೀರಾತು ಇಲ್ಲ, ಟ್ರ್ಯಾಕಿಂಗ್ ಇಲ್ಲ</string>
     <string name="settings_licences">ಫಾಂಟ್‌ಗಳು ಮತ್ತು ಲೈಸೆನ್ಸ್‌ಗಳು</string>
-    <string name="settings_show_developer">ಡೆವಲಪರ್ ಆಯ್ಕೆಗಳನ್ನು ತೋರಿಸಿ</string>
+    <string name="settings_show_developer">ಡೆವಲಪರ್ ಸೆಟ್ಟಿಂಗ್ಸ್ ತೋರಿಸಿ</string>
     <string name="settings_no_active_sim">ಯಾವುದೇ ಸಿಮ್ ಸಕ್ರಿಯವಾಗಿಲ್ಲ</string>
     <string name="settings_channel_off">ಸಂದೇಶದ ಅಧಿಸೂಚನೆಗಳನ್ನು ನಿರ್ಬಂಧಿಸಲಾಗಿದೆ</string>
 </resources>

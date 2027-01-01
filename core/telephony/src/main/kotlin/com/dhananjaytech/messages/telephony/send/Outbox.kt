@@ -71,7 +71,7 @@ class Outbox(
     private val scope: CoroutineScope,
     private val now: () -> Long,
     /** The message changed; [was] = its place before it got a row in Android's store. Must not call the outbox and wait for it. */
-    private val changed: suspend (ref: StoredRef, was: StoredRef?) -> Unit,
+    private val changed: suspend (ref: StoredRef, was: StoredRef?, error: SendError?) -> Unit,
     /** A final result: sent, delivered or failed. */
     private val finished: suspend (OutboxItem) -> Unit,
     /** The user put this message of Android's store into the bin. */
@@ -431,14 +431,16 @@ class Outbox(
     private suspend fun publish(id: Long) {
         val item = table.item(id) ?: return
         var state = item.state
+        var ours = true
         val stored = item.storeId?.let { row -> runCatching {
             val sent = state == DeliveryState.SENT || state == DeliveryState.DELIVERED
             val current = if (item.kind == Store.SMS) sms.outgoing(row) else null
             when {
-                item.kind != Store.SMS -> !isThere(item, row, allowSent = sent) || write(item, state, row)
+                item.kind != Store.SMS -> if (isThere(item, row, allowSent = sent)) write(item, state, row) else { ours = false; true }
                 current == null -> true
                 !current.matches(item, allowSent = true) -> {
-                    // Leave a replacement row untouched. Keep our failed text available in the outbox.
+                    // Leave a replacement row untouched, also without our reason. Keep our failed text available in the outbox.
+                    ours = false
                     if (state == DeliveryState.FAILED) {
                         table.unbind(id)
                         tell(StoredRef(Store.OUTBOX, id), null)
@@ -461,7 +463,8 @@ class Outbox(
         }
         // Nobody waits for the end of a message that they deleted.
         if (final && told.put(id, state) != state && !(state == DeliveryState.FAILED && isDeleted(item))) runCatching { finished(table.item(id) ?: item) }
-        tell(item.ref, null)
+        val error = if (ours) item.error.takeIf { state == DeliveryState.FAILED } else table.item(item.ref)?.takeIf { it.id != id && it.state == DeliveryState.FAILED }?.error
+        tell(item.ref, null, error)
     }
 
     /** False = Android did not take it: another app has the SMS role, or the row is gone. */
@@ -488,9 +491,9 @@ class Outbox(
             binned(item.ref) == true
     }
 
-    private suspend fun tell(ref: StoredRef, was: StoredRef?) {
+    private suspend fun tell(ref: StoredRef, was: StoredRef?, error: SendError? = null) {
         unsentState.value = table.unsent()
-        runCatching { withTimeoutOrNull(TELL_TIME) { changed(ref, was) } }
+        runCatching { withTimeoutOrNull(TELL_TIME) { changed(ref, was, error) } }
     }
 
     /** Builds the whole picture message now: later we may no longer read the picked photo. */

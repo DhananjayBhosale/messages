@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,15 +68,14 @@ import com.dhananjaytech.messages.chat.NewMessageNav
 import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.common.AccessNotice
 import com.dhananjaytech.messages.chat.common.ContactsNotice
-import com.dhananjaytech.messages.chat.common.GroupRow
 import com.dhananjaytech.messages.chat.common.LockGate
 import com.dhananjaytech.messages.chat.common.LockedPage
-import com.dhananjaytech.messages.chat.common.NumberRow
 import com.dhananjaytech.messages.chat.common.PersonAvatar
-import com.dhananjaytech.messages.chat.common.PersonRow
 import com.dhananjaytech.messages.chat.common.TellProblem
 import com.dhananjaytech.messages.chat.common.closed
+import com.dhananjaytech.messages.chat.common.people
 import com.dhananjaytech.messages.chat.common.rememberKey
+import com.dhananjaytech.messages.chat.common.rememberPeopleList
 import com.dhananjaytech.messages.chat.text.LocalTimeText
 import com.dhananjaytech.messages.chat.text.rememberTimeText
 import com.dhananjaytech.messages.chat.write.AttachSheet
@@ -90,17 +90,13 @@ import com.dhananjaytech.messages.design.component.AppCard
 import com.dhananjaytech.messages.design.component.AppDialog
 import com.dhananjaytech.messages.design.component.AppIcon
 import com.dhananjaytech.messages.design.component.AppText
-import com.dhananjaytech.messages.design.component.EmptyState
 import com.dhananjaytech.messages.design.component.Page
 import com.dhananjaytech.messages.design.component.PageHeader
 import com.dhananjaytech.messages.design.component.ToastHost
-import com.dhananjaytech.messages.design.component.cardSlice
-import com.dhananjaytech.messages.design.component.ref
 import com.dhananjaytech.messages.design.component.rememberToastState
 import com.dhananjaytech.messages.design.component.smallTap
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.theme.AppTheme
-import com.dhananjaytech.messages.design.theme.RowStyle
 import com.dhananjaytech.messages.model.AppGraph
 import com.dhananjaytech.messages.model.AppPermission
 import com.dhananjaytech.messages.model.Attachment
@@ -178,31 +174,17 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
     Column(Modifier.fillMaxSize().statusBarsPadding().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         // Everything above the writing row takes what that row leaves: Send stays in reach in a low window, with large text and with many people.
         Column(Modifier.weight(1f)) {
-            PageHeader(stringResource(DesignR.string.common_new_message), Modifier.givesWay(), onBack = ::back, backLabel = stringResource(DesignR.string.common_back))
+            PageHeader(stringResource(DesignR.string.common_new_message), Modifier.givesWay(if (model.query.text.isBlank()) OneRow else OneRow + OneName), onBack = ::back, backLabel = stringResource(DesignR.string.common_back))
             val edge = Modifier.padding(horizontal = 12.dp)
             ToField(model, toField, textField, edge.atMostHalf())
             AccessNotice(graph, edge.padding(top = 8.dp))
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
+            val chosen = model.chosen.toList()
+            val now = remember(found, chosen) {
+                found?.takeIf { chosen.isNotEmpty() }?.let { all -> all.copy(people = all.people.filterNot { model.isChosen(it.address) }, groups = emptyList(), all = all.all.filterNot { model.isChosen(it.address) }) } ?: found
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), rememberPeopleList(now), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
                 item("contacts") { ContactsNotice(graph, Modifier.padding(bottom = 10.dp)) }
-                val now = found ?: return@LazyColumn
-                val people = now.people.filterNot { person -> model.isChosen(person.address) }
-                val groups = if (model.chosen.isEmpty()) now.groups else emptyList()
-                if (people.isEmpty() && groups.isEmpty() && now.number == null) {
-                    if (now.query.isNotBlank()) item("none") { EmptyState(stringResource(R.string.chat_no_contact), LineIcons.User.ref) }
-                    return@LazyColumn
-                }
-                val number = now.number
-                val total = (if (number != null) 1 else 0) + people.size + groups.size
-                // One card. Up to 30 rows, and only those on the screen are made.
-                items(total, contentType = { "person" }) { n ->
-                    val slice = Modifier.cardSlice(n == 0, n == total - 1, style = RowStyle.OneCard)
-                    val i = if (number == null) n else n - 1
-                    when {
-                        i < 0 -> NumberRow(number!!, { choose(Participant(number)) }, slice)
-                        i < people.size -> PersonRow(people[i], { choose(people[i]) }, slice, divider = n > 0)
-                        else -> groups[i - people.size].let { chat -> GroupRow(chat, { model.openGroup(chat, nav.openChat) }, slice, divider = n > 0) }
-                    }
-                }
+                if (now != null) people(now, ::choose, { chat -> model.openGroup(chat, nav.openChat) }, { number -> choose(Participant(number)) })
             }
         }
         if (system.isDefaultSmsApp && AppPermission.SMS in system.granted) {
@@ -247,10 +229,13 @@ private fun NewMessagePage(graph: AppGraph, model: NewMessageModel, nav: NewMess
 /** The least height in which a name can be typed. */
 private val OneRow = 60.dp
 
-/** The header goes when there would be no row left under it. */
-private fun Modifier.givesWay() = layout { measurable, room ->
+/** And one person under it that fits. */
+private val OneName = 76.dp
+
+/** The header goes when there would be less than [least] left under it. */
+private fun Modifier.givesWay(least: Dp) = layout { measurable, room ->
     val it = measurable.measure(room.copy(minHeight = 0))
-    if (room.maxHeight - it.height < OneRow.roundToPx()) layout(it.width, 0) { } else layout(it.width, it.height) { it.place(0, 0) }
+    if (room.maxHeight - it.height < least.roundToPx()) layout(it.width, 0) { } else layout(it.width, it.height) { it.place(0, 0) }
 }
 
 /** Many people scroll in half of the room, so the names that are offered have the rest. */

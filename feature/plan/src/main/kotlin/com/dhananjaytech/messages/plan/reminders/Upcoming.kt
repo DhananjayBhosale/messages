@@ -111,7 +111,7 @@ internal fun Upcoming(
     val world = remember(ui, dates, colours, onEdit, sendText) {
         CardWorld(
             ui.now, ui.today, dates, colours, ui.hideAmounts, onEdit, { model.finish(it.id) }, { model.reopen(it.id) }, openMessage,
-            model::now, { it, until -> model.snooze(it.id, until) }, model::remove, sendText,
+            model::now, { it, until -> model.snooze(it.id, until) }, { model.pin(it.id, !it.pinned) }, model::remove, sendText,
         )
     }
     val agenda = remember(state.agenda, sync.empty) { state.agenda.showing(sync.empty) }

@@ -315,8 +315,8 @@ private fun groups(graph: AppGraph, s: AppSettings, nav: SettingsNav, openSendin
 
     val messages = listOfNotNull(
         entry(
-            TileIcon.Notifications.ref, TileTint.Red, R.string.settings_notifications, null, R.string.settings_find_notifications,
-            listOf(R.string.settings_codes_always, R.string.settings_lock_text, R.string.settings_buttons, R.string.settings_quiet, R.string.settings_vibrate, R.string.settings_preview, R.string.settings_sticky), IconMove.SWING, nav.openNotifications,
+            TileIcon.Notifications.ref, TileTint.Red, DesignR.string.common_notifications, null, R.string.settings_find_notifications,
+            listOf(R.string.settings_codes_always, R.string.settings_lock_text, R.string.settings_quiet, R.string.settings_vibrate, R.string.settings_preview, R.string.settings_sticky), IconMove.SWING, nav.openNotifications,
         ),
         entry(
             LineIcons.Send.ref, TileTint.Teal, R.string.settings_sending, null, R.string.settings_find_sending,
@@ -393,7 +393,7 @@ private fun groups(graph: AppGraph, s: AppSettings, nav: SettingsNav, openSendin
             listOf(R.string.settings_policy, R.string.settings_licences, R.string.settings_reset), open = nav.openAbout,
         ),
         if (!s.developer.shown) null else entry(
-            TileIcon.LearningControls.ref, TileTint.Grey, DesignR.string.common_developer_options, null, R.string.settings_find_developer, emptyList(), IconMove.TURN, nav.openDeveloperOptions,
+            TileIcon.LearningControls.ref, TileTint.Grey, DesignR.string.common_developer_options, null, R.string.settings_find_developer, listOf(DesignR.string.common_buttons, DesignR.string.common_sound), IconMove.TURN, nav.openDeveloperOptions,
         ),
         entry(LineIcons.Chart.ref, TileTint.Violet, DesignR.string.common_try_our_expense_tracker, null, R.string.settings_find_spendsense, emptyList(), open = nav.openSpendSense),
     )

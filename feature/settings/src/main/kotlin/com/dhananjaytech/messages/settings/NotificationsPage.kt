@@ -27,10 +27,6 @@ import com.dhananjaytech.messages.design.component.AppDialog
 import com.dhananjaytech.messages.design.component.AppSheet
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.RadioRow
-import com.dhananjaytech.messages.design.component.ReorderGrip
-import com.dhananjaytech.messages.design.component.ReorderList
-import com.dhananjaytech.messages.design.component.RoundButton
-import com.dhananjaytech.messages.design.component.SettingRow
 import com.dhananjaytech.messages.design.component.TileTint
 import com.dhananjaytech.messages.design.component.ref
 import com.dhananjaytech.messages.design.icon.LineIcons
@@ -46,14 +42,11 @@ import com.dhananjaytech.messages.model.CodeBlock
 import com.dhananjaytech.messages.model.CodeBlocked
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScreenText
-import com.dhananjaytech.messages.model.settings.NotificationButton
 import com.dhananjaytech.messages.model.settings.NotificationSettings
 import com.dhananjaytech.messages.model.settings.NotifyMode
 import com.dhananjaytech.messages.model.settings.QuietNight
 import kotlinx.coroutines.launch
 import java.time.LocalTime
-
-internal const val MAX_BUTTONS = 3
 
 @Composable
 internal fun NotificationsPage(graph: AppGraph, back: () -> Unit, modifier: Modifier) {
@@ -64,11 +57,10 @@ internal fun NotificationsPage(graph: AppGraph, back: () -> Unit, modifier: Modi
     val categories by graph.categories.categories.collectAsStateWithLifecycle(emptyList())
     val context = LocalContext.current
     var asking by remember { mutableStateOf<CategoryId?>(null) }
-    var buttons by remember { mutableStateOf(false) }
     var wider by remember { mutableStateOf(false) }
     fun change(edit: (NotificationSettings) -> NotificationSettings) = page.change { it.copy(notifications = edit(it.notifications)) }
 
-    SettingsPage(stringResource(R.string.settings_notifications), back, modifier, page.toast) {
+    SettingsPage(stringResource(DesignR.string.common_notifications), back, modifier, page.toast) {
         Sample(now)
         AppCard {
             val always = settings.showsCodes()
@@ -79,11 +71,7 @@ internal fun NotificationsPage(graph: AppGraph, back: () -> Unit, modifier: Modi
         }
         ChoiceCard(stringResource(R.string.settings_lock_text), LockScreenText.entries, now.lockScreen, { stringResource(it.title()) }, { pick -> change { it.copy(lockScreen = pick) } })
         AppCard {
-            LinkRow(
-                LineIcons.Grid.ref, stringResource(R.string.settings_buttons), { buttons = true },
-                now.buttons.map { it.label() }.joinToString().ifEmpty { stringResource(R.string.settings_none) }, TileTint.Violet, first = true,
-            )
-            SwitchRow(TileIcon.NewSmsAlerts.ref, stringResource(R.string.settings_preview), now.preview, { on -> change { it.copy(preview = on) } })
+            SwitchRow(TileIcon.NewSmsAlerts.ref, stringResource(R.string.settings_preview), now.preview, { on -> change { it.copy(preview = on) } }, first = true)
             SwitchRow(LineIcons.Pin.ref, stringResource(R.string.settings_sticky), settings.otp.sticky, { on -> page.change { it.copy(otp = it.otp.copy(sticky = on)) } }, TileTint.Gold)
             SwitchRow(LineIcons.Swipe.ref, stringResource(R.string.settings_vibrate), now.vibrate, { on -> change { it.copy(vibrate = on) } }, TileTint.Teal)
             LinkRow(TileIcon.SystemNotificationSettings.ref, stringResource(R.string.settings_sounds), { context.openFirst(context.pagesFor(com.dhananjaytech.messages.model.HealthFix.NOTIFICATION_SETTINGS)) })
@@ -106,7 +94,6 @@ internal fun NotificationsPage(graph: AppGraph, back: () -> Unit, modifier: Modi
         stringResource(R.string.settings_codes_wider), { wider = false }, stringResource(DesignR.string.common_show),
         { wider = false; page.change { it.alwaysShowCodes(true, wider = true) } }, cancel = stringResource(DesignR.string.common_cancel),
     )
-    if (buttons) ButtonsSheet(now.buttons, { next -> change { it.copy(buttons = next) } }) { buttons = false }
 }
 
 /** Everything here that a code needs to be seen on the lock screen and above other apps. */
@@ -164,40 +151,6 @@ private fun ModeSheet(category: Category, mode: NotifyMode, onPick: (NotifyMode)
                             NotifyMode.NONE -> RowTile(LineIcons.Close.ref, TileTint.Grey)
                         }
                     },
-                )
-            }
-        }
-    }
-}
-
-/** Chosen buttons on top in their order, the rest below. */
-@Composable
-private fun ButtonsSheet(chosen: List<NotificationButton>, onChange: (List<NotificationButton>) -> Unit, onDismiss: () -> Unit) {
-    AppSheet(onDismiss, title = stringResource(R.string.settings_buttons_title)) { ButtonsEditor(chosen, onChange) }
-}
-
-@Composable
-internal fun ButtonsEditor(chosen: List<NotificationButton>, onChange: (List<NotificationButton>) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (chosen.isNotEmpty()) AppCard {
-            ReorderList(chosen, key = { it.name }, onMove = onChange) { item, handle, _ ->
-                SettingRow(
-                    item.label(), leading = { RowTile(item.icon().ref) },
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RoundButton(LineIcons.Close, stringResource(DesignR.string.common_remove_named, item.label()), { onChange(chosen - item) }, filled = false)
-                            ReorderGrip(handle)
-                        }
-                    },
-                )
-            }
-        }
-        val full = chosen.size >= MAX_BUTTONS
-        AppCard {
-            (NotificationButton.entries - chosen.toSet()).forEachIndexed { i, item ->
-                SettingRow(
-                    item.label(), leading = { RowTile(item.icon().ref, TileTint.Grey) }, divider = i > 0, enabled = !full, arrow = false,
-                    onClick = { onChange(chosen + item) }, trailing = { com.dhananjaytech.messages.design.component.AppIcon(LineIcons.Plus, size = 20.dp, tint = AppTheme.colors.inkSoft) },
                 )
             }
         }

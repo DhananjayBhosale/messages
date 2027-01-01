@@ -73,6 +73,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -325,12 +326,13 @@ private fun FullTicket(
                         .fillMaxSize()
                         .clip(RoundedCornerShape(topEnd = radius, bottomEnd = radius))
                         .tap(haptic = false, onClick = onCopy.withConfirm())
-                        .semantics(mergeDescendants = true) { contentDescription = if (copied) copiedText else copyText },
+                        .semantics(mergeDescendants = true) { contentDescription = if (copied) copiedText else copyText }
+                        .padding(horizontal = 8.dp),
                     Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
                     Alignment.CenterHorizontally,
                 ) {
                     CopyDisc(copied, 44.dp, { paint.disc }) { paint.onDisc }
-                    AppText(if (copied) copiedText else copyText, style = type.label.capped(1.4f), color = paint.stub, maxLines = 1)
+                    AppText(if (copied) copiedText else copyText, style = type.label.capped(1.4f).copy(textAlign = TextAlign.Center), color = paint.stub, maxLines = 2)
                 }
             }
         }

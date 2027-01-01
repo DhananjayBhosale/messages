@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
 
@@ -71,6 +72,7 @@ internal class ListModel(private val graph: AppGraph, val kind: ListKind, privat
 
     fun reveal(id: ConversationId) { revealed = if (id in revealed) revealed - id else revealed + id }
     val all = graph.conversations.ids(filter)
+    val unread = graph.conversations.marks(filter).map { list -> list.filter { it.unread > 0 }.mapTo(HashSet<ConversationId>()) { it.id } }
     fun act(ids: Set<ConversationId>, action: ConversationAction) {
         if (ids.isNotEmpty()) writes.write {
             val here = ids intersect all.first()

@@ -37,8 +37,9 @@ class RealCategories(private val indexer: Indexer, private val store: CategorySt
 
     override val categories: Flow<List<Category>> = user.watchCategories().map(store::decode).distinctUntilChanged()
 
-    override fun unreadCounts(sim: SimFilter): Flow<Map<CategoryId, Int>> = indexer.db.conversations().unread(sim.key()).map { rows ->
-        rows.associate { CategoryId(it.category) to it.unread } + (CategoryId.ALL to rows.filter { it.category != CategoryId.SPAM.value }.sumOf { it.unread })
+    override fun unreadCounts(sim: SimFilter, without: Set<CategoryId>): Flow<Map<CategoryId, Int>> = indexer.db.conversations().unread(sim.key()).map { rows ->
+        rows.associate { CategoryId(it.category) to it.unread } +
+            (CategoryId.ALL to rows.filter { it.category != CategoryId.SPAM.value }.sumOf { if (CategoryId(it.category) in without) it.pinned else it.unread })
     }.distinctUntilChanged()
 
     /** From the rows of the chats, so it reads no message. During a long read a chat may be behind until the end. */

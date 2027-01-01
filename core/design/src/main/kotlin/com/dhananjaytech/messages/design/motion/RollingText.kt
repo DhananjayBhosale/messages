@@ -10,6 +10,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -19,12 +20,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dhananjaytech.messages.design.component.AppIcon
 import com.dhananjaytech.messages.design.component.AppText
@@ -45,7 +48,8 @@ fun RollingText(text: String, value: Double, modifier: Modifier = Modifier, styl
     val last = remember { doubleArrayOf(value) }
     val up = value >= last[0]
     last[0] = value
-    Row(modifier.then(spoken), verticalAlignment = Alignment.CenterVertically) {
+    // A number goes from left to right in every language.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Row(modifier.then(spoken), verticalAlignment = Alignment.CenterVertically) {
         text.forEachIndexed { index, char ->
             // Count from the end, so the units stay in place when the number gets longer.
             key(text.length - index) {
@@ -60,7 +64,7 @@ fun RollingText(text: String, value: Double, modifier: Modifier = Modifier, styl
                 ) { AppText(it.toString(), style = style, color = color, maxLines = 1) }
             }
         }
-    }
+    } }
 }
 
 /** Text that changes in place, such as Copy to Copied: the old word slips up and the new one follows. */

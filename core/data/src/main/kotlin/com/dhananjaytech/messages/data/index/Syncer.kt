@@ -226,7 +226,7 @@ class Syncer(
 
     /** One look at Android's store, with everything that is read before and after it, and the time of the next one. */
     private suspend fun oneLook(work: suspend () -> Boolean): Boolean {
-        val worked = safely { ready(); one.withLock { work() } }
+        val worked = safely { ready(); one.withLock { indexer.repairRcs(); work() } }
         if (!worked && store.access.canRead()) phase.value = phase.value.copy(failed = true)
         lookAgain(worked && !unsure)
         return worked
@@ -533,6 +533,8 @@ class Syncer(
             indexer.askModelAgain()
         }
         if (place != null) indexer.readBy = indexer.engineVersion
+        // Until 0.3.6 a ticket kept the status of its booking. The messages are read already, so once this is enough.
+        if (user.meta(RAILWAY) == null) indexer.change { indexer.reminders.trips(); user.put(MetaRow(RAILWAY, "1")) }
     }
 
     /** Reads on after [place]. Where it is stands in the same change as what it wrote, so a stopped process goes on there. */
@@ -656,7 +658,7 @@ class Syncer(
             for ((row, thread) in d.threads) messages.setThread(row.row, thread)
             for ((row, head) in d.times) messages.byRow(row.row)?.let { m ->
                 // The fingerprint holds the time, and finds the message again when the store is rebuilt.
-                messages.setTime(row.row, head.at, head.sentAt, head.state.name, Fingerprint.of(true, m.address, head.at, m.body.ifEmpty { m.subject.orEmpty() }))
+                messages.setTime(row.row, head.at, head.sentAt, head.state.name, indexer.fingerprintAt(m, head.at))
                 touched += row.conversation
             }
             indexer.recount(touched)
@@ -697,6 +699,8 @@ class Syncer(
         /** How far a new engine has come: version, time and row of the last message. */
         private const val READ_UNTIL = "readUntil"
         private const val COMPARED = "compared"
+        /** The trips have what `RailAnswer` reads. */
+        private const val RAILWAY = "railway"
         private const val FIRST_BATCH = 80
         /** So many messages are read together, and at first written together; later up to [LARGEST]. */
         private const val BATCH = 400

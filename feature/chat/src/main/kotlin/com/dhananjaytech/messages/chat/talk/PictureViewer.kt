@@ -52,6 +52,7 @@ import com.dhananjaytech.messages.chat.common.shareFile
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppIcon
 import com.dhananjaytech.messages.design.component.AppText
+import com.dhananjaytech.messages.design.component.HideWithThePage
 import com.dhananjaytech.messages.design.component.tap
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.design.phone.mayOpenFile
@@ -65,6 +66,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun PictureViewer(part: MessagePart, onProblem: (Int) -> Unit, onDismiss: () -> Unit) {
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        HideWithThePage()
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         val motion = AppTheme.motion

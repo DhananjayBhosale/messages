@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -145,6 +146,8 @@ internal fun ListScreen(graph: AppGraph, nav: ListNav, kind: ListKind, modifier:
         if (selection.on) model.all.collect { all -> picks = Picks(all); selection.keep(all) }
         else picks = null
     }
+    // Null = not known yet, and then the bar offers "Read".
+    val unread by produceState<Set<ConversationId>?>(null, selection.on) { if (selection.on && kind == ListKind.ARCHIVE) model.unread.collect { value = it } else value = null }
     BackHandler(selection.on) { selection.stop() }
 
     val title = stringResource(
@@ -193,7 +196,8 @@ internal fun ListScreen(graph: AppGraph, nav: ListNav, kind: ListKind, modifier:
                     BarAction(LineIcons.Trash, stringResource(R.string.inbox_delete_forever), danger = true, enabled = some) { ask = Ask.Forever(ids) },
                 ) else listOf(
                     BarAction(LineIcons.Reset, stringResource(R.string.inbox_do_unarchive), enabled = some, onClick = does(ConversationAction.UNARCHIVE)),
-                    BarAction(LineIcons.MailOpen, stringResource(R.string.inbox_do_read), enabled = some, onClick = does(ConversationAction.MARK_READ)),
+                    if (!some || unread?.none { it in ids } != true) BarAction(LineIcons.MailOpen, stringResource(R.string.inbox_do_read), enabled = some, onClick = does(ConversationAction.MARK_READ))
+                    else BarAction(LineIcons.Message, stringResource(R.string.inbox_do_unread), onClick = does(ConversationAction.MARK_UNREAD)),
                     BarAction(LineIcons.Trash, stringResource(DesignR.string.common_delete), danger = true, enabled = some, onClick = does(ConversationAction.DELETE)),
                 ),
             )

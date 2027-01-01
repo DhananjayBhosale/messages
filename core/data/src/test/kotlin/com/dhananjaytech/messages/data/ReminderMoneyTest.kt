@@ -12,6 +12,9 @@ import com.dhananjaytech.messages.model.ReminderFilter
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.Repeat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -128,6 +131,115 @@ class ReminderMoneyTest : DataTest() {
         assertEquals(id, upcoming().single().id)
         assertEquals(NOW + 60 * MIN, upcoming().single().snoozedUntil)
         assertTrue(done().isEmpty())
+    }
+
+    /** "Done" by mistake, and the undo bar is gone: the list of the finished ones brings the reminder back as it was. */
+    @Test fun aReminderThatIsOpenAgainStillRingsAtItsSnooze() = test {
+        val id = data.reminders.save(Reminder(ReminderId(""), ReminderKind.OWN, "Rent", NOW - DAY, allDay = false))
+        data.reminders.snooze(id, NOW + 60 * MIN)
+        data.reminders.setDone(id, true)
+        assertNull(data.reminders.nextAlertAfter(NOW))
+        data.reminders.setDone(id, false)
+        assertEquals(NOW + 60 * MIN, data.reminders.nextAlertAfter(NOW))
+        // A snooze that is over says nothing any more.
+        data.reminders.setDone(id, true)
+        clock.time = NOW + 120 * MIN
+        data.reminders.setDone(id, false)
+        assertNull(upcoming().single().snoozedUntil)
+    }
+
+    private fun nine(day: LocalDate, hour: Int = 9) = day.atTime(hour, 0).atZone(ZoneId.of(clock.zone)).toInstant().toEpochMilli()
+    private fun dayOf(at: Long?) = Instant.ofEpochMilli(at!!).atZone(ZoneId.of(clock.zone)).toLocalDate()
+    private suspend fun own(day: LocalDate, repeat: Repeat, alerts: List<ReminderAlert> = listOf(ReminderAlert(0, 540))) =
+        data.reminders.save(Reminder(ReminderId(""), ReminderKind.OWN, "Rent", nine(day), allDay = false, repeat = repeat, alerts = alerts))
+
+    /** "Done" can come late. The next round is the first one that still rings, never one in the past. */
+    @Test fun theNextRoundStillRingsWhenDoneComesLate() = test {
+        val start = LocalDate.of(2027, 1, 4)
+        for ((repeat, late, next) in listOf(
+            Triple(Repeat.DAILY, 0L, start.plusDays(1)), Triple(Repeat.DAILY, 1L, start.plusDays(2)), Triple(Repeat.DAILY, 32L, start.plusDays(33)),
+            Triple(Repeat.WEEKLY, 8L, start.plusWeeks(2)), Triple(Repeat.EVERY_28_DAYS, 30L, start.plusDays(56)), Triple(Repeat.MONTHLY, 32L, start.plusMonths(2)),
+        )) {
+            clock.time = nine(start, 8)
+            val id = own(start, repeat)
+            clock.time = nine(start.plusDays(late), 10)
+            data.reminders.setDone(id, true)
+            assertEquals(next, dayOf(upcoming().single().at), "$repeat, $late days late")
+            assertEquals(nine(next), data.reminders.nextAlertAfter(clock.time))
+            // "Not done", also much later, finds the round it made.
+            later(DAY)
+            data.reminders.setDone(id, false)
+            assertEquals(listOf(id), upcoming().map { it.id }, "$repeat, $late days late")
+            data.reminders.delete(id)
+        }
+        // Each day is there, also when its only alert was the day before.
+        clock.time = nine(start, 8)
+        val early = own(start, Repeat.DAILY, listOf(ReminderAlert(1, 540)))
+        clock.time = nine(start, 10)
+        data.reminders.setDone(early, true)
+        assertEquals(start.plusDays(1), dayOf(upcoming().single().at))
+        data.reminders.delete(upcoming().single().id)
+        // An alert before the day has passed, the one on the day not: that round still counts.
+        clock.time = nine(start, 8)
+        val id = own(start, Repeat.DAILY, listOf(ReminderAlert(1, 1080), ReminderAlert(0, 540)))
+        clock.time = nine(start, 20)
+        data.reminders.setDone(id, true)
+        assertEquals(start.plusDays(1), dayOf(upcoming().single().at))
+    }
+
+    /** A date from long ago (chosen by hand, or from a broken clock) needs no long search. */
+    @Test fun theNextRoundOfAnOldReminderIsFoundAtOnce() = test {
+        val now = LocalDate.of(2027, 1, 4)
+        clock.time = nine(now, 10)
+        for (repeat in Repeat.entries.filter { it != Repeat.NONE }) {
+            val id = own(LocalDate.of(1, 1, 1), repeat)
+            val start = System.nanoTime()
+            data.reminders.setDone(id, true)
+            assertTrue(System.nanoTime() - start < 300_000_000, "$repeat: ${(System.nanoTime() - start) / 1_000_000} ms")
+            val next = upcoming().single()
+            assertTrue(next.at!! > clock.time && dayOf(next.at) <= now.plusYears(1), "$repeat: ${dayOf(next.at)}")
+            data.reminders.delete(next.id)
+        }
+    }
+
+    /** The 31st comes back after February, and 29 February after three years without one. */
+    @Test fun aRoundKeepsItsDayOfTheMonth() = test {
+        for (day in 28..31) {
+            var due = LocalDate.of(2027, 12, day)
+            clock.time = nine(due, 8)
+            own(due, Repeat.MONTHLY)
+            repeat(6) {
+                clock.time = nine(due, 10)
+                data.reminders.setDone(upcoming().single().id, true)
+                due = dayOf(upcoming().single().at)
+                assertEquals(minOf(day, due.lengthOfMonth()), due.dayOfMonth, "every month on $day: $due")
+            }
+            data.reminders.delete(upcoming().single().id)
+        }
+        clock.time = nine(LocalDate.of(2028, 2, 29), 8)
+        own(LocalDate.of(2028, 2, 29), Repeat.YEARLY)
+        repeat(4) { upcoming().single().let { clock.time = it.at!! + MIN; data.reminders.setDone(it.id, true) } }
+        assertEquals(LocalDate.of(2032, 2, 29), dayOf(upcoming().single().at))
+        // A day that the user chose later counts, not the first one.
+        val moved = upcoming().single().copy(at = nine(LocalDate.of(2032, 4, 15)), repeat = Repeat.MONTHLY)
+        data.reminders.save(moved)
+        clock.time = nine(LocalDate.of(2032, 4, 15), 10)
+        data.reminders.setDone(moved.id, true)
+        assertEquals(LocalDate.of(2032, 5, 15), dayOf(upcoming().single().at))
+    }
+
+    /** A next round that an older version made one step after the old date is found too. */
+    @Test fun notDoneFindsTheRoundOfAnOlderVersion() = test {
+        val start = LocalDate.of(2027, 1, 4)
+        clock.time = nine(start, 8)
+        val id = own(start, Repeat.DAILY)
+        clock.time = nine(start, 10)
+        data.reminders.setDone(id, true)
+        // As that version left it: done five days later, and still only one step on.
+        data.db.openHelper.writableDatabase.execSQL("UPDATE reminder SET doneAt = ${nine(start.plusDays(5), 10)} WHERE id = '${id.value}'")
+        clock.time = nine(start.plusDays(6), 10)
+        data.reminders.setDone(id, false)
+        assertEquals(listOf(id), upcoming().map { it.id })
     }
 
     /** The engine did not understand the payment, and the user did. */

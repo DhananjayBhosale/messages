@@ -51,6 +51,7 @@ import com.dhananjaytech.messages.design.icon.label
 import com.dhananjaytech.messages.design.motion.shared
 import com.dhananjaytech.messages.design.theme.AppTheme
 import com.dhananjaytech.messages.model.Category
+import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.ConversationKind
 import com.dhananjaytech.messages.model.Participant
@@ -130,14 +131,18 @@ internal fun FindBar(words: String, onWords: (String) -> Unit, place: Int, count
     }
 }
 
-/** Other tabs of the same company: "Transactions" next to "OTP". */
+/** Other tabs of the same company: "Transactions" next to "OTP", and "All" of them in one list. [whole]: that list is open. */
 @Composable
-internal fun Siblings(chat: Conversation, siblings: List<Conversation>, categories: List<Category>, onOpen: (Conversation) -> Unit, modifier: Modifier = Modifier) {
-    if (siblings.isEmpty()) return
+internal fun Siblings(chat: Conversation, siblings: List<Conversation>, categories: List<Category>, whole: Boolean, onWhole: (Boolean) -> Unit, onOpen: (Conversation) -> Unit, modifier: Modifier = Modifier) {
+    if (siblings.isEmpty() && !whole) return
     Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
-        (listOf(chat) + siblings).sortedBy { c -> categories.indexOfFirst { it.id == c.category } }.forEach { each ->
+        val tabs = listOf(chat) + siblings
+        // Spam is not in "All".
+        if (whole || tabs.count { it.category != CategoryId.SPAM } > 1) categories.firstOrNull { it.id == CategoryId.ALL }?.let { ChoiceChip(it.label(), whole, { onWhole(true) }) }
+        tabs.sortedBy { c -> categories.indexOfFirst { it.id == c.category } }.forEach { each ->
             val category = categories.firstOrNull { it.id == each.category } ?: return@forEach
-            ChoiceChip(category.label(), each.id == chat.id, { if (each.id != chat.id) onOpen(each) })
+            val own = each.id == chat.id
+            ChoiceChip(category.label(), own && !whole, { if (own) onWhole(false) else onOpen(each) })
         }
     }
 }

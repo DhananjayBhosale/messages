@@ -95,6 +95,8 @@ data class SendRequest(
     val to: List<String> = emptyList(),
     /** The id of a message that was written outside a chat. The outbox remembers it in the same step, see [ComposerRepository.wasSent]. */
     val session: String? = null,
+    /** This number and nobody else gets it, whatever the chat says. Else nothing is sent. */
+    val only: String? = null,
 )
 
 /** Shown under the text field while typing. */

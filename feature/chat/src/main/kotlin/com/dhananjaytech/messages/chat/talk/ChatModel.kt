@@ -16,6 +16,7 @@ import androidx.paging.cachedIn
 import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.common.Loaded
 import com.dhananjaytech.messages.chat.common.addToDraft
+import com.dhananjaytech.messages.chat.common.answerable
 import com.dhananjaytech.messages.chat.common.draftStep
 import com.dhananjaytech.messages.chat.common.broughtDrafts
 import com.dhananjaytech.messages.chat.common.forwarded
@@ -90,6 +91,8 @@ internal class ChatModel(private val graph: AppGraph, val id: ConversationId, pr
     val categories = graph.categories.categories.flowOn(Dispatchers.Default).state(emptyList())
     val siblings: StateFlow<List<Conversation>> = graph.conversations.siblings(id).state(emptyList())
     val messages: Flow<PagingData<Message>> = graph.messages.paged(id).cachedIn(viewModelScope)
+    /** The same company over all its tabs. Nothing reads it before the user asks for it. */
+    val whole: Flow<PagingData<Message>> by lazy { graph.messages.ofSender(id).cachedIn(viewModelScope) }
     val replySim: StateFlow<Loaded<Sim?>?> = graph.sims.replySim(id).map { Loaded(it) }.state(null)
 
     /** What the store said last about the messages around the screen, so that a page that comes again starts with it. */
@@ -482,7 +485,7 @@ internal class ChatModel(private val graph: AppGraph, val id: ConversationId, pr
 
     /** Puts messages in the box of another chat and gives its id; nothing is sent. */
     fun forward(messages: List<Message>, to: List<String>, group: ConversationId?, open: (ConversationId) -> Unit) = act {
-        val target = group ?: graph.conversations.findOrCreate(to)
+        val target = group?.let { graph.answerable(it) } ?: graph.conversations.findOrCreate(to)
         val words = messages.forwarded(graph.settings.settings.value.sending.signature).copyOutboxFiles(choices?.shared)
             ?: run { problem = R.string.chat_file_problem; return@act }
         if (target == id) composer.take(words) else graph.addToDraft(target, words)

@@ -22,7 +22,6 @@
         <item quantity="other">%1$d વર્ષ</item>
     </plurals>
     <string name="settings_search">સેટિંગમાં શોધો</string>
-    <string name="settings_notifications">નોટિફિકેશન</string>
     <string name="settings_swipes">સ્વાઇપ ઍક્શન</string>
     <string name="settings_sending">મોકલવાનાં સેટિંગ</string>
     <string name="settings_clean_up">જૂના મેસેજ ડિલીટ કરો</string>
@@ -54,7 +53,7 @@
     <string name="settings_find_backup">ગૂગલ ડ્રાઇવ ક્લાઉડ સેવ એન્ક્રિપ્ટ રિકવરી ફાઇલ બૅકઅપ google drive cloud save encrypt recovery xml file</string>
     <string name="settings_find_lock">ફિંગરપ્રિન્ટ આંગળી ચહેરો પિન પ્રાઇવસી સુરક્ષા પૈસા કોડ છુપાવો લૉક fingerprint face pin privacy security money hide codes</string>
     <string name="settings_find_blocked">બ્લૉક સ્પામ છેતરપિંડી ફ્રોડ નંબર શબ્દ મંજૂરી લિસ્ટ લિંક blocked spam scam fraud number word allow list links</string>
-    <string name="settings_find_developer">હોમ લેઆઉટ વિભાગ કાર્ડ ટૅબ બાર વાઇબ્રેશન ખૂણા ઍનિમેશન ઝડપ એક્સપોર્ટ સેટિંગ થીમ ફાઇલ રીસેટ એન્ટર કી લિંક ચેતવણી જવાબ કોડ છુપાવો ન વાંચેલા home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge</string>
+    <string name="settings_find_developer">હોમ લેઆઉટ વિભાગ કાર્ડ ટૅબ બાર વાઇબ્રેશન ખૂણા ઍનિમેશન ઝડપ એક્સપોર્ટ સેટિંગ થીમ ફાઇલ રીસેટ એન્ટર કી લિંક ચેતવણી જવાબ કોડ છુપાવો ન વાંચેલા home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge notification buttons sound ringtone tone vibration vibrate sim otp options નોટિફિકેશન બટન અવાજ રિંગટોન વાઇબ્રેટ વિકલ્પો</string>
     <string name="settings_find_about">વર્ઝન ઓપન સોર્સ ફોન્ટ પ્રાઇવસી પૉલિસી સમસ્યા રેટિંગ રીસેટ version open source fonts privacy policy problem rate reset</string>
     <string name="settings_find_spendsense">પૈસા ખર્ચ બજેટ spendsense money budget</string>
     <string name="settings_mode_sound">અવાજ</string>
@@ -70,8 +69,6 @@
     <string name="settings_lock_text_all">બધું બતાવો</string>
     <string name="settings_lock_text_codes">કોડ છુપાવો</string>
     <string name="settings_lock_text_none">બધું છુપાવો</string>
-    <string name="settings_buttons">બટન</string>
-    <string name="settings_buttons_title">વધુમાં વધુ ત્રણ બટન</string>
     <string name="settings_preview">મેસેજ બતાવો</string>
     <string name="settings_sticky">OTP ટકાવી રાખો</string>
     <string name="settings_quiet">રાત્રે શાંત</string>
@@ -79,9 +76,6 @@
     <string name="settings_quiet_note">કોડ, વ્યક્તિગત મેસેજ અને છેતરપિંડીની ચેતવણીનો અવાજ તોપણ આવશે.</string>
     <string name="settings_vibrate">વાઇબ્રેટ કરો</string>
     <string name="settings_sounds">આ ફોનના અવાજ</string>
-    <string name="settings_button_read">વાંચ્યું</string>
-    <string name="settings_button_reply">જવાબ આપો</string>
-    <string name="settings_button_paid">ચૂકવી દીધું</string>
     <string name="settings_sample_text">Amazon પર ₹2,499 માટે તમારો કોડ %1$s છે</string>
     <string name="settings_checking">તપાસ થાય છે</string>
     <string name="settings_health_no_problem">કોઈ સમસ્યા મળી નથી</string>
@@ -353,7 +347,7 @@
         <item>ઍપ ફોનમાં સંપર્કોનાં નામ અને નંબર રાખે છે અને ફોટા બતાવે છે. તમે જોડો ત્યારે જ સંપર્ક મોકલે છે. ફોનની પરવાનગીથી SIM અને નંબર ઓળખે છે. Android સ્ક્રીન લૉક કે આંગળીની છાપ તપાસે છે. ઍપને છાપ મળતી નથી.</item>
         <item>સૂચનાઓ, અલાર્મ અને રિસ્ટાર્ટ પછી શરૂ થવાની પરવાનગીથી ચેતવણીઓ અને નક્કી કરેલા મેસેજ સમયસર જાય છે. ફોરગ્રાઉન્ડ સૂચના લાંબાં બૅકઅપ અને રિસ્ટોર ચાલુ રાખે છે. ઍપ બાળકો માટે નથી.</item>
         <item>SMS અને ફોટો મેસેજ તમારી મોબાઇલ કંપની મારફતે જાય છે, જેમ દરેક SMS ઍપમાં થાય છે. તમે જે મોકલો, શેર કરો કે રિપોર્ટ કરો તે ફોનની બહાર જાય છે.</item>
-        <item>તમારી મંજૂરીથી 1909ના રિપોર્ટમાં મેસેજ, મોકલનાર અને તારીખ જાય છે. કૉપી, શેર કે નકશો ખોલતાં પસંદ કરેલી ઍપને લખાણ મળે છે. વાંચી સંભળાવવા સ્પીચ ઍપનો ઑફલાઇન અવાજ વપરાય છે. ઑપરેટર શુલ્ક લઈ શકે છે.</item>
+        <item>તમારી મંજૂરીથી 1909ના રિપોર્ટમાં મેસેજ, મોકલનાર અને તારીખ જાય છે. 139ને PNR પૂછતાં ફક્ત PNR જાય છે. કૉપી, શેર કે નકશો ખોલતાં પસંદ કરેલી ઍપને લખાણ મળે છે. વાંચી સંભળાવવા સ્પીચ ઍપનો ઑફલાઇન અવાજ વપરાય છે. ઑપરેટર શુલ્ક લઈ શકે છે.</item>
         <item>બૅકઅપ અને એક્સપોર્ટ તમે પસંદ કરેલી જગ્યાએ જાય છે. તે જગ્યા બીજી ઍપની હોય, જેમ કે ક્લાઉડ ઍપની, તો તે તેને અપલોડ કરી શકે છે. પાસવર્ડ ન હોય તો ફાઇલ મેળવનાર કોઈ પણ તેને વાંચી શકે છે. એક્સપોર્ટ પર ક્યારેય પાસવર્ડ હોતો નથી.</item>
         <item>બૅકઅપમાં મેસેજ, સેટિંગ, SIMનાં નામ અને નંબર, નિયમો, બ્લૉક કરેલા મોકલનાર, સુધારા, ખાતાની પસંદગી અને રિમાઇન્ડર હોય છે. સેટિંગ નિકાસમાં નિયમો અને બ્લૉક નંબર હોય છે. ક્લાઉડ ફોલ્ડર નક્કી સમયે થતા બૅકઅપ પણ અપલોડ કરી શકે છે. મેસેજ XML અથવા CSV ફાઇલમાં એક્સપોર્ટ થાય છે.</item>
         <item>ઍપ કાઢવાથી સેટિંગ અને સ્થાનિક વિશ્લેષણ કાઢી નંખાય છે. મેસેજ Androidમાં રહે છે. બિન ચાલુ હોય તો કાઢેલા મેસેજ પહેલાં ત્યાં જાય છે. સ્થાનિક બૅકઅપ તેના ફોલ્ડરમાંથી કાઢો. Android નવા ફોનમાં સહી અને ઝડપી જવાબો જેવાં સેટિંગ લઈ જઈ શકે છે, મેસેજ ડેટાબેઝ નહીં.</item>
@@ -374,7 +368,7 @@
     <string name="settings_privacy_offline">ઍપ પાસે ઇન્ટરનેટની મંજૂરી નથી</string>
     <string name="settings_privacy_tracking">કોઈ જાહેરાત નહીં, કોઈ ટ્રૅકિંગ નહીં</string>
     <string name="settings_licences">ફોન્ટ અને લાઇસન્સ</string>
-    <string name="settings_show_developer">ડેવલપર વિકલ્પો બતાવો</string>
+    <string name="settings_show_developer">ડેવલપર સેટિંગ બતાવો</string>
     <string name="settings_no_active_sim">કોઈ સક્રિય સિમ નથી</string>
     <string name="settings_channel_off">મેસેજની સૂચનાઓ બ્લૉક છે</string>
 </resources>

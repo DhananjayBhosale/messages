@@ -33,6 +33,10 @@
     <string name="common_bin">ട്രാഷ്</string>
     <string name="common_block">ബ്ലോക്ക് ചെയ്യുക</string>
     <string name="common_bus">ബസ്</string>
+    <string name="common_button_paid">അടച്ചു</string>
+    <string name="common_button_read">വായിച്ചു</string>
+    <string name="common_button_reply">മറുപടി</string>
+    <string name="common_buttons">ബട്ടണുകൾ</string>
     <string name="common_by_time">%1$s ആകുമ്പോഴേക്ക്</string>
     <string name="common_call">വിളിക്കുക</string>
     <string name="common_cancel">റദ്ദാക്കുക</string>
@@ -80,7 +84,7 @@
     <string name="common_delete">ഡിലീറ്റ് ചെയ്യുക</string>
     <string name="common_delivery_code">ഡെലിവറി കോഡ്</string>
     <string name="common_delivery_code_number">ഡെലിവറി കോഡ് %1$s</string>
-    <string name="common_developer_options">ഡെവ് ഓപ്ഷൻ</string>
+    <string name="common_developer_options">ഡെവ് ക്രമീകരണം</string>
     <string name="common_done">പൂർത്തിയായി</string>
     <string name="common_dual_sim">ഡ്യുവൽ SIM</string>
     <string name="common_due">അടവ് തീയതി</string>
@@ -150,6 +154,7 @@
     <string name="common_not_spam">സ്‌പാം അല്ല</string>
     <string name="common_not_sure">ഉറപ്പില്ല</string>
     <string name="common_nothing_found">ഒന്നും കണ്ടെത്തിയില്ല</string>
+    <string name="common_notifications">അറിയിപ്പുകൾ</string>
     <string name="common_off">ഓഫ്</string>
     <string name="common_on_my_way">ഞാൻ വഴിയിലാണ്</string>
     <string name="common_on_the_day">അന്നേ ദിവസം</string>
@@ -213,6 +218,8 @@
     <string name="common_sim_slot">SIM %1$d</string>
     <string name="common_sms_access_is_off">SMS ആക്‌സസ് ഓഫാണ്</string>
     <string name="common_sorting_your_sms">നിങ്ങളുടെ SMS തരംതിരിക്കുന്നു</string>
+    <string name="common_sound">ശബ്ദം</string>
+    <string name="common_sound_own">സ്വന്തം ശബ്ദം</string>
     <string name="common_star">സ്റ്റാർ ഇടുക</string>
     <string name="common_starred_list">സ്റ്റാർ ചെയ്തവ</string>
     <string name="common_tabs_and_categories">ടാബ്, വിഭാഗം</string>
@@ -227,6 +234,7 @@
     <string name="common_train">ട്രെയിൻ</string>
     <string name="common_trip_arriving">എത്താറായി</string>
     <string name="common_trip_cancelled">റദ്ദായി</string>
+    <string name="common_chart_prepared">ചാർട്ട് തയ്യാറായി</string>
     <string name="common_trip_confirmed">കൺഫേം</string>
     <string name="common_trip_new_time">പുതിയ സമയം</string>
     <string name="common_trip_waiting_list">വെയ്റ്റിംഗ്</string>

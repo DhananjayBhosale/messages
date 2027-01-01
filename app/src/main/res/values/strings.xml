@@ -19,17 +19,37 @@
         <item quantity="one">Archived</item>
         <item quantity="other">%1$d archived</item>
     </plurals>
+    <plurals name="undo_unarchive">
+        <item quantity="one">Unarchived</item>
+        <item quantity="other">%1$d unarchived</item>
+    </plurals>
     <plurals name="undo_delete">
         <item quantity="one">Deleted</item>
         <item quantity="other">%1$d deleted</item>
+    </plurals>
+    <plurals name="undo_restore">
+        <item quantity="one">Restored</item>
+        <item quantity="other">%1$d restored</item>
     </plurals>
     <plurals name="undo_spam">
         <item quantity="one">Moved to Spam</item>
         <item quantity="other">%1$d moved to Spam</item>
     </plurals>
+    <plurals name="undo_not_spam">
+        <item quantity="one">Not spam</item>
+        <item quantity="other">%1$d not spam</item>
+    </plurals>
     <plurals name="undo_block">
         <item quantity="one">Blocked</item>
         <item quantity="other">%1$d blocked</item>
+    </plurals>
+    <plurals name="undo_unblock">
+        <item quantity="one">Unblocked</item>
+        <item quantity="other">%1$d unblocked</item>
+    </plurals>
+    <plurals name="undo_unstar">
+        <item quantity="one">Star removed</item>
+        <item quantity="other">%1$d stars removed</item>
     </plurals>
     <plurals name="undo_move">
         <item quantity="one">Moved</item>
@@ -38,6 +58,10 @@
     <plurals name="undo_read">
         <item quantity="one">Marked as read</item>
         <item quantity="other">%1$d marked as read</item>
+    </plurals>
+    <plurals name="undo_unread">
+        <item quantity="one">Marked as unread</item>
+        <item quantity="other">%1$d marked as unread</item>
     </plurals>
     <plurals name="undo_ignored">
         <item quantity="one">Ignored</item>
@@ -54,6 +78,10 @@
     <plurals name="undo_reminder_done">
         <item quantity="one">Reminder done</item>
         <item quantity="other">%1$d reminders done</item>
+    </plurals>
+    <plurals name="undo_reminder_open">
+        <item quantity="one">Reminder not done</item>
+        <item quantity="other">%1$d reminders not done</item>
     </plurals>
     <plurals name="undo_send">
         <item quantity="one">Sending…</item>

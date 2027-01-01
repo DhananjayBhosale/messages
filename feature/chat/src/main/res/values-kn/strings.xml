@@ -69,6 +69,8 @@
     <string name="chat_loading">ಲೋಡ್ ಆಗುತ್ತಿದೆ</string>
     <string name="chat_send_to">%1$s ಗೆ ಕಳುಹಿಸಿ</string>
     <string name="chat_find_contact">ಸಂಪರ್ಕ ಹುಡುಕಿ</string>
+    <string name="chat_frequent">ಆಗಾಗ್ಗೆ</string>
+    <string name="chat_all_contacts">ಎಲ್ಲಾ ಸಂಪರ್ಕಗಳು</string>
     <string name="chat_no_contact">ಯಾವುದೇ ಸಂಪರ್ಕ ಸಿಗಲಿಲ್ಲ</string>
     <string name="chat_file_problem">ಈ ಫೈಲ್ ಸೇರಿಸಲು ಆಗಲಿಲ್ಲ</string>
     <string name="chat_no_app">ಇದನ್ನು ತೆರೆಯುವ ಆ್ಯಪ್ ಇಲ್ಲ</string>
@@ -112,7 +114,6 @@
     <string name="chat_not_downloaded">ಡೌನ್‌ಲೋಡ್ ಆಗಿಲ್ಲ</string>
     <string name="chat_download">ಡೌನ್‌ಲೋಡ್</string>
     <string name="chat_picture_message">ಫೋಟೋ ಮೆಸೇಜ್</string>
-    <string name="chat_mms_waiting">ಫೋಟೋ ಮೆಸೇಜ್, ಇನ್ನೂ ಡೌನ್‌ಲೋಡ್ ಆಗಿಲ್ಲ</string>
     <string name="chat_sending">ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ</string>
     <string name="chat_scheduled">ಶೆಡ್ಯೂಲ್ ಆಗಿದೆ</string>
     <string name="chat_sent">ಕಳುಹಿಸಲಾಗಿದೆ</string>
@@ -174,9 +175,15 @@
     <string name="chat_copy_number">ನಂಬರ್ ಕಾಪಿ ಮಾಡಿ</string>
     <string name="chat_copy_consumer">ಗ್ರಾಹಕರ ನಂಬರ್ ಕಾಪಿ ಮಾಡಿ</string>
     <string name="chat_live_status">ಲೈವ್ ಸ್ಥಿತಿ ನೋಡಿ</string>
+    <string name="chat_sms_to">%1$s ಗೆ SMS</string>
+    <string name="chat_sms_may_cost">ಈ SMS ಗೆ ಸೇವಾದಾರರು ಶುಲ್ಕ ವಿಧಿಸಬಹುದು</string>
+    <string name="chat_asked">ಕೇಳಿದ್ದು</string>
+    <string name="chat_answer_came">ಉತ್ತರ ಬಂದಿದೆ</string>
+    <string name="chat_running_status">ರನ್ನಿಂಗ್ ಸ್ಟೇಟಸ್</string>
     <string name="chat_parcel">ಪಾರ್ಸೆಲ್</string>
     <string name="chat_order_number">ಆರ್ಡರ್ ನಂಬರ್</string>
     <string name="chat_tracking_number">ಟ್ರ್ಯಾಕಿಂಗ್ ನಂಬರ್</string>
+    <string name="chat_track">ಟ್ರ್ಯಾಕ್ ಮಾಡಿ</string>
     <string name="chat_offer">ಆಫರ್</string>
     <string name="chat_film_ticket">ಸಿನಿಮಾ ಟಿಕೆಟ್</string>
     <string name="chat_doctor">ಡಾಕ್ಟರ್</string>
@@ -225,8 +232,6 @@
     <string name="chat_forward">ಫಾರ್ವರ್ಡ್ ಮಾಡಿ</string>
     <string name="chat_details">ವಿವರಗಳು</string>
     <string name="chat_notify_sim">ನೋಟಿಫಿಕೇಶನ್ ಮತ್ತು SIM</string>
-    <string name="chat_sound">ಸೌಂಡ್</string>
-    <string name="chat_sound_own">ಬೇರೆ ಸೌಂಡ್</string>
     <string name="chat_hide_text">ನೋಟಿಫಿಕೇಶನ್‌ಗಳಲ್ಲಿ ಮೆಸೇಜ್ ಮರೆಮಾಡಿ</string>
     <string name="chat_always_reply">ಯಾವಾಗಲೂ ಯಾವ SIM ನಿಂದ ಉತ್ತರಿಸಬೇಕು</string>
     <string name="chat_group_people">ಗ್ರೂಪ್‌ನಲ್ಲಿರುವವರು</string>

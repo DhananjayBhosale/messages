@@ -20,12 +20,12 @@ data class AgendaDay(val date: LocalDate, val items: List<Reminder>)
 
 /**
  * Groups open reminders by day, soonest first. Whatever is late stands first under [today], because it still has to be
- * done. Reminders without a date come back as the second value.
+ * done, and before it a parcel that the user has pinned. Reminders without a date come back as the second value.
  */
 fun agenda(open: List<Reminder>, today: LocalDate, zone: ZoneId): Pair<List<AgendaDay>, List<Reminder>> {
-    val (dated, undated) = open.partition { it.at != null }
+    val (dated, undated) = open.partition { it.at != null || it.pinned }
     val days = dated.sortedWith(soonest)
-        .groupBy { maxOf(it.day(zone)!!, today) }
+        .groupBy { it.place(today, zone) }
         .toSortedMap().map { (date, items) -> AgendaDay(date, items) }
     return days to undated
 }
@@ -72,8 +72,8 @@ class Agenda(val today: LocalDate, val days: List<AgendaDay>, val undated: List<
         if (parting.isEmpty()) return this
         val ids = parting.mapTo(HashSet()) { it.id }
         fun List<Reminder>.others() = if (any { it.id in ids }) filter { it.id !in ids } else this
-        val (dated, loose) = parting.partition { it.at != null }
-        val back = dated.groupBy { maxOf(it.day(zone)!!, today) }
+        val (dated, loose) = parting.partition { it.at != null || it.pinned }
+        val back = dated.groupBy { it.place(today, zone) }
         val all = days.associateTo(HashMap()) { it.date to it.items.others() }
         back.forEach { (date, items) -> all[date] = (all[date].orEmpty() + items).sortedWith(soonest) }
         return Agenda(today, all.filterValues { it.isNotEmpty() }.toSortedMap().map { (date, items) -> AgendaDay(date, items) }, undated.others() + loose)
@@ -84,11 +84,14 @@ class Agenda(val today: LocalDate, val days: List<AgendaDay>, val undated: List<
         if (date == null || date in starts) this else Agenda(today, (days + AgendaDay(date, emptyList())).sortedBy { it.date }, undated)
 }
 
-private val soonest = compareBy<Reminder> { it.at }.thenBy { it.id.value }
+private val soonest = compareBy<Reminder> { !it.pinned }.thenBy { it.at }.thenBy { it.id.value }
+
+/** The day it stands under. */
+private fun Reminder.place(today: LocalDate, zone: ZoneId): LocalDate = day(zone)?.takeUnless { pinned || it < today } ?: today
 
 fun Reminder.day(zone: ZoneId): LocalDate? = at?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
 
-/** Trips and parcels can be switched off in Developer Options. */
+/** Trips and parcels can be switched off in Developer Settings. */
 fun List<Reminder>.shown(options: PlanOptions): List<Reminder> = filter {
     when (it.kind) {
         ReminderKind.TRAIN, ReminderKind.FLIGHT, ReminderKind.BUS -> options.showTrips

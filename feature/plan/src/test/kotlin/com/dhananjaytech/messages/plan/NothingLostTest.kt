@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -109,9 +108,10 @@ class NothingLostTest : Stage() {
         rule.onNodeWithText("Tata Power").performClick()
         await("Save")
         graph.clock.time += 45 * 60_000
+        rule.onNodeWithText("Snooze").performClick()
+        await("1 hour")
         rule.onNodeWithText("1 hour").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("1 hour").assertIsOn()
         rule.onNodeWithText("Save").performClick()
         awaitGone("Save")
         assertEquals(FakeData.NOW + 105 * 60_000, graph.reminder("r1").snoozedUntil)

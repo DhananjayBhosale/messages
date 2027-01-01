@@ -15,6 +15,7 @@ import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.MessageRepository
 import com.dhananjaytech.messages.model.ReminderRepository
+import com.dhananjaytech.messages.model.SendError
 import com.dhananjaytech.messages.model.mayHoldCode
 import com.dhananjaytech.messages.model.plainForCodes
 import com.dhananjaytech.messages.model.settings.AppSettings
@@ -94,8 +95,8 @@ interface TelephonyPorts {
      */
     suspend fun known(address: String): Conversation? = error("not connected")
 
-    /** The message at [ref] changed, was added or is gone. [was] = its earlier place, when an outbox message got its Android id. */
-    suspend fun changed(ref: StoredRef, was: StoredRef? = null)
+    /** The message at [ref] changed, was added or is gone. [was] = its earlier place, when an outbox message got its Android id. [error] = why it was not sent; Android's store has no place for that. */
+    suspend fun changed(ref: StoredRef, was: StoredRef? = null, error: SendError? = null)
 
     /**
      * The people of a chat as it was filed: "+919000000001", also when their messages say "90000 00001", and only the digits
@@ -124,6 +125,8 @@ interface TelephonyPorts {
     /** Addresses of the files in all drafts. An error = nobody knows, and no old file is deleted. */
     suspend fun draftFiles(): Set<String>
 
-    /** Shows the app's undo bar for [windowMs] after a message was held back. */
-    fun offerSendUndo(windowMs: Long, undo: suspend () -> Unit)
+    /** Shows the app's undo bar for [windowMs] after a message to [chat] was held back. */
+    fun offerSendUndo(chat: ConversationId, windowMs: Long, undo: suspend () -> Unit)
+    /** That message was taken back under the message itself: the bar has nothing to undo any more. */
+    fun withdrawSendUndo()
 }

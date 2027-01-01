@@ -6,10 +6,12 @@ import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.CleanUpRule
 import com.dhananjaytech.messages.model.settings.CleanUpSettings
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,14 +79,20 @@ interface ConversationRepository {
 interface MessageRepository {
     /** Messages of one chat, newest first. [binned] = only its messages in the bin. */
     fun paged(conversationId: ConversationId, binned: Boolean = false): Flow<PagingData<Message>>
+    /** The messages of this chat and of its [ConversationRepository.siblings] as one list, newest first. Without Spam, like "All". */
+    fun ofSender(conversationId: ConversationId): Flow<PagingData<Message>>
     fun message(id: MessageId): Flow<Message?>
     fun starred(): Flow<PagingData<Message>>
     /** Position in [paged], to jump to a search hit. Null = not in this chat. */
     suspend fun indexOf(conversationId: ConversationId, id: MessageId): Int?
+    /** Position in [ofSender]. */
+    suspend fun indexOfSender(conversationId: ConversationId, id: MessageId): Int?
     suspend fun apply(ids: Set<MessageId>, action: MessageAction)
     suspend fun emptyBin()
     /** True while any message of this app is held for its undo or on its way, in whatever chat, also a locked one. A scheduled one does not count. */
     fun isSending(): Flow<Boolean>
+    /** The user's last question to the railway about this PNR, see [Rail]. Null = never asked, or its chat is locked. */
+    fun asked(pnr: String): Flow<Asked?> = flowOf(null)
     /** Fetches a picture message that waits at the network: see [Message.waiting]. */
     suspend fun download(id: MessageId) {}
 }
@@ -137,7 +145,8 @@ interface SimRepository {
 interface CategoryRepository {
     /** All tabs in tab order, hidden ones included. */
     val categories: Flow<List<Category>>
-    fun unreadCounts(sim: SimFilter = SimFilter.All): Flow<Map<CategoryId, Int>>
+    /** [CategoryId.ALL] counts what the "All" tab shows, so without [without]: see [ConversationFilter.without]. */
+    fun unreadCounts(sim: SimFilter = SimFilter.All, without: Set<CategoryId> = emptySet()): Flow<Map<CategoryId, Int>>
     /**
      * Messages (not chats) in each category of the inbox, without Spam, the archive and the bin; [CategoryId.ALL] holds
      * their sum. A category without messages may be missing. Empty until the store can count.
@@ -156,6 +165,11 @@ interface CategoryRepository {
     fun preview(rule: SortRule): Flow<RulePreview>
 }
 
+/** What "All" leaves out now: [com.dhananjaytech.messages.model.settings.TabSettings.leftOutOfAll]. Without such a choice it answers at once. */
+@OptIn(ExperimentalCoroutinesApi::class)
+fun SettingsRepository.leftOutOfAll(tabs: Flow<List<Category>>): Flow<Set<CategoryId>> = settings.map { it.tabs }.distinctUntilChanged()
+    .flatMapLatest { chosen -> if (chosen.outOfAll.isEmpty()) flowOf(emptySet()) else tabs.map(chosen::leftOutOfAll) }.distinctUntilChanged()
+
 interface ReminderRepository {
     /** Sorted by time: UPCOMING soonest first, DONE newest first. */
     fun reminders(filter: ReminderFilter = ReminderFilter.UPCOMING): Flow<List<Reminder>>
@@ -172,6 +186,8 @@ interface ReminderRepository {
     suspend fun delete(id: ReminderId)
     /** Also "paid". With a repeat, the next one is created. */
     suspend fun setDone(id: ReminderId, done: Boolean)
+    /** Keeps a parcel until it is delivered, see [Reminder.pinned], or lets it end by its date again. */
+    suspend fun pin(id: ReminderId, on: Boolean)
     suspend fun snooze(id: ReminderId, until: Long)
 }
 
@@ -283,7 +299,9 @@ interface HomeRepository {
 
 interface ContactRepository {
     /** By name or number, for the "To" field. */
-    suspend fun search(text: String, limit: Int = 20): List<Participant>
+    suspend fun search(text: String, limit: Int = Int.MAX_VALUE): List<Participant>
+    /** Everybody with a number, sorted by name. Somebody with two numbers is there twice. */
+    fun all(): Flow<List<Participant>>
     fun frequent(limit: Int): Flow<List<Participant>>
     /**
      * One text for all ways to write one number in this phone's country ("98765…", "098765…", "+91 98765…"), as chats are
@@ -403,6 +421,6 @@ interface UndoRepository {
     suspend fun undo(id: Long)
     /** The user swiped the bar away, or it timed out. */
     fun dismiss(id: Long)
-    /** A screen that draws its own Undo for [kind] (the "Paid" stamp on Home) says so while it is shown. The app's bar then stays away: [PendingUndo.shownByScreen]. */
-    fun showsItself(kind: UndoKind, on: Boolean) {}
+    /** The page of [chat] draws the Undo of its sends itself, under the message that waits, and says so while it is shown. The app's bar then stays away, and comes when the page goes in time: [PendingUndo.shownByScreen]. */
+    fun showsItself(chat: ConversationId, on: Boolean) {}
 }

@@ -123,7 +123,7 @@ internal fun HoldMenu(held: Held, ui: ChatUi, items: List<MenuItem>, onDismiss: 
                     }
                     transformOrigin = TransformOrigin(if (held.message.outgoing) 1f else 0f, 0f)
                 }.cardSurface(shape, colors.surface).clip(shape).verticalScroll(rememberScrollState()),
-            ) { MenuItems(items.map { item -> item.copy(onClick = { if (leave()) item.onClick() }) }) { } }
+            ) { MenuItems(items.map { item -> item.copy(onClick = { if (leave()) item.onClick() }) }, { }, ui.actions.finger) }
         }
         if (low) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.Bottom) { bubble(Modifier.weight(1f).zIndex(1f)); menu(Modifier.width(280.dp)) }

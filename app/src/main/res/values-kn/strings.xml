@@ -15,17 +15,37 @@
         <item quantity="one">ಆರ್ಕೈವ್ ಆಗಿದೆ</item>
         <item quantity="other">%1$d ಆರ್ಕೈವ್ ಆಗಿವೆ</item>
     </plurals>
+    <plurals name="undo_unarchive">
+        <item quantity="one">ಆರ್ಕೈವ್‌ನಿಂದ ತೆಗೆಯಲಾಗಿದೆ</item>
+        <item quantity="other">%1$d ಆರ್ಕೈವ್‌ನಿಂದ ತೆಗೆಯಲಾಗಿದೆ</item>
+    </plurals>
     <plurals name="undo_delete">
         <item quantity="one">ಅಳಿಸಲಾಗಿದೆ</item>
         <item quantity="other">%1$d ಅಳಿಸಲಾಗಿದೆ</item>
+    </plurals>
+    <plurals name="undo_restore">
+        <item quantity="one">ಮರಳಿ ತರಲಾಗಿದೆ</item>
+        <item quantity="other">%1$d ಮರಳಿ ತರಲಾಗಿದೆ</item>
     </plurals>
     <plurals name="undo_spam">
         <item quantity="one">ಸ್ಪ್ಯಾಮ್‌ಗೆ ಸರಿಸಲಾಗಿದೆ</item>
         <item quantity="other">%1$d ಸ್ಪ್ಯಾಮ್‌ಗೆ ಸರಿಸಲಾಗಿದೆ</item>
     </plurals>
+    <plurals name="undo_not_spam">
+        <item quantity="one">ಸ್ಪ್ಯಾಮ್ ಅಲ್ಲ</item>
+        <item quantity="other">%1$d ಸ್ಪ್ಯಾಮ್ ಅಲ್ಲ</item>
+    </plurals>
     <plurals name="undo_block">
         <item quantity="one">ಬ್ಲಾಕ್ ಆಗಿದೆ</item>
         <item quantity="other">%1$d ಬ್ಲಾಕ್ ಆಗಿವೆ</item>
+    </plurals>
+    <plurals name="undo_unblock">
+        <item quantity="one">ಅನ್‌ಬ್ಲಾಕ್ ಆಗಿದೆ</item>
+        <item quantity="other">%1$d ಅನ್‌ಬ್ಲಾಕ್ ಆಗಿವೆ</item>
+    </plurals>
+    <plurals name="undo_unstar">
+        <item quantity="one">ಸ್ಟಾರ್ ತೆಗೆಯಲಾಗಿದೆ</item>
+        <item quantity="other">%1$d ಸ್ಟಾರ್‌ಗಳನ್ನು ತೆಗೆಯಲಾಗಿದೆ</item>
     </plurals>
     <plurals name="undo_move">
         <item quantity="one">ಸರಿಸಲಾಗಿದೆ</item>
@@ -34,6 +54,10 @@
     <plurals name="undo_read">
         <item quantity="one">ಓದಿದೆ ಎಂದು ಗುರುತಿಸಲಾಗಿದೆ</item>
         <item quantity="other">%1$d ಓದಿದೆ ಎಂದು ಗುರುತಿಸಲಾಗಿದೆ</item>
+    </plurals>
+    <plurals name="undo_unread">
+        <item quantity="one">ಓದಿಲ್ಲ ಎಂದು ಗುರುತಿಸಲಾಗಿದೆ</item>
+        <item quantity="other">%1$d ಓದಿಲ್ಲ ಎಂದು ಗುರುತಿಸಲಾಗಿದೆ</item>
     </plurals>
     <plurals name="undo_ignored">
         <item quantity="one">ನಿರ್ಲಕ್ಷಿಸಲಾಗಿದೆ</item>
@@ -50,6 +74,10 @@
     <plurals name="undo_reminder_done">
         <item quantity="one">ರಿಮೈಂಡರ್ ಮುಗಿದಿದೆ</item>
         <item quantity="other">%1$d ರಿಮೈಂಡರ್‌ಗಳು ಮುಗಿದಿವೆ</item>
+    </plurals>
+    <plurals name="undo_reminder_open">
+        <item quantity="one">ರಿಮೈಂಡರ್ ಮುಗಿದಿಲ್ಲ</item>
+        <item quantity="other">%1$d ರಿಮೈಂಡರ್‌ಗಳು ಮುಗಿದಿಲ್ಲ</item>
     </plurals>
     <plurals name="undo_send">
         <item quantity="one">ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ…</item>

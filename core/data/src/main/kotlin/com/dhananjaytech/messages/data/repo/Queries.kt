@@ -6,6 +6,7 @@ import androidx.paging.PagingData
 import androidx.paging.PagingConfig
 import androidx.sqlite.db.SimpleSQLiteQuery
 import com.dhananjaytech.messages.data.db.SimKey
+import com.dhananjaytech.messages.data.index.Senders
 import com.dhananjaytech.messages.data.search.SearchText
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.ConversationFilter
@@ -35,7 +36,10 @@ internal object Queries {
         if (f.folder != Folder.BIN) { where.append(" AND archived = ?"); args += if (f.folder == Folder.ARCHIVE) 1 else 0 }
         when (val c = f.category) {
             // An archived chat of Spam is in no other list, so the archive shows it.
-            null, CategoryId.ALL -> if (f.folder == Folder.INBOX) where.append(" AND category != 'spam'")
+            null, CategoryId.ALL -> if (f.folder == Folder.INBOX) {
+                where.append(" AND category != 'spam'")
+                if (f.without.isNotEmpty()) { where.append(f.without.joinToString(", ", " AND (pinned = 1 OR category NOT IN (", "))") { "?" }); f.without.mapTo(args) { it.value } }
+            }
             else -> { where.append(" AND category = ?"); args += c.value }
         }
         if (f.unreadOnly) where.append(" AND unread > 0")
@@ -76,7 +80,9 @@ internal object Queries {
         if (locked.isNotEmpty()) { where += OPEN; args += Cover.text(locked) }
         q.category?.takeIf { it != CategoryId.ALL }?.let { where += "category = ?"; args += it.value }
         if (q.sim != SimFilter.All) { where += "sim = ?"; args += q.sim.key() }
-        q.conversationId?.let { where += "conversation = ?"; args += it.value }
+        q.conversationId?.let {
+            if (q.ofSender) { where += "chat = ? AND category != 'spam'"; args += Senders.chatOf(it.value) } else { where += "conversation = ?"; args += it.value }
+        }
         q.groupKey?.let { where += "chat = ?"; args += it }
         q.from?.let { where += "at >= ?"; args += it }
         q.until?.let { where += "at < ?"; args += it }
@@ -114,7 +120,7 @@ internal object Queries {
         fun like(column: String, text: String): String { args += "%" + text.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"; return "$column LIKE ? ESCAPE '\\'" }
         val tests = rule.conditions.map { c ->
             when (c) {
-                is RuleCondition.SenderIs -> { args += c.key; args += keyOf(c.key); "chat IN (?, ?)" }
+                is RuleCondition.SenderIs -> { args += c.key; args += keyOf(c.key); args += c.key; "(chat IN (?, ?) OR 'mail:' || lower(trim(address)) = ?)" }
                 is RuleCondition.SenderContains -> like("address", c.text)
                 is RuleCondition.BodyContains -> like("body", c.text)
                 is RuleCondition.KindIs -> { args += c.kind.name; "kind = ?" }

@@ -2,6 +2,9 @@ package com.dhananjaytech.messages.chat
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import com.dhananjaytech.messages.testing.intoView
 import com.dhananjaytech.messages.design.theme.DesignSpec
 import com.dhananjaytech.messages.intel.Detail
@@ -142,6 +145,8 @@ class DetailShots : Stage() {
     @Test fun correctTrip() {
         detail("m7")
         await("Correct the details")
+        // The bar at the bottom covers the last row.
+        rule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
         tap("Correct the details")
         await("Save")
         shoot("fix_trip")

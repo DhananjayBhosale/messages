@@ -29,9 +29,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +59,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
@@ -81,6 +86,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.core.view.WindowCompat
 import com.dhananjaytech.messages.design.R
 import com.dhananjaytech.messages.design.motion.AppMotion
 import com.dhananjaytech.messages.design.motion.Springs
@@ -90,14 +96,29 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** True = nothing of the app is drawn, because its living page stands in the list of recent apps. The page stays as it is, with an open sheet and what somebody typed there. */
+val LocalUnseen = compositionLocalOf { false }
+
+/** In every window of its own, first: the page below cannot hide it. */
+@Composable
+fun HideWithThePage() {
+    val view = LocalView.current
+    val unseen = LocalUnseen.current
+    SideEffect { view.alpha = if (unseen) 0f else 1f }
+}
+
 /** Shows [content] in a window of its own over the whole screen, with the app's text size and no system animation. */
 @Composable
 private fun OwnWindow(onBack: () -> Unit, content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val still = AppTheme.motion.off
+    val dark = AppTheme.colors.isDark
     Dialog(onBack, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false)) {
+        HideWithThePage()
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
+            // Back, Home and recent apps lie on the sheet: dark ones on a light sheet.
+            window?.let { WindowCompat.getInsetsController(it, it.decorView).isAppearanceLightNavigationBars = !dark }
             window?.setDimAmount(0f)
             // No movement of the phone, only a short fade when the window is taken away while its card still stands.
             window?.setWindowAnimations(if (still) 0 else R.style.DesignWindow)
@@ -406,6 +427,7 @@ private fun OpenMenu(open: Boolean, onDismiss: () -> Unit, items: List<MenuItem>
     // While it closes the page behind it has the touches again.
     val dismiss = { if (open) onDismiss() }
     Popup(place, dismiss, PopupProperties(focusable = open)) {
+        HideWithThePage()
         CompositionLocalProvider(LocalDensity provides density) {
             val enter = remember { Animatable(if (motion.full) 0f else 1f) }
             // 0 is there, 1 is gone.
@@ -464,14 +486,69 @@ private class MenuPlace(private val gap: Int, private val onSide: (above: Boolea
     }
 }
 
-/** The rows of a menu, also for the menu over a held message. */
+/**
+ * The finger that opened a menu by holding and is still down: it can slide onto an entry, and lifting there chooses it.
+ * Nothing is chosen before it moved clearly, so a menu that opens under a resting finger is safe. All points are in the root.
+ */
+@Stable
+class MenuFinger {
+    internal class Entry(var place: LayoutCoordinates? = null, var choose: () -> Unit = {})
+
+    internal val entries = HashMap<String, Entry>()
+    /** The text of the entry under the finger. */
+    internal var at by mutableStateOf<String?>(null)
+    private var start: Offset? = null
+    private var moved = false
+
+    /** The hold began at [point]. */
+    fun begin(point: Offset) { end(); start = point }
+
+    /** True when the finger came onto another entry. [clear]: so far it has to go from where it held. */
+    fun move(point: Offset, clear: Float): Boolean {
+        val from = start ?: return false
+        if (!moved && (point - from).getDistance() > clear) moved = true
+        val now = if (moved) entries.entries.firstOrNull { it.value.has(point) }?.key else null
+        val new = now != null && now != at
+        at = now
+        return new
+    }
+
+    /** The finger went up at [point]. Away from the entries the menu stays open. */
+    fun lift(point: Offset) {
+        val entry = at?.let(entries::get)?.takeIf { it.has(point) }
+        end()
+        entry?.choose?.invoke()
+    }
+
+    /** The touch is over and chooses nothing. */
+    fun end() { start = null; moved = false; at = null }
+
+    /** Only the part of an entry that a scrolled menu shows. */
+    private fun Entry.has(point: Offset) = place?.takeIf { it.isAttached }?.boundsInRoot()?.contains(point) == true
+}
+
 @Composable
-fun MenuItems(items: List<MenuItem>, onDismiss: () -> Unit) {
+private fun Modifier.under(finger: MenuFinger, name: String, choose: () -> Unit): Modifier {
+    val entry = remember(finger, name) { MenuFinger.Entry() }
+    SideEffect { entry.choose = choose }
+    DisposableEffect(finger, name) {
+        finger.entries[name] = entry
+        onDispose { finger.entries.remove(name, entry) }
+    }
+    val tint = AppTheme.colors.ink.copy(alpha = 0.1f)
+    return onPlaced { entry.place = it }.drawBehind { if (finger.at == name) drawRect(tint) }
+}
+
+/** The rows of a menu, also for the menu over a held message. [finger]: the one that opened it by holding. */
+@Composable
+fun MenuItems(items: List<MenuItem>, onDismiss: () -> Unit, finger: MenuFinger? = null) {
     val colors = AppTheme.colors
     items.forEachIndexed { index, item ->
+        val choose = { onDismiss(); item.onClick() }
         Row(
             Modifier.fillMaxWidth().widthIn(min = 200.dp).rowDivider(index > 0, 18.dp, 18.dp)
-                .tap { onDismiss(); item.onClick() }
+                .then(if (finger == null) Modifier else Modifier.under(finger, item.text, choose))
+                .tap(onClick = choose)
                 .heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 8.dp),
             Arrangement.spacedBy(14.dp),
             Alignment.CenterVertically,

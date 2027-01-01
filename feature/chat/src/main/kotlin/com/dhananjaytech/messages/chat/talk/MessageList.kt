@@ -95,6 +95,10 @@ internal class Arrivals {
     var fresh: MessageId? = null
         private set
 
+    /** The message that [see] looked at last is the deleted one, back in its place. */
+    var returned = false
+        private set
+
     /** Messages that came while the user was reading further up. */
     var unseen by mutableIntStateOf(0)
 
@@ -102,7 +106,9 @@ internal class Arrivals {
     fun see(message: Message?): Boolean {
         if (message == null) return false
         val older = message.at < newestAt
-        val changed = started && !older && message.id != newest && message.id != gone
+        val other = started && !older && message.id != newest
+        val changed = other && message.id != gone
+        returned = other && message.id == gone
         if (older) gone = newest
         newest = message.id
         newestAt = message.at
@@ -166,9 +172,10 @@ internal fun MessageList(
     val edge = with(LocalDensity.current) { 48.dp.toPx() }
     SideEffect {
         out.settle()
-        if (arrivals.see(newest) && newest != null && out[newest.id]?.shows != true) {
+        val new = arrivals.see(newest)
+        if ((new || arrivals.returned) && newest != null && out[newest.id]?.shows != true) {
             // The list would keep the older message in place and leave the new one below the edge. Under a finger it does keep it.
-            if (state.atEnd(edge) && !state.isScrollInProgress) state.requestScrollToItem(0) else if (!newest.outgoing) arrivals.unseen++
+            if (state.atEnd(edge) && !state.isScrollInProgress) state.requestScrollToItem(0) else if (new && !newest.outgoing) arrivals.unseen++
         }
     }
     // A message that is sent and still does not come, such as one that was taken back at once: nothing stands in for it.

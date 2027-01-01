@@ -106,7 +106,7 @@ enum class ChangeHighlights { ALL, WHILE_EDITING, NONE }
 data class MotionSettings(
     /** The phone's own "remove animations" always wins and gives OFF. */
     val level: MotionLevel = MotionLevel.FULL,
-    /** 1 = normal. 0.5 = half speed (slower), 2 = double speed. Developer Options. */
+    /** 1 = normal. 0.5 = half speed (slower), 2 = double speed. Developer Settings. */
     val speed: Float = 1f,
     val playfulness: Playfulness = Playfulness.NORMAL,
     /** These do not play, whatever [level] says. Empty = all play. */

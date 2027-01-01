@@ -69,6 +69,8 @@
     <string name="chat_loading">लोड होत आहे</string>
     <string name="chat_send_to">%1$s ला पाठवा</string>
     <string name="chat_find_contact">संपर्क शोधा</string>
+    <string name="chat_frequent">नेहमीचे</string>
+    <string name="chat_all_contacts">सर्व संपर्क</string>
     <string name="chat_no_contact">संपर्क सापडला नाही</string>
     <string name="chat_file_problem">ही फाइल जोडता आली नाही</string>
     <string name="chat_no_app">हे उघडू शकणारे ॲप फोनमध्ये नाही</string>
@@ -112,7 +114,6 @@
     <string name="chat_not_downloaded">डाउनलोड झाले नाही</string>
     <string name="chat_download">डाउनलोड करा</string>
     <string name="chat_picture_message">फोटो मेसेज</string>
-    <string name="chat_mms_waiting">फोटो मेसेज, अजून डाउनलोड झालेला नाही</string>
     <string name="chat_sending">पाठवत आहे</string>
     <string name="chat_scheduled">शेड्यूल केले</string>
     <string name="chat_sent">पाठवले</string>
@@ -174,9 +175,15 @@
     <string name="chat_copy_number">नंबर कॉपी करा</string>
     <string name="chat_copy_consumer">ग्राहक क्रमांक कॉपी करा</string>
     <string name="chat_live_status">लाइव्ह स्टेटस पहा</string>
+    <string name="chat_sms_to">%1$s ला SMS</string>
+    <string name="chat_sms_may_cost">या SMS साठी मोबाइल कंपनी शुल्क घेऊ शकते</string>
+    <string name="chat_asked">विचारले</string>
+    <string name="chat_answer_came">उत्तर आले</string>
+    <string name="chat_running_status">रनिंग स्टेटस</string>
     <string name="chat_parcel">पार्सल</string>
     <string name="chat_order_number">ऑर्डर नंबर</string>
     <string name="chat_tracking_number">ट्रॅकिंग नंबर</string>
+    <string name="chat_track">ट्रॅक करा</string>
     <string name="chat_offer">ऑफर</string>
     <string name="chat_film_ticket">सिनेमाचे तिकीट</string>
     <string name="chat_doctor">डॉक्टर</string>
@@ -225,8 +232,6 @@
     <string name="chat_forward">फॉरवर्ड करा</string>
     <string name="chat_details">तपशील</string>
     <string name="chat_notify_sim">नोटिफिकेशन आणि SIM</string>
-    <string name="chat_sound">आवाज</string>
-    <string name="chat_sound_own">स्वतःचा आवाज</string>
     <string name="chat_hide_text">नोटिफिकेशनमध्ये मजकूर लपवा</string>
     <string name="chat_always_reply">नेहमी कोणत्या SIM ने उत्तर द्यायचे</string>
     <string name="chat_group_people">लोक</string>

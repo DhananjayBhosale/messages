@@ -190,7 +190,7 @@ class ModelRead(
                 var whole = true
                 for (few in open.chunked(FEW)) {
                     if (!free(goOn)) { whole = false; break }
-                    val answers = indexer.behindAll { reader.readAll(few.map { ModelInput(it.address, it.body) }) }
+                    val answers = indexer.behindAll { reader.readAll(few.map { ModelInput(indexer.senders.written(it.address), it.body) }) }
                     if (answers.all { it == null }) { broken = true; whole = false; break }
                     for ((row, answer) in few.zip(answers)) if (answer == null) lowest = minOf(lowest, row.row) else said[row.row] = Said(left.number, readingText(answer))
                 }

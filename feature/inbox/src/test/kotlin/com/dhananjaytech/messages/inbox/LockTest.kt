@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.dhananjaytech.messages.fake.FakeAppGraph
 import com.dhananjaytech.messages.fake.FakeData
@@ -234,7 +235,8 @@ class LockTest : Stage() {
             graph.composer.send(SendRequest(ConversationId("t14"), "I will pay you Rs 750 back", SimId(1), sendAt = FakeData.dec(28, 18, 30)))
         }
         home(graph)
-        rule.onNode(hasContentDescription("Scheduled", substring = true)).performClick()
+        // The rows of the two chats say it too.
+        rule.onNode(hasContentDescription("Scheduled, 2")).performClick()
         shown(listOf("The surprise is on Sunday", "I will pay you Rs 750 back", "Tomorrow, 9:00 AM", "28 Dec, 6:30 PM"), "while open")
         graph.lock.lockNow()
         rule.waitForIdle()
@@ -245,5 +247,14 @@ class LockTest : Stage() {
         hidden(listOf("750"), "with only Money locked")
         graph.lock.unlock(money)
         await("I will pay you Rs 750 back", true)
+    }
+
+    /** Found by a word, a message that waits for its time says so, as its row on Home does. */
+    @Test fun aScheduledMessageSaysSoAmongTheHits() {
+        val graph = graph()
+        runBlocking { graph.composer.send(SendRequest(ConversationId("t5"), "The surprise is on Sunday", SimId(1), sendAt = FakeData.dec(26, 9, 0))) }
+        show { SearchScreen(graph, list) }
+        rule.onNode(hasSetTextAction()).performTextInput("surprise")
+        await("Scheduled: The surprise is on Sunday", true)
     }
 }

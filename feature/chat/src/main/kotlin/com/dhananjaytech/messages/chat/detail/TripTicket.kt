@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.common.TicketBack
@@ -57,11 +58,9 @@ import com.dhananjaytech.messages.chat.common.icon
 import com.dhananjaytech.messages.chat.common.rememberCue
 import com.dhananjaytech.messages.chat.common.rememberTurned
 import com.dhananjaytech.messages.chat.talk.rememberCopied
-import com.dhananjaytech.messages.chat.text.LinkKind
 import com.dhananjaytech.messages.chat.text.LocalTimeText
-import com.dhananjaytech.messages.chat.text.TextLink
 import com.dhananjaytech.messages.chat.text.daysFrom
-import com.dhananjaytech.messages.chat.text.groupReference
+import com.dhananjaytech.messages.chat.text.flightPage
 import com.dhananjaytech.messages.chat.text.placeOfAll
 import com.dhananjaytech.messages.chat.text.placeOfClock
 import com.dhananjaytech.messages.chat.text.placeOfDay
@@ -78,7 +77,10 @@ import com.dhananjaytech.messages.design.theme.Tones
 import com.dhananjaytech.messages.design.theme.mixInto
 import com.dhananjaytech.messages.intel.Detail
 import com.dhananjaytech.messages.model.AppClock
+import com.dhananjaytech.messages.model.Rail
+import com.dhananjaytech.messages.model.groupReference
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 
 /** What the words on a ticket are called for each way to travel. */
 private class TripWords(@param:StringRes val title: Int, @param:StringRes val number: Int, @param:StringRes val seat: Int, @param:StringRes val reference: Int) {
@@ -161,6 +163,11 @@ internal fun TripTop(ui: DetailUi, trip: Detail.Trip) {
     val leaves = trip.departsAt
     val arrives = trip.arrivesAt?.takeIf { leaves != null && it > leaves }
     val cancelled = trip.status == "Cancelled"
+    val over = cancelled || trip.isPast(now, ui.message.at)
+    // Only a railway's own number can be asked about.
+    val pnr = trip.reference?.takeIf { trip.mode == Detail.Trip.Mode.TRAIN && !over && Rail.isPnr(it) }
+    val asked by remember(pnr) { if (pnr == null) flowOf(null) else ui.graph.messages.asked(pnr) }.collectAsStateWithLifecycle(null)
+    val known = ui.state.reminder?.let { if (it.detail == null) null else it.statusAt } ?: ui.message.at
     val today = !cancelled && leaves != null && (time.daysFrom(now, leaves) == 0 || (arrives != null && now in leaves..arrives))
     val timed = !cancelled && !trip.dayOnly && leaves != null && arrives != null
     val onWay = timed && now in leaves..arrives
@@ -205,6 +212,11 @@ internal fun TripTop(ui: DetailUi, trip: Detail.Trip) {
                     }
                 }
             }
+            // An old status must not look like the one of now.
+            if (!cab) listOfNotNull(
+                if (ui.state.reminder?.chartReady == true && !cancelled) stringResource(DesignR.string.common_chart_prepared) else null,
+                trip.status?.let { stringResource(DesignR.string.common_as_of, time.nearTime(known, time.date(now), inside = true)) },
+            ).takeIf { it.isNotEmpty() }?.let { AppText(it.joinToString(" · "), Modifier.padding(top = 2.dp), AppTheme.type.meta, colors.inkSoft) }
             // At the kerb the plate is what the eye looks for.
             if (cab && trip.number != null) Plate(trip.number!!, stringResource(words.number), tones.ink)
             if (leaves != null || trip.from != null || trip.to != null) {
@@ -237,6 +249,7 @@ internal fun TripTop(ui: DetailUi, trip: Detail.Trip) {
                 trip.number?.takeIf { !cab }?.let { Cell(stringResource(words.number), it) },
                 trip.seats.takeIf { it.isNotEmpty() }?.let { seats -> Cell(stringResource(if (seats.size > 1) words.seats else words.seat), seats.joinToString(" · ") { it.trim().replace(" ", ", ") }, large = today, place = places.seats) },
                 trip.reference?.let { Cell(stringResource(words.reference), groupReference(it)) },
+                ui.state.reminder?.waitlist?.takeIf { it.size > 1 && !cancelled }?.let { Cell(stringResource(DesignR.string.common_trip_waiting_list), it.takeLast(4).joinToString(" → ")) },
             )
             cells.chunked(if (AppTheme.bigText) 1 else 2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
@@ -261,19 +274,21 @@ internal fun TripTop(ui: DetailUi, trip: Detail.Trip) {
                 reminds -> ButtonPair(first = copies, second = remind)
                 else -> copies(Modifier.fillMaxWidth())
             }
+            if (pnr != null) TicketButton(stringResource(R.string.chat_live_status), LineIcons.Message, tones.soft, tones.ink, Modifier.fillMaxWidth()) { ui.show(DetailOver.Live(pnr)) }
         }
     } }
     TurnOver(rememberTurned(ui.message.id), ticket) { turn -> TicketBack(ui.text, ui.tint, turn, AppTheme.shapes.cardRadius) }
     Facts(
         listOfNotNull(
-            if (trip.mode == Detail.Trip.Mode.TRAIN && !cancelled) Fact(LineIcons.OpenExternal.ref, ui.tint, stringResource(R.string.chat_live_status)) { ui.show(DetailOver.Link(LiveTrains, false)) } else null,
+            asked?.let { askedFact(ui, it, if (trip.status == null) 0 else known) },
+            if (trip.mode == Detail.Trip.Mode.TRAIN && !over) Fact(LineIcons.OpenExternal.ref, ui.tint, stringResource(R.string.chat_running_status)) { ui.show(DetailOver.Link(TrainPage, false)) } else null,
+            // The page shows the flight of now: a day earlier it is the one of another day.
+            flightPage(trip.number)?.takeIf { trip.mode == Detail.Trip.Mode.FLIGHT && !over && leaves != null && time.daysFrom(now, leaves) <= 1 }
+                ?.let { page -> Fact(LineIcons.OpenExternal.ref, ui.tint, stringResource(R.string.chat_live_status)) { ui.show(DetailOver.Link(page, false)) } },
             correctFact(ui),
         ),
     )
 }
-
-/** The railway's own page. Nothing about the ticket is put in the address. */
-private val LiveTrains = TextLink(0..0, LinkKind.WEB, "https://enquiry.indianrail.gov.in/mntes/", "enquiry.indianrail.gov.in")
 
 @Composable
 private fun Stop(at: Long?, place: String?, day: String?, end: Boolean, modifier: Modifier = Modifier, gap: Boolean = false, tint: Color = Color.Unspecified) {

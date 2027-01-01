@@ -21,6 +21,7 @@ import com.dhananjaytech.messages.data.index.Syncer
 import com.dhananjaytech.messages.data.index.Uptime
 import com.dhananjaytech.messages.data.provider.AndroidSmsAccess
 import com.dhananjaytech.messages.data.provider.RawMessage
+import com.dhananjaytech.messages.data.provider.RcsAddress
 import com.dhananjaytech.messages.data.provider.SmsAccess
 import com.dhananjaytech.messages.data.provider.TelephonyStore
 import com.dhananjaytech.messages.data.repo.CategoryStore
@@ -60,6 +61,8 @@ import com.dhananjaytech.messages.model.IndexState
 import com.dhananjaytech.messages.model.Message
 import com.dhananjaytech.messages.model.MessageCheck
 import com.dhananjaytech.messages.model.MessageId
+import com.dhananjaytech.messages.model.RcsRecord
+import com.dhananjaytech.messages.model.SendError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -92,6 +95,8 @@ class DataLayer(
     /** The small AI model beside the rules. Null = the rules decide alone, and nothing here runs. */
     private val model: ModelReader? = null,
     modelTimes: ModelTimes = ModelTimes.OfPhone(context.applicationContext),
+    /** The name of a chat when nobody knows who writes, in the user's language. */
+    unknownSender: () -> String = { "" },
 ) {
     private val app = context.applicationContext
     private val region: () -> String = Region(app)::now
@@ -116,12 +121,12 @@ class DataLayer(
     private val downloads = Downloads(indexer, mms)
     val lock = RealLock(settings, scope)
     private val cover = Cover(settings, lock)
-    private val mapper = Mapper(book, indexer, db.user(), downloads, cover)
+    private val mapper = Mapper(book, indexer, db.user(), downloads, cover, unknownSender)
     val undo = UndoCenter(clock, scope)
     private val marks = Marks(indexer, store, syncer, undo, clock)
 
     val conversations = RealConversations(indexer, mapper, marks, categoryStore, settings, clock, cover, ::purgeSoon)
-    val messages = RealMessages(indexer, mapper, marks, conversations, downloads, cover)
+    val messages = RealMessages(indexer, mapper, marks, conversations, downloads, cover, undo)
     val drafts = Drafts(indexer, clock)
     val categories = RealCategories(indexer, categoryStore, mapper, undo, cover)
     val reminders = RealReminders(indexer, messages, undo, clock, mapper, cover, scope)
@@ -130,8 +135,8 @@ class DataLayer(
     val search = RealSearch(indexer, mapper, clock, cover)
     val spam = RealSpam(indexer, categoryStore, mapper, clock, cover)
     val cleanUp = RealCleanUp(indexer, conversations, marks, undo, settings, clock)
-    val contacts = RealContacts(indexer, book, clock)
-    val home = RealHome(indexer, conversations, reminders, money, messages, mapper, settings, clock, cover)
+    val contacts = RealContacts(indexer, book, settings, clock)
+    val home = RealHome(indexer, conversations, categories, reminders, money, messages, mapper, settings, clock, cover)
     /** What a backup carries besides messages, settings, tabs, rules and blocks. */
     val userData = UserData(indexer, syncer, conversations, reminders, money, settings, clock)
 
@@ -144,7 +149,7 @@ class DataLayer(
     /** For `SystemRepository.messageCheck`. The sender of a closed chat is left out. */
     val messageCheck: Flow<MessageCheck?> = combine(syncer.counted, db.user().watchUnreadable(), cover.chats) { counted, failed, closed ->
         counted?.let { (phone, here) ->
-            MessageCheck(phone, here, failed.map { row -> FailedMessage(MessageIds.of(Ref(row.source, row.providerId)).value, row.sender?.takeIf { from -> closed.isEmpty() || senders.chat(from).let { chat -> closed.none { Senders.chatOf(it) == chat } } }, row.at) })
+            MessageCheck(phone, here, failed.map { row -> FailedMessage(MessageIds.of(Ref(row.source, row.providerId)).value, row.sender?.takeUnless(RcsAddress::isGroup)?.takeIf { from -> closed.isEmpty() || senders.chat(from).let { chat -> closed.none { Senders.chatOf(it) == chat } } }, row.at) })
         }
     }.distinctUntilChanged()
 
@@ -231,7 +236,7 @@ class DataLayer(
         settings.loaded()
         // A new or lost database gets the user's rules and blocks back first.
         if (!ownCopy.isBack()) return null
-        val raw = RawMessage(Source.SMS, 0, 0, address, body, subject?.takeIf { it.isNotBlank() }, at, sentAt, outgoing = false, DeliveryState.NONE, sim ?: SimKey.UNKNOWN, read = false, emptyList())
+        val raw = RawMessage(Source.SMS, 0, 0, address, RcsRecord.without(body), subject?.let(RcsRecord::without)?.takeIf { it.isNotBlank() }, at, sentAt, outgoing = false, DeliveryState.NONE, sim ?: SimKey.UNKNOWN, read = false, emptyList())
         val found = indexer.preview(raw, model) ?: return null
         return Arrived(mapper.conversation(ConversationWithLast(found.chat, null), blocked = found.blocked), mapper.message(found.message, covered = false, insight = found.insight))
     }
@@ -240,7 +245,7 @@ class DataLayer(
      * The message at [ref] changed, was added or is gone. [was] = its place in the outbox before. The caller may stop
      * waiting: the work goes on, because a half-told change would show the message twice.
      */
-    suspend fun changed(ref: Ref, was: Ref? = null) = scope.async { follow(ref, was) }.await()
+    suspend fun changed(ref: Ref, was: Ref? = null, error: SendError? = null) = scope.async { follow(ref, was); if (ref.source != Source.OUTBOX) outboxIndex.because(ref, error) }.await()
 
     private suspend fun follow(ref: Ref, was: Ref?) {
         if (ref.source == Source.OUTBOX) return outboxIndex.sync(listOf(ref.id))

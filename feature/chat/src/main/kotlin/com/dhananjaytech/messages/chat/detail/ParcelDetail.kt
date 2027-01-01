@@ -41,6 +41,7 @@ import com.dhananjaytech.messages.chat.talk.words
 import com.dhananjaytech.messages.chat.text.LocalTimeText
 import com.dhananjaytech.messages.chat.text.groupCode
 import com.dhananjaytech.messages.chat.text.placeOfDay
+import com.dhananjaytech.messages.chat.text.trackPage
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppCard
 import com.dhananjaytech.messages.design.component.AppIcon
@@ -69,6 +70,8 @@ internal fun ParcelTop(ui: DetailUi, parcel: Detail.Parcel) {
     val delivered = parcel.stage == Detail.Parcel.Stage.DELIVERED
     val open = !delivered && parcel.stage != Detail.Parcel.Stage.RETURNED
     val code = parcel.deliveryCode
+    val pinned = ui.state.reminder?.pinned == true
+    val track = trackPage(parcel.courier, parcel.trackingId).takeIf { open }
     val seller = parcel.courier ?: ui.title
     val first = remember { code }
     val icon = spendIcon(ui.state.spend ?: ui.message.insight?.topic) ?: CategoryIcon.Shopping
@@ -85,7 +88,7 @@ internal fun ParcelTop(ui: DetailUi, parcel: Detail.Parcel) {
         val shown = groupCode(code, ui.settings.otp.grouping)
         val meta = listOfNotNull(seller.takeIf { it != item }, parcelTime(parcel, ui.today)).joinToString(" · ")
         val copy = { torn = true; ui.copy(code, true) }
-        if (parcel.codeIsOver(ui.message, ui.today)) QuietCode(AnnotatedString(item), shown, meta, torn, copy)
+        if (parcel.codeIsOver(ui.message, ui.today, ui.state.reminder)) QuietCode(AnnotatedString(item), shown, meta, torn, copy)
         else TurnOver(rememberTurned(ui.message.id), { turn -> CodeTicket(item, shown, meta, copy, turn.graphicsLayer { translationY = 6.dp.toPx() * rise.value }, copied = torn, color = OrdersColor.Ticket) }) { turn ->
             TicketBack(ui.text, OrdersColor.Ticket, turn)
         }
@@ -105,9 +108,11 @@ internal fun ParcelTop(ui: DetailUi, parcel: Detail.Parcel) {
     Facts(
         listOfNotNull(
             if (open) Fact(LineIcons.Check.ref, AppTheme.colors.moneyIn, stringResource(DesignR.string.common_mark_delivered)) { haptics.confirm(); ui.model.done(true) } else null,
+            if (code != null && open) Fact((if (pinned) LineIcons.PinFilled else LineIcons.Pin).ref, OrdersColor.Steps, stringResource(if (pinned) DesignR.string.common_unpin else DesignR.string.common_pin)) { haptics.confirm(); ui.model.pin(!pinned) } else null,
             if (delivered && ui.state.reminder?.settled == true) Fact(LineIcons.Reset.ref, TileTint.Orange, stringResource(R.string.chat_not_delivered)) { ui.model.done(false) } else null,
             parcel.orderId?.let { copyFact(ui, stringResource(R.string.chat_order_number), it, LineIcons.Bill) },
             parcel.trackingId?.let { copyFact(ui, stringResource(R.string.chat_tracking_number), it) },
+            track?.let { Fact(LineIcons.OpenExternal.ref, ui.tint, stringResource(R.string.chat_track)) { if (it.copies) ui.copy(parcel.trackingId!!, false); ui.show(DetailOver.Link(it.link, false)) } },
             parcel.amount?.let { amountFact(ui, LineIcons.Rupee.ref, TileTint.Grey, stringResource(DesignR.string.common_amount), it) },
             if (open) remindFact(ui) else null,
             // Without a stub the category has its own row.

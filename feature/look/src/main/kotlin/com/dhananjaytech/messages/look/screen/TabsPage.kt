@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -88,9 +89,11 @@ internal fun TabsPage(graph: AppGraph, back: () -> Unit, openCategory: (Category
     // Counts orders that could not be stored: the list then goes back to the old one.
     var failed by remember { mutableIntStateOf(0) }
     val categories by graph.categories.categories.collectAsStateWithLifecycle(emptyList())
-    val unread by remember(graph) { graph.categories.unreadCounts() }.collectAsStateWithLifecycle(emptyMap())
+    val without = editor.value.tabs.leftOutOfAll(categories)
+    val unread by remember(graph, without) { graph.categories.unreadCounts(without = without) }.collectAsStateWithLifecycle(emptyMap())
     var adding by rememberSaveable { mutableStateOf(false) }
     var starting by rememberSaveable { mutableStateOf(false) }
+    var leaving by rememberSaveable { mutableStateOf(false) }
 
     fun show(category: Category, on: Boolean) {
         // The inbox must never open on a tab that is gone.
@@ -99,9 +102,9 @@ internal fun TabsPage(graph: AppGraph, back: () -> Unit, openCategory: (Category
     }
 
     SettingsPage(stringResource(DesignR.string.common_tabs_and_categories), back, toast, modifier) {
+        // "All" is always the first tab.
+        val all = categories.firstOrNull { it.id == CategoryId.ALL }
         AppCard {
-            // "All" is always the first tab.
-            val all = categories.firstOrNull { it.id == CategoryId.ALL }
             if (all != null) TabRow(all, unread[all.id] ?: 0, null, false, { openCategory(all.id) }, null)
             key(failed) {
                 ReorderList(categories.filter { it.id != CategoryId.ALL }, { it.id }, { rows ->
@@ -122,6 +125,14 @@ internal fun TabsPage(graph: AppGraph, back: () -> Unit, openCategory: (Category
                 stringResource(R.string.look_open_on), onClick = { starting = true },
                 value = if (editor.value.tabs.rememberLast) stringResource(R.string.look_open_last) else start?.label().orEmpty(),
             )
+            SettingRow(
+                stringResource(R.string.look_out_of_all, all?.label().orEmpty()), onClick = { leaving = true }, divider = true,
+                value = when (without.size) {
+                    0 -> stringResource(R.string.look_out_of_all_none)
+                    1 -> shown.firstOrNull { it.id in without }?.label().orEmpty()
+                    else -> pluralStringResource(R.plurals.look_n_on, without.size, without.size)
+                },
+            )
             ToggleRow(stringResource(R.string.look_tab_counts), editor.value.screens.inbox.unreadCountOnTabs, { on ->
                 editor.screens { it.copy(inbox = it.inbox.copy(unreadCountOnTabs = on)) }
             }, divider = true)
@@ -136,6 +147,9 @@ internal fun TabsPage(graph: AppGraph, back: () -> Unit, openCategory: (Category
         onAdd = { icon -> editor.writes.write { graph.categories.save(icon.asTab()) } },
         onOpen = openCategory,
     )
+    if (leaving) OutOfAllSheet(categories, without, { leaving = false }) { ids, out ->
+        editor.change { it.copy(tabs = it.tabs.copy(outOfAll = if (out) it.tabs.outOfAll + ids else it.tabs.outOfAll - ids)) }
+    }
     if (starting) StartSheet(editor.value, categories.filter { !it.hidden }, { starting = false }) { id ->
         editor.change { it.copy(tabs = if (id == null) it.tabs.copy(rememberLast = true) else it.tabs.copy(start = id, rememberLast = false)) }
     }
@@ -262,6 +276,25 @@ internal fun IconChoice(icon: CategoryIcon, selected: Boolean, label: String?, s
             }
         }
         if (label != null) AppText(label, style = AppTheme.type.meta, color = if (selected) colors.ink else colors.inkSoft, maxLines = 2, align = TextAlign.Center)
+    }
+}
+
+/** One switch for each tab that "All" can do without. The first one switches all of them, but Personal: an empty "All" helps nobody. */
+@Composable
+private fun OutOfAllSheet(categories: List<Category>, without: Set<CategoryId>, onDismiss: () -> Unit, onChange: (Set<CategoryId>, Boolean) -> Unit) {
+    fun name(id: CategoryId) = categories.firstOrNull { it.id == id }
+    // Spam is never in "All".
+    val tabs = categories.filter { !it.hidden && it.id != CategoryId.ALL && it.id != CategoryId.SPAM }
+    val most = tabs.map { it.id }.filterTo(LinkedHashSet()) { it != CategoryId.PERSONAL }
+    AppSheet(onDismiss, title = stringResource(R.string.look_out_of_all, name(CategoryId.ALL)?.label().orEmpty())) {
+        AppCard(Modifier.padding(bottom = 10.dp)) {
+            ToggleRow(stringResource(R.string.look_out_of_all_but, name(CategoryId.PERSONAL)?.label().orEmpty()), most.isNotEmpty() && without.containsAll(most), { onChange(most, it) })
+        }
+        AppCard(Modifier.padding(bottom = 16.dp)) {
+            tabs.forEachIndexed { i, tab ->
+                ToggleRow(tab.label(), tab.id in without, { onChange(setOf(tab.id), it) }, leading = { IconTile(tab.icon, color = Color(tab.colour)) }, divider = i > 0)
+            }
+        }
     }
 }
 

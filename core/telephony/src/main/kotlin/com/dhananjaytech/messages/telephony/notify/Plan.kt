@@ -6,13 +6,16 @@ import com.dhananjaytech.messages.intel.SmsInsight
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.Conversation
 import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.SimId
 import com.dhananjaytech.messages.model.hasCode
 import com.dhananjaytech.messages.model.isMoney
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockScreenText
 import com.dhananjaytech.messages.model.settings.NotificationButton
+import com.dhananjaytech.messages.model.settings.NotificationSettings
 import com.dhananjaytech.messages.model.settings.NotifyMode
+import com.dhananjaytech.messages.model.settings.Vibration
 import com.dhananjaytech.messages.telephony.Arrival
 
 /** What a notification looks like. */
@@ -20,12 +23,22 @@ enum class Face { CHAT, CODE, BILL, PARCEL, SCAM }
 
 enum class Button { COPY, READ, REPLY, DELETE, ARCHIVE, CALL, PAID, REMIND, BLOCK, WHY, TONIGHT, TOMORROW, DOWNLOAD, RETRY }
 
-/** Android's channel for a message. The sound is fixed when a channel is made, so mode and sound are part of its id. */
+/** A sound that the user picked in the settings. [sim] = only for the messages on this SIM. [codes] = only for codes. */
+data class Tone(val uri: String, val sim: SimId? = null, val codes: Boolean = false)
+
+/** Android's channel for a message. Sound and vibration are fixed when a channel is made, so they are part of its id. */
 sealed interface ChannelKey {
-    data class OfCategory(val id: CategoryId, val mode: NotifyMode) : ChannelKey
-    data class OfChat(val id: ConversationId, val mode: NotifyMode, val sound: String?) : ChannelKey
+    /** Null = the phone's sound. */
+    val tone: Tone? get() = null
+    val vibration: Vibration get() = Vibration.DEFAULT
+    /** The SIM of the message, also when its sound is not the one that counts. */
+    val sim: SimId? get() = null
+
+    data class OfCategory(val id: CategoryId, val mode: NotifyMode, override val tone: Tone? = null, override val vibration: Vibration = Vibration.DEFAULT, override val sim: SimId? = null) : ChannelKey
+    /** [sound] = its own. [tone] = the one that counts without it, for all SIMs. */
+    data class OfChat(val id: ConversationId, val mode: NotifyMode, val sound: String?, override val vibration: Vibration = Vibration.DEFAULT, override val tone: Tone? = null) : ChannelKey
     /** For a message that is not sorted yet. */
-    data object New : ChannelKey
+    data class New(override val tone: Tone? = null, override val vibration: Vibration = Vibration.DEFAULT, override val sim: SimId? = null) : ChannelKey
     /** Holds the banner of a sticky code: shown like any other, without a sound. */
     data object Sticky : ChannelKey
     data object Scam : ChannelKey
@@ -80,9 +93,9 @@ data class Plan(
                 // Spam is quiet by default, but a scam is worth a warning.
                 scam && settings.spam.scamWarnings && own?.notify != NotifyMode.NONE -> ChannelKey.Scam
                 // Louder than its category, but not louder than the user's choice for this chat.
-                flash && own?.notify == null && mode != NotifyMode.SOUND -> ChannelKey.New
+                flash && own?.notify == null && mode != NotifyMode.SOUND -> unsorted(settings, arrival.message.simId)
                 mode == NotifyMode.NONE -> return null
-                else -> ofChat(settings, chat) ?: ChannelKey.OfCategory(chat.category, mode)
+                else -> ofChat(settings, chat, arrival.message.simId) ?: ofCategory(settings, chat.category, mode, arrival.message.simId)
             }
             val code = detail?.code.takeIf { !scam }
             val lock = settings.notifications.lockScreen
@@ -108,9 +121,29 @@ data class Plan(
             return own?.notify ?: NotifyMode.SOUND.takeIf { own?.sound != null } ?: settings.notifications.modeOf(chat.category)
         }
 
-        /** The own channel of a chat with an own choice, with its own sound. */
-        fun ofChat(settings: AppSettings, chat: Conversation): ChannelKey.OfChat? =
-            settings.chats[chat.id]?.takeIf { it.notify != null || it.sound != null }?.let { ChannelKey.OfChat(chat.id, mode(settings, chat), it.sound) }
+        /** The own channel of a chat with an own choice, with its own sound. Without one the next sound counts, see [ofCategory]; so also when its file is gone. */
+        fun ofChat(settings: AppSettings, chat: Conversation, sim: SimId?): ChannelKey.OfChat? {
+            val own = settings.chats[chat.id]?.takeIf { it.notify != null || it.sound != null } ?: return null
+            val mode = mode(settings, chat)
+            val next = if (own.sound == null) ofCategory(settings, chat.category, mode, sim).tone?.let { Tone(it.uri) } else null
+            return ChannelKey.OfChat(chat.id, mode, own.sound, settings.notifications.vibrationOf(chat.category), next)
+        }
+
+        /**
+         * The sound of a message: the chat's own ([ofChat]), else that of codes, else that of the SIM it came on, else that of
+         * all notifications, else the phone's. A silent category stays silent. Its vibration: that of its category, else the phone's.
+         */
+        fun ofCategory(settings: AppSettings, category: CategoryId, mode: NotifyMode, sim: SimId?): ChannelKey.OfCategory {
+            if (mode != NotifyMode.SOUND) return ChannelKey.OfCategory(category, mode)
+            val now = settings.notifications
+            val tone = now.codeSound?.takeIf { category == CategoryId.OTP }?.let { Tone(it, codes = true) } ?: now.toneOf(sim)
+            return ChannelKey.OfCategory(category, mode, tone, now.vibrationOf(category), sim)
+        }
+
+        /** Nobody knows yet that it is a code, so it has the sound of its SIM. The sorted version that follows is silent: no message rings two times. */
+        fun unsorted(settings: AppSettings, sim: SimId? = null) = settings.notifications.let { ChannelKey.New(it.toneOf(sim), it.vibrationOf(CategoryId.ALL), sim) }
+
+        private fun NotificationSettings.toneOf(sim: SimId?): Tone? = sim?.let { simSounds[it.value] }?.let { Tone(it, sim) } ?: sound?.let(::Tone)
 
         /** The text of this chat is never shown outside of the app. */
         fun hidesText(settings: AppSettings, chat: ConversationId?): Boolean = !settings.notifications.preview || hidesChat(settings, chat)

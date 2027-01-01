@@ -169,6 +169,21 @@ class ReceiveTest {
         assertEquals("category:personal:sound", phone.shown.single().notification.channelId)
     }
 
+    @Test fun `sorting is slow - a record of Google Messages is not shown as words`() {
+        phone.ports.sorting = { kotlinx.coroutines.awaitCancellation() }
+        val record = "proto:" + java.util.Base64.getEncoder().encodeToString(kotlin.random.Random(7).nextBytes(180))
+        for ((body, words) in listOf(record to "New message", "See you at six\n$record" to "See you at six")) {
+            phone.time += 60_000
+            val added = phone.journal.add(phone.sms(body))
+            phone.launch { phone.telephony.inbound.receive(added) }
+            eventually("plain") { phone.shown.isNotEmpty() }
+            val shown = phone.shown.single().notification
+            assertEquals(words, shown.text())
+            assertFalse("proto:" in shown.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT).toString())
+            phone.app.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+        }
+    }
+
     @Test fun `sorting is slow - plain after a second, improved in place without a second sound`() {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         phone.ports.sorting = { gate.await() }

@@ -35,9 +35,12 @@ private fun trip(new: Detail.Trip, old: Detail.Trip, zone: ZoneId): Detail.Trip 
     val (departs, dayOnly) = moment(new.departsAt, new.dayOnly, old.departsAt, old.dayOnly, zone)
     return Detail.Trip(
         new.mode, new.number ?: old.number, new.name ?: old.name, new.from ?: old.from, new.to ?: old.to, departs,
-        new.arrivesAt ?: old.arrivesAt.takeIf { departs == old.departsAt }, new.seats.ifEmpty { old.seats }, new.reference ?: old.reference, new.status ?: old.status, dayOnly,
+        new.arrivesAt ?: old.arrivesAt.takeIf { departs == old.departsAt }, new.seats.ifEmpty { if (new.hasNoSeat(old)) emptyList() else old.seats }, new.reference ?: old.reference, new.status ?: old.status, dayOnly,
     )
 }
+
+/** A cancelled ticket and one on the waiting list have no berth, and RAC does not have the one of a confirmed ticket. Any other message without a berth only leaves it out. */
+private fun Detail.Trip.hasNoSeat(before: Detail.Trip) = cancelled || status?.startsWith("Waitlist") == true || status?.startsWith("RAC") == true && before.status?.startsWith("RAC") != true
 
 private fun bill(new: Detail.Bill, old: Detail.Bill, zone: ZoneId): Detail.Bill {
     val (due, dayOnly) = moment(new.dueAt, new.dueDayOnly, old.dueAt, old.dueDayOnly, zone)
@@ -149,8 +152,9 @@ internal fun sameJourney(new: Detail.Trip, old: Detail.Trip?, zone: ZoneId): Int
  * order number stood in [trackingId][Detail.Parcel.trackingId]; an old part can still have it there.
  */
 internal fun Detail.Parcel.names(other: Detail.Parcel) =
-    same(trackingId, other.trackingId) || same(trackingId, other.orderId) || same(orderId, other.trackingId) ||
+    hasNumberOf(other) ||
         (trackingId == null || other.trackingId == null) && (same(orderId, other.orderId) || same(item, other.item) && (orderId == null || other.orderId == null))
+internal fun Detail.Parcel.hasNumberOf(other: Detail.Parcel) = same(trackingId, other.trackingId) || same(trackingId, other.orderId) || same(orderId, other.trackingId)
 private fun same(one: String?, other: String?) = one != null && one.equals(other, ignoreCase = true)
 internal val Detail.Parcel.nameless: Boolean get() = trackingId == null && orderId == null && item == null
 

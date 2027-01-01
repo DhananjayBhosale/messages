@@ -16,9 +16,12 @@ import com.dhananjaytech.messages.data.index.Senders
 import com.dhananjaytech.messages.data.index.Sorter
 import com.dhananjaytech.messages.data.index.Syncer
 import com.dhananjaytech.messages.data.index.Unfinished
+import com.dhananjaytech.messages.data.provider.RcsAddress
 import com.dhananjaytech.messages.data.stringsOf
 import com.dhananjaytech.messages.data.stringsText
 import com.dhananjaytech.messages.intel.MessageKind
+import com.dhananjaytech.messages.intel.Why
+import com.dhananjaytech.messages.intel.WhyCode
 import com.dhananjaytech.messages.model.AppClock
 import com.dhananjaytech.messages.model.BlockKind
 import com.dhananjaytech.messages.model.CategoryId
@@ -81,8 +84,12 @@ class RealConversations(
     override fun count(filter: ConversationFilter): Flow<Int> = dao.count(Queries.conversations(filter, "COUNT(*)")).distinctUntilChanged()
 
     override fun conversation(id: ConversationId): Flow<Conversation?> =
-        covered { combine(dao.openChat(OPEN.with(id.value)), user.watchState(id.value)) { chat, _ -> chat } }.map { chat -> chat?.let { mapper.conversation(it.item).copy(readThrough = it.readThrough) } ?: mapper.emptyConversation(id) }
+        covered { combine(dao.openChat(OPEN.with(id.value)), user.watchState(id.value)) { chat, state -> chat to state } }
+            .map { (chat, state) -> chat?.let { mapper.conversation(it.item).copy(readThrough = it.readThrough).moved(state) } ?: mapper.emptyConversation(id) }
             .distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    /** The chat of a person is moved as a whole, so its messages do not know it. */
+    private fun Conversation.moved(state: ChatState?) = if (state?.movedTo == category.value && Senders.isOneChat(Senders.chatOf(id.value))) copy(why = listOf(Why(WhyCode.MOVED))) else this
 
     /** What [conversation] says now, without watching it. */
     suspend fun now(id: ConversationId): Conversation? = withContext(Dispatchers.Default) { dao.listNow(ONE.with(id.value)).firstOrNull()?.let { mapper.conversation(it) } ?: mapper.emptyConversation(id) }
@@ -115,7 +122,7 @@ class RealConversations(
             ConversationAction.PIN, ConversationAction.UNPIN -> state(list, UndoKind.PIN) { it.copy(pinned = action == ConversationAction.PIN) }
             ConversationAction.MUTE, ConversationAction.UNMUTE -> state(list, UndoKind.MUTE) { it.copy(muted = action == ConversationAction.MUTE) }
             ConversationAction.ARCHIVE -> state(list, UndoKind.ARCHIVE) { it.copy(archivedAt = clock.now()) }
-            ConversationAction.UNARCHIVE -> state(list, UndoKind.ARCHIVE) { it.copy(archivedAt = null) }
+            ConversationAction.UNARCHIVE -> state(list, UndoKind.UNARCHIVE) { it.copy(archivedAt = null) }
             ConversationAction.DELETE -> delete(flags(list, binned = false, on), list.size, UndoKind.DELETE, on)
             ConversationAction.RESTORE -> restore(flags(list, binned = true, on), list.size)
             ConversationAction.DELETE_FOREVER -> marks.eraseNow(flags(list, binned = true, on))
@@ -172,7 +179,7 @@ class RealConversations(
     private suspend fun unread(ids: List<String>, sim: Int) {
         val rows = ids.mapNotNull { messages.newestIncoming(it, sim)?.row }.chunked(500).flatMap { messages.flags(it) }
         val before = marks.before(emptySet(), rows, Mark.READ)
-        if (marks.setRead(rows, false)) marks.offer(UndoKind.MARK_READ, ids.size, before)
+        if (marks.setRead(rows, false)) marks.offer(UndoKind.MARK_UNREAD, ids.size, before)
     }
 
     private suspend fun state(ids: List<String>, kind: UndoKind, change: (ChatState) -> ChatState) {
@@ -248,7 +255,7 @@ class RealConversations(
             marks.refresh(emptySet(), rows, moved = false)
         }
         marks.tellRestored(rows.map { Ref(it.source, it.providerId) })
-        marks.offer(UndoKind.DELETE, count, before)
+        marks.offer(UndoKind.RESTORE, count, before)
     }
 
     /** One place for every change that can move whole senders: rules, block list, moved marks. */
@@ -343,7 +350,7 @@ class RealConversations(
     }
 
     /** Kept on the allow list, so the sender keeps its normal categories: a rule could only name one. */
-    private suspend fun notSpam(ids: List<String>) = resort(ids, UndoKind.SPAM) {
+    private suspend fun notSpam(ids: List<String>) = resort(ids, UndoKind.NOT_SPAM) {
         for (id in ids) {
             val chat = Senders.chatOf(id)
             clearMoved(id)
@@ -364,13 +371,13 @@ class RealConversations(
         }
     }
 
-    private suspend fun unblock(ids: List<String>) = resort(ids, UndoKind.BLOCK) { ids.forEach { dropBlocks(Senders.chatOf(it)); user.removeSpamLog(it) } }
+    private suspend fun unblock(ids: List<String>) = resort(ids, UndoKind.UNBLOCK) { ids.forEach { dropBlocks(Senders.chatOf(it)); user.removeSpamLog(it) } }
 
     private suspend fun dropBlocks(chat: String) = user.blocks().filter { !it.allow && (it.kind == BlockKind.NUMBER.name || it.kind == BlockKind.SENDER_ID.name) && (it.value == chat || indexer.senders.chat(it.value) == chat) }
         .forEach { user.removeBlock(it.id) }
 
-    /** The number or sender ID as the user knows it; the list of blocked senders shows it. */
-    private suspend fun shownSender(id: String): String = stringsOf(dao.summary(id)?.participants).singleOrNull() ?: Senders.chatOf(id)
+    /** The number or sender ID as the user knows it; the list of blocked senders shows it. An RCS group is never the one person who is known of it. */
+    private suspend fun shownSender(id: String): String = if (Senders.isNameless(id)) Senders.namelessAddress(id) else stringsOf(dao.summary(id)?.participants).singleOrNull()?.let { RcsAddress.company(it) ?: it } ?: Senders.chatOf(id)
 
     private fun kindOf(chat: String) = if (Senders.isPerson(chat)) BlockKind.NUMBER else BlockKind.SENDER_ID
 

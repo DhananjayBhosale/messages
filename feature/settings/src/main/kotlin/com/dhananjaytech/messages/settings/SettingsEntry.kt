@@ -32,7 +32,7 @@ class SettingsNav(
     val openMoving: (() -> Unit)? = null,
     /** Look, open on its tab "Text". Without it the row "Text size" opens Look as it is. */
     val openTextSize: (() -> Unit)? = null,
-    /** The layout of Home. Without it the row opens Developer Options, where the same page is. */
+    /** The layout of Home. Without it the row opens Developer Settings, where the same page is. */
     val openHomeLayout: (() -> Unit)? = null,
 )
 

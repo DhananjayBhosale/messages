@@ -70,6 +70,8 @@ internal class CardWorld(
     /** The time at this moment; [now] is when the page last changed. */
     val clock: () -> Long,
     val onSnooze: (Reminder, until: Long) -> Unit,
+    /** Pins a parcel, or lets it go again. */
+    val onPin: (Reminder) -> Unit,
     /** Ignores what the app made of an SMS, deletes what the user made. */
     val onRemove: (Reminder) -> Unit,
     /** Opens a new SMS with this text. Null = the app cannot. */
@@ -87,6 +89,10 @@ internal val Reminder.awaited: Boolean
 
 internal val Reminder.returned: Boolean get() = (detail as? Detail.Parcel)?.stage == Detail.Parcel.Stage.RETURNED
 internal val Reminder.cancelled: Boolean get() = (detail as? Detail.Trip)?.status == "Cancelled"
+
+/** A code to collect a parcel with can be kept until then. */
+internal val Reminder.pins: Boolean get() = pinned || (detail as? Detail.Parcel)?.run { !deliveryCode.isNullOrBlank() && stage != Detail.Parcel.Stage.DELIVERED && stage != Detail.Parcel.Stage.RETURNED } == true
+internal fun Reminder.pinWord(): Int = if (pinned) DesignR.string.common_unpin else DesignR.string.common_pin
 
 /** The stamp of a finished card. Null = a check is enough. */
 @Composable
@@ -154,7 +160,7 @@ private fun PlainCard(reminder: Reminder, world: CardWorld, struck: () -> Float,
     val sub: @Composable () -> Unit = {
         if (line.isNotEmpty()) WholeWords(line, AppTheme.type.sub) { AppText(line, { colors.inkSoft }, style = it) }
         // A trip whose message named no places has no ticket, but its state matters all the same.
-        (reminder.detail as? Detail.Trip)?.let { TripStatus(it, color) }
+        (reminder.detail as? Detail.Trip)?.let { TripStatus(it, color); StatusTime(reminder, world) }
     }
     AppCard {
         Column(opens.cardInset()) {

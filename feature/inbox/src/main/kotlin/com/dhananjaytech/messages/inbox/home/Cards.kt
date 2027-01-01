@@ -229,15 +229,18 @@ private fun StripLine(picture: @Composable () -> Unit, title: @Composable () -> 
 /** What a card of the strip has for its parts, unless its words need more. */
 private val StripRoom = 274.dp
 
-/** The words under a title. "2 days late" is red, the amount beside it is not. */
+/** The words under a title. "2 days late" is red, a waiting list orange, the amount beside it is not. */
 @Composable
 private fun CardUi.words(text: String): AnnotatedString {
     val red = AppTheme.colors.error
-    return remember(text, late, red) {
+    val orange = AppTheme.colors.warn
+    return remember(text, late, unsure, red, orange) {
         buildAnnotatedString {
             append(text)
-            val at = late?.let(text::indexOf) ?: -1
-            if (at >= 0) addStyle(SpanStyle(red, fontWeight = FontWeight(600)), at, at + late!!.length)
+            for ((part, ink) in listOf(late to red, unsure to orange)) {
+                val at = part?.let(text::indexOf) ?: -1
+                if (at >= 0) addStyle(SpanStyle(ink, fontWeight = FontWeight(600)), at, at + part!!.length)
+            }
         }
     }
 }
@@ -354,6 +357,7 @@ private fun LargeCard(card: CardUi, section: CardsUi, struck: () -> Float, actio
             else -> AppText(card.figure ?: card.sub, style = if (card.figure != null) type.figure.capped(1.4f) else type.figureSmall.capped(1.4f), maxLines = if (card.figure != null) 1 else 3)
         }
         if (card.code != null) CodeChip(card.code, actions, large = true)
+        if (card.pnr != null) CodeChip(card.pnr, actions)
         if (card.finish != null) AppButton(
             card.finish, { actions.finish(card) }, Modifier.fillMaxWidth().underStamp(struck), ButtonKind.Soft, enabled = !card.leaving,
         )

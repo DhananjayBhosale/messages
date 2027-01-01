@@ -85,7 +85,7 @@ internal fun CompanyItem(message: Message, older: Message?, ui: ChatUi, detail: 
         when {
             scam || message.waiting != null -> Plain(message, ui, flash)
             detail is Detail.Otp -> CodeCard(message, detail, ui, firstCode, flash)
-            detail is Detail.Parcel && detail.deliveryCode != null && detail.stage != Detail.Parcel.Stage.DELIVERED -> ParcelCode(message, detail, ui, flash)
+            detail is Detail.Parcel && detail.deliveryCode != null && detail.stage != Detail.Parcel.Stage.DELIVERED -> ParcelCode(message, detail, ui, reminder, flash)
             else -> facts(message, detail, ui, reminder, timed = !starts)?.let { FactCard(message, it, ui, reminder, flash) } ?: Plain(message, ui, flash)
         }
         if (scam) ScamStrip({ ui.actions.open(message.id) })
@@ -169,14 +169,14 @@ private fun Ticket(message: Message, ui: ChatUi, color: Color, flash: Boolean, t
 }
 
 @Composable
-private fun ParcelCode(message: Message, parcel: Detail.Parcel, ui: ChatUi, flash: Boolean) {
+private fun ParcelCode(message: Message, parcel: Detail.Parcel, ui: ChatUi, reminder: Reminder?, flash: Boolean) {
     var torn by rememberSaveable(message.id.value) { mutableStateOf(false) }
     val code = parcel.deliveryCode ?: return
     val item = parcel.item ?: ui.chat.title
     val shown = groupCode(code, ui.grouping)
     val meta = listOfNotNull((parcel.courier ?: ui.chat.title).takeIf { it != item }, parcelTime(parcel, ui.today)).joinToString(" · ")
     val copy = { torn = true; ui.actions.copyCode(code, message.id) }
-    if (parcel.codeIsOver(message, ui.today)) Hold(message, ui) { touch -> QuietCode(AnnotatedString(item), shown, meta, torn, copy, Modifier.sharedMessage(message.id).flashRing(flash, AppTheme.shapes.card).then(touch)) }
+    if (parcel.codeIsOver(message, ui.today, reminder)) Hold(message, ui) { touch -> QuietCode(AnnotatedString(item), shown, meta, torn, copy, Modifier.sharedMessage(message.id).flashRing(flash, AppTheme.shapes.card).then(touch)) }
     else Ticket(message, ui, OrdersColor.Ticket, flash) { CodeTicket(item, shown, meta, copy, it, copied = torn, color = OrdersColor.Ticket) }
 }
 
@@ -317,7 +317,7 @@ private fun Hold(message: Message, ui: ChatUi, money: Money = Money.Plain, conte
         Modifier.hiddenWhenShared(message.hasCode).pickedHere().onPlaced { place[0] = it }
             // While it is held it is drawn above the menu, and a message is never there twice.
             .graphicsLayer { alpha = if (ui.actions.held() == message.id) 0f else 1f }
-            .touch(stringResource(R.string.chat_open_details), stringResource(R.string.chat_message_menu), { ui.actions.open(message.id) }) { ui.actions.hold(message) { place[0]?.takeIf { it.isAttached }?.boundsInRoot() } }
+            .touch(stringResource(R.string.chat_open_details), stringResource(R.string.chat_message_menu), ui.actions.finger, { ui.actions.open(message.id) }) { ui.actions.hold(message) { place[0]?.takeIf { it.isAttached }?.boundsInRoot() } }
             .semantics(mergeDescendants = true) { stateDescription = spoken },
     )
 }

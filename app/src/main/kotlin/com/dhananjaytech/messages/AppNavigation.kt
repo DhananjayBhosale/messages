@@ -53,7 +53,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -244,7 +246,7 @@ fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLin
     val chatsShow = settings.lock.locks(LockScope.CHOSEN_CHATS) && settings.lock.chats.isNotEmpty() && chatsOpen
     val textPage = moneyPage || entry?.destination?.let { page -> TEXT_PAGES.any { page.hasRoute(it) } } == true
     val lockedPlace = (settings.lock.locks(LockScope.MONEY) && moneyPage) || (settings.lock.locks(LockScope.CHOSEN_CHATS) && openChat in settings.lock.chats) ||
-        ((moneyShows || chatsShow) && textPage) || (moneyShows && openChat != null)
+        ((moneyShows || chatsShow) && (textPage || openChat != null)) // "All" in a company's chat shows its locked tabs too
     SideEffect { onLockedPlace(lockedPlace) }
     val host = context.applicationContext as? HostApplication
     LifecycleResumeEffect(chatOnScreen, host) {
@@ -322,6 +324,21 @@ fun AppNavigation(graph: AppGraph, settings: AppSettings, link: DeepLink?, onLin
 internal fun roundButtonOn(tab: BottomTab?): Boolean = tab == BottomTab.MESSAGES
 
 private fun NavHostController.shows(page: NavBackStackEntry): Boolean = currentBackStackEntry?.id == page.id
+
+/**
+ * One page back. A second tap while the next page still comes is for the page that goes, so it does nothing: it would
+ * leave another page too. The first page never goes, or nothing would be left. In the background, [app] says, no page comes.
+ */
+private fun NavHostController.oneBack(app: Lifecycle): () -> Unit {
+    var to: String? = null
+    return fun() {
+        val page = currentBackStackEntry ?: return
+        val comes = page.id == to && page.lifecycle.currentState < Lifecycle.State.RESUMED && app.currentState == Lifecycle.State.RESUMED
+        if (comes || previousBackStackEntry == null) return
+        popBackStack()
+        to = currentBackStackEntry?.id
+    }
+}
 
 /** The locks of Money and the chosen chats that are on and open now: a text that the app takes from a page can come from behind them. */
 private fun AppGraph.openLocks(): String =
@@ -423,7 +440,8 @@ private fun AppNavHost(
     openSpendSense: () -> Unit,
     takeShared: () -> List<Attachment>,
 ) {
-    val back: () -> Unit = { nav.popBackStack() }
+    val owner = LocalLifecycleOwner.current
+    val back = remember(nav, owner) { nav.oneBack(owner.lifecycle) }
     val openChat: (ConversationId, MessageId?) -> Unit = { id, focus -> if (!chats.backTo(id, focus)) nav.navigate(ChatRoute(id.value, focus?.value)) }
     val openMessage: (MessageId) -> Unit = { nav.navigate(MessageDetailRoute(it.value)) }
     val editReminder: (ReminderId?, MessageId?) -> Unit = { id, from -> nav.navigate(ReminderEditRoute(id?.value, from?.value)) }
@@ -539,7 +557,13 @@ private fun AppNavHost(
         screen<MessageDetailRoute> {
             MessageDetailScreen(
                 graph, MessageId(it.toRoute<MessageDetailRoute>().messageId),
-                DetailNav({ if (nav.shows(it)) back() }, openChat = { id, focus -> if (nav.shows(it)) openChat(id, focus) }, editReminder = editReminder, openAccount = { nav.navigate(AccountRoute(it.value)) }),
+                DetailNav({ if (nav.shows(it)) back() }, openChat = { id, focus -> if (nav.shows(it)) openChat(id, focus) }, editReminder = editReminder, openAccount = { nav.navigate(AccountRoute(it.value)) },
+                    backPastChat = {
+                        if (nav.shows(it)) {
+                            back()
+                            if (nav.currentBackStackEntry?.destination?.hasRoute(ChatRoute::class) == true) nav.popBackStack()
+                        }
+                    }),
             )
         }
         screen<SearchRoute> { SearchScreen(graph, listNav, inChat = it.toRoute<SearchRoute>().inConversationId?.let(::ConversationId)) }

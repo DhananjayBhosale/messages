@@ -69,6 +69,8 @@
     <string name="chat_loading">ലോഡ് ചെയ്യുന്നു</string>
     <string name="chat_send_to">അയയ്ക്കുക: %1$s</string>
     <string name="chat_find_contact">കോണ്ടാക്റ്റ് തിരയുക</string>
+    <string name="chat_frequent">പതിവായി</string>
+    <string name="chat_all_contacts">എല്ലാ കോണ്ടാക്റ്റുകളും</string>
     <string name="chat_no_contact">കോണ്ടാക്റ്റ് കണ്ടെത്തിയില്ല</string>
     <string name="chat_file_problem">ഈ ഫയൽ ചേർക്കാനായില്ല</string>
     <string name="chat_no_app">ഇത് തുറക്കാൻ പറ്റിയ ആപ്പ് ഇല്ല</string>
@@ -112,7 +114,6 @@
     <string name="chat_not_downloaded">ഡൗൺലോഡ് ചെയ്തിട്ടില്ല</string>
     <string name="chat_download">ഡൗൺലോഡ് ചെയ്യുക</string>
     <string name="chat_picture_message">ഫോട്ടോ മെസേജ്</string>
-    <string name="chat_mms_waiting">ഫോട്ടോ മെസേജ്, ഇതുവരെ ഡൗൺലോഡ് ചെയ്തിട്ടില്ല</string>
     <string name="chat_sending">അയയ്ക്കുന്നു</string>
     <string name="chat_scheduled">ഷെഡ്യൂൾ ചെയ്തു</string>
     <string name="chat_sent">അയച്ചു</string>
@@ -174,9 +175,15 @@
     <string name="chat_copy_number">നമ്പർ കോപ്പി ചെയ്യുക</string>
     <string name="chat_copy_consumer">കൺസ്യൂമർ നമ്പർ കോപ്പി ചെയ്യുക</string>
     <string name="chat_live_status">ലൈവ് സ്റ്റാറ്റസ് നോക്കുക</string>
+    <string name="chat_sms_to">%1$s-ലേക്ക് SMS</string>
+    <string name="chat_sms_may_cost">ഈ SMS-ന് സേവനദാതാവ് നിരക്ക് ഈടാക്കാം</string>
+    <string name="chat_asked">ചോദിച്ചത്</string>
+    <string name="chat_answer_came">മറുപടി വന്നു</string>
+    <string name="chat_running_status">റണ്ണിങ് സ്റ്റാറ്റസ്</string>
     <string name="chat_parcel">പാർസൽ</string>
     <string name="chat_order_number">ഓർഡർ നമ്പർ</string>
     <string name="chat_tracking_number">ട്രാക്കിംഗ് നമ്പർ</string>
+    <string name="chat_track">ട്രാക്ക് ചെയ്യുക</string>
     <string name="chat_offer">ഓഫർ</string>
     <string name="chat_film_ticket">സിനിമ ടിക്കറ്റ്</string>
     <string name="chat_doctor">ഡോക്ടർ</string>
@@ -225,8 +232,6 @@
     <string name="chat_forward">കൈ മാറുക</string>
     <string name="chat_details">വിശദാംശങ്ങൾ</string>
     <string name="chat_notify_sim">അറിയിപ്പുകളും SIM-ഉം</string>
-    <string name="chat_sound">ശബ്ദം</string>
-    <string name="chat_sound_own">സ്വന്തം ശബ്ദം</string>
     <string name="chat_hide_text">അറിയിപ്പുകളിൽ മെസേജ് മറയ്ക്കുക</string>
     <string name="chat_always_reply">എപ്പോഴും മറുപടി നൽകാനുള്ള SIM</string>
     <string name="chat_group_people">ആളുകൾ</string>

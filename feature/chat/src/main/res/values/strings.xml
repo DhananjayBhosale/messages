@@ -68,6 +68,8 @@
     <string name="chat_loading">Loading</string>
     <string name="chat_send_to">Send to %1$s</string>
     <string name="chat_find_contact">Find a contact</string>
+    <string name="chat_frequent">Frequent</string>
+    <string name="chat_all_contacts">All contacts</string>
     <string name="chat_no_contact">No contact found</string>
     <string name="chat_file_problem">This file could not be added</string>
     <string name="chat_no_app">No app can open this</string>
@@ -111,7 +113,6 @@
     <string name="chat_not_downloaded">Not downloaded</string>
     <string name="chat_download">Download</string>
     <string name="chat_picture_message">Picture message</string>
-    <string name="chat_mms_waiting">Picture message, not downloaded yet</string>
     <string name="chat_sending">Sending</string>
     <string name="chat_scheduled">Scheduled</string>
     <string name="chat_sent">Sent</string>
@@ -173,10 +174,16 @@
     <string name="chat_copy_number">Copy number</string>
     <string name="chat_copy_consumer">Copy consumer number</string>
     <string name="chat_live_status">Check live status</string>
+    <string name="chat_sms_to">SMS to %1$s</string>
+    <string name="chat_sms_may_cost">Your operator may charge for this SMS</string>
+    <string name="chat_asked">Asked</string>
+    <string name="chat_answer_came">Answer came</string>
+    <string name="chat_running_status">Running status</string>
     <string name="chat_parcel">Parcel</string>
     <!-- The shop's number of an order. The number of the courier is "Tracking number". -->
     <string name="chat_order_number">Order number</string>
     <string name="chat_tracking_number">Tracking number</string>
+    <string name="chat_track">Track</string>
     <string name="chat_offer">Offer</string>
     <string name="chat_film_ticket">Film ticket</string>
     <string name="chat_doctor">Doctor</string>
@@ -225,8 +232,6 @@
     <string name="chat_forward">Forward</string>
     <string name="chat_details">Details</string>
     <string name="chat_notify_sim">Notifications and SIM</string>
-    <string name="chat_sound">Sound</string>
-    <string name="chat_sound_own">Own sound</string>
     <string name="chat_hide_text">Hide text in notifications</string>
     <string name="chat_always_reply">Always reply with</string>
     <string name="chat_group_people">People</string>

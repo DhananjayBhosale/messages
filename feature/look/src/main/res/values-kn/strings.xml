@@ -130,6 +130,9 @@
     <string name="look_add_tab">ಟ್ಯಾಬ್ ಸೇರಿಸಿ</string>
     <string name="look_open_on">ಆ್ಯಪ್ ತೆರೆದಾಗ ಕಾಣುವ ಟ್ಯಾಬ್</string>
     <string name="look_open_last">ಕೊನೆಯದಾಗಿ ಬಳಸಿದ ಟ್ಯಾಬ್</string>
+    <string name="look_out_of_all">%1$s ಟ್ಯಾಬ್‌ನಲ್ಲಿ ಮರೆಮಾಡಿ</string>
+    <string name="look_out_of_all_none">ಯಾವುದೂ ಇಲ್ಲ</string>
+    <string name="look_out_of_all_but">%1$s ಹೊರತುಪಡಿಸಿ ಎಲ್ಲಾ</string>
     <string name="look_tab_counts">ಟ್ಯಾಬ್‌ಗಳಲ್ಲಿ ಓದದಿರುವವುಗಳ ಸಂಖ್ಯೆ</string>
     <string name="look_tab_style">ಟ್ಯಾಬ್ ಶೈಲಿ</string>
     <string name="look_tab_style_text">ಹೆಸರು</string>
@@ -174,6 +177,14 @@
     <string name="look_size_small">ಚಿಕ್ಕದು</string>
     <string name="look_size_medium">ಮಧ್ಯಮ</string>
     <string name="look_size_large">ದೊಡ್ಡದು</string>
+    <string name="look_dev_buttons_title">ಹೆಚ್ಚೆಂದರೆ ಮೂರು ಬಟನ್‌ಗಳು</string>
+    <string name="look_dev_other_messages">ಇತರ ಮೆಸೇಜ್‌ಗಳು</string>
+    <string name="look_dev_default">ಡೀಫಾಲ್ಟ್</string>
+    <string name="look_vibration_short">ಚಿಕ್ಕದು</string>
+    <string name="look_vibration_long">ಉದ್ದ</string>
+    <string name="look_vibration_double">ಎರಡು ಬಾರಿ</string>
+    <string name="look_vibration_pulse">ಪಲ್ಸ್</string>
+    <string name="look_dev_no_app">ಇದನ್ನು ತೆರೆಯುವ ಆ್ಯಪ್ ಇಲ್ಲ</string>
     <string name="look_dev_ticket_on">ಹೋಮ್‌ನಲ್ಲಿ ಕೋಡ್ ಕಾರ್ಡ್</string>
     <string name="look_dev_digits">ಅಂಕಿಗಳು</string>
     <string name="look_dev_ticket_stays">ಕೋಡ್ ಕಾರ್ಡ್ ಎಷ್ಟು ಹೊತ್ತು ಇರಬೇಕು</string>

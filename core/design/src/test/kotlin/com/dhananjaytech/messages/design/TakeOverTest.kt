@@ -34,6 +34,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import com.dhananjaytech.messages.design.component.AppSheet
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.component.CategoryRail
@@ -79,6 +80,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import kotlin.math.abs
+import org.robolectric.shadows.ShadowDialog
 
 /** An action happens at the tap, a new touch takes over from what is seen, and nothing that fades away can be pressed. */
 @RunWith(RobolectricTestRunner::class)
@@ -109,6 +111,17 @@ class TakeOverTest {
         }
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
+    }
+
+    /** Back, Home and recent apps lie on the sheet: white ones cannot be seen on a light sheet. */
+    @Test fun thePhonesButtonsCanBeSeenOnASheet() {
+        var mode by mutableStateOf(ThemeMode.Light)
+        rule.setContent { AppTheme(DesignSpec(mode = mode)) { AppSheet({}) { AppText("Sound") } } }
+        fun darkButtons() = rule.runOnIdle { ShadowDialog.getLatestDialog().window!!.let { WindowCompat.getInsetsController(it, it.decorView).isAppearanceLightNavigationBars } }
+        assertEquals(true, darkButtons())
+        mode = ThemeMode.Dark
+        rule.waitForIdle()
+        assertEquals(false, darkButtons())
     }
 
     @Test fun `a sheet acts at the tap and only once`() {

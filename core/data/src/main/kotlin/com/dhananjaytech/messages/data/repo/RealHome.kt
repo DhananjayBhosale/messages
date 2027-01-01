@@ -15,6 +15,7 @@ import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.SettingsRepository
 import com.dhananjaytech.messages.model.SimFilter
 import com.dhananjaytech.messages.model.figure
+import com.dhananjaytech.messages.model.leftOutOfAll
 import com.dhananjaytech.messages.model.settings.HomeSection
 import com.dhananjaytech.messages.model.settings.HomeSectionKind
 import java.time.Instant
@@ -36,7 +37,7 @@ import kotlinx.coroutines.flow.transformLatest
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RealHome(
-    private val indexer: Indexer, private val conversations: RealConversations, private val reminders: RealReminders, private val money: RealMoney, private val messages: RealMessages,
+    private val indexer: Indexer, private val conversations: RealConversations, private val categories: RealCategories, private val reminders: RealReminders, private val money: RealMoney, private val messages: RealMessages,
     private val mapper: Mapper, private val settings: SettingsRepository, private val clock: AppClock, private val cover: Cover,
 ) : HomeRepository {
 
@@ -53,7 +54,7 @@ class RealHome(
     private fun section(s: HomeSection, sim: SimFilter, layout: Layout): Flow<HomeContent?> {
         val n = s.count.coerceAtLeast(1)
         fun coming(vararg kinds: ReminderKind, make: (List<Reminder>) -> HomeContent): Flow<HomeContent?> =
-            reminders.reminders().map { list -> list.filter { it.kind in kinds }.on(sim).take(n).ifEmpty { null }?.let(make) }.distinctUntilChanged()
+            reminders.reminders().map { list -> list.filter { it.kind in kinds }.sortedByDescending { it.pinned }.on(sim).take(n).ifEmpty { null }?.let(make) }.distinctUntilChanged()
         return when (s.kind) {
             HomeSectionKind.CODE_TICKET -> if (layout.ticket) code(s, sim, layout.minutes) else flowOf(null)
             // What is to pay belongs to Money: while that is locked, Home shows the bill and its day.
@@ -65,7 +66,9 @@ class RealHome(
             HomeSectionKind.REMINDERS -> coming(ReminderKind.FILM, ReminderKind.EVENT, ReminderKind.DOCTOR, ReminderKind.CALL_BACK, ReminderKind.OWN) { HomeContent.Reminders(s, it) }
             HomeSectionKind.BALANCES -> if (!layout.balances) flowOf(null) else money.accounts.map { list -> val zone = ZoneId.systemDefault(); val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate(); list.filter { a -> (sim == SimFilter.All || (a.simId?.value ?: SimKey.UNKNOWN) == sim.key()) && !a.hidden && !a.closed && a.figure(null, false, today) { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } != null }.take(n).ifEmpty { null }?.let { HomeContent.Balances(s, it) } }
             HomeSectionKind.PINNED -> conversations.top(ConversationFilter(sim = sim, pinned = true), n).map { list -> list.ifEmpty { null }?.let { HomeContent.Pinned(s, it) } }
-            HomeSectionKind.UNREAD -> ConversationFilter(sim = sim, unreadOnly = true).let { filter ->
+            // These rows belong to "All": its number counts them and "Mark all read" reads them.
+            HomeSectionKind.UNREAD -> settings.leftOutOfAll(categories.categories).flatMapLatest { without ->
+                val filter = ConversationFilter(sim = sim, unreadOnly = true, without = without)
                 combine(conversations.top(filter, n), conversations.count(filter)) { list, total -> list.ifEmpty { null }?.let { HomeContent.Unread(s, it, total) } }
             }
             HomeSectionKind.SHORTCUTS -> flowOf(HomeContent.Shortcuts(s, HomeShortcut.entries.take(n)))

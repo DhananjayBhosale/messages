@@ -15,17 +15,37 @@
         <item quantity="one">ਆਰਕਾਈਵ ਹੋ ਗਿਆ</item>
         <item quantity="other">%1$d ਆਰਕਾਈਵ ਹੋ ਗਏ</item>
     </plurals>
+    <plurals name="undo_unarchive">
+        <item quantity="one">ਆਰਕਾਈਵ ਤੋਂ ਕੱਢਿਆ ਗਿਆ</item>
+        <item quantity="other">%1$d ਆਰਕਾਈਵ ਤੋਂ ਕੱਢੇ ਗਏ</item>
+    </plurals>
     <plurals name="undo_delete">
         <item quantity="one">ਮਿਟਾਇਆ ਗਿਆ</item>
         <item quantity="other">%1$d ਮਿਟਾਏ ਗਏ</item>
+    </plurals>
+    <plurals name="undo_restore">
+        <item quantity="one">ਵਾਪਸ ਲਿਆਂਦਾ ਗਿਆ</item>
+        <item quantity="other">%1$d ਵਾਪਸ ਲਿਆਂਦੇ ਗਏ</item>
     </plurals>
     <plurals name="undo_spam">
         <item quantity="one">ਸਪੈਮ ਵਿੱਚ ਭੇਜਿਆ ਗਿਆ</item>
         <item quantity="other">%1$d ਸਪੈਮ ਵਿੱਚ ਭੇਜੇ ਗਏ</item>
     </plurals>
+    <plurals name="undo_not_spam">
+        <item quantity="one">ਸਪੈਮ ਨਹੀਂ</item>
+        <item quantity="other">%1$d ਸਪੈਮ ਨਹੀਂ</item>
+    </plurals>
     <plurals name="undo_block">
         <item quantity="one">ਬਲਾਕ ਹੋ ਗਿਆ</item>
         <item quantity="other">%1$d ਬਲਾਕ ਹੋ ਗਏ</item>
+    </plurals>
+    <plurals name="undo_unblock">
+        <item quantity="one">ਅਨਬਲਾਕ ਹੋ ਗਿਆ</item>
+        <item quantity="other">%1$d ਅਨਬਲਾਕ ਹੋ ਗਏ</item>
+    </plurals>
+    <plurals name="undo_unstar">
+        <item quantity="one">ਸਟਾਰ ਹਟਾਇਆ ਗਿਆ</item>
+        <item quantity="other">%1$d ਸਟਾਰ ਹਟਾਏ ਗਏ</item>
     </plurals>
     <plurals name="undo_move">
         <item quantity="one">ਮੂਵ ਹੋ ਗਿਆ</item>
@@ -34,6 +54,10 @@
     <plurals name="undo_read">
         <item quantity="one">ਪੜ੍ਹਿਆ ਮਾਰਕ ਹੋ ਗਿਆ</item>
         <item quantity="other">%1$d ਪੜ੍ਹੇ ਮਾਰਕ ਹੋ ਗਏ</item>
+    </plurals>
+    <plurals name="undo_unread">
+        <item quantity="one">ਅਣਪੜ੍ਹਿਆ ਮਾਰਕ ਹੋ ਗਿਆ</item>
+        <item quantity="other">%1$d ਅਣਪੜ੍ਹੇ ਮਾਰਕ ਹੋ ਗਏ</item>
     </plurals>
     <plurals name="undo_ignored">
         <item quantity="one">ਅਣਡਿੱਠ ਕੀਤਾ ਗਿਆ</item>
@@ -50,6 +74,10 @@
     <plurals name="undo_reminder_done">
         <item quantity="one">ਰਿਮਾਈਂਡਰ ਪੂਰਾ ਹੋਇਆ</item>
         <item quantity="other">%1$d ਰਿਮਾਈਂਡਰ ਪੂਰੇ ਹੋਏ</item>
+    </plurals>
+    <plurals name="undo_reminder_open">
+        <item quantity="one">ਰਿਮਾਈਂਡਰ ਪੂਰਾ ਨਹੀਂ ਹੋਇਆ</item>
+        <item quantity="other">%1$d ਰਿਮਾਈਂਡਰ ਪੂਰੇ ਨਹੀਂ ਹੋਏ</item>
     </plurals>
     <plurals name="undo_send">
         <item quantity="one">ਭੇਜਿਆ ਜਾ ਰਿਹਾ ਹੈ…</item>

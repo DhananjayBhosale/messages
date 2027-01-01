@@ -15,17 +15,37 @@
         <item quantity="one">আর্কাইভ করা হয়েছে</item>
         <item quantity="other">%1$dটি আর্কাইভ করা হয়েছে</item>
     </plurals>
+    <plurals name="undo_unarchive">
+        <item quantity="one">আর্কাইভ থেকে সরানো হয়েছে</item>
+        <item quantity="other">%1$dটি আর্কাইভ থেকে সরানো হয়েছে</item>
+    </plurals>
     <plurals name="undo_delete">
         <item quantity="one">মোছা হয়েছে</item>
         <item quantity="other">%1$dটি মোছা হয়েছে</item>
+    </plurals>
+    <plurals name="undo_restore">
+        <item quantity="one">ফিরিয়ে আনা হয়েছে</item>
+        <item quantity="other">%1$dটি ফিরিয়ে আনা হয়েছে</item>
     </plurals>
     <plurals name="undo_spam">
         <item quantity="one">স্প্যামে সরানো হয়েছে</item>
         <item quantity="other">%1$dটি স্প্যামে সরানো হয়েছে</item>
     </plurals>
+    <plurals name="undo_not_spam">
+        <item quantity="one">স্প্যাম নয়</item>
+        <item quantity="other">%1$dটি স্প্যাম নয়</item>
+    </plurals>
     <plurals name="undo_block">
         <item quantity="one">ব্লক করা হয়েছে</item>
         <item quantity="other">%1$dটি ব্লক করা হয়েছে</item>
+    </plurals>
+    <plurals name="undo_unblock">
+        <item quantity="one">আনব্লক করা হয়েছে</item>
+        <item quantity="other">%1$dটি আনব্লক করা হয়েছে</item>
+    </plurals>
+    <plurals name="undo_unstar">
+        <item quantity="one">স্টার বাদ দেওয়া হয়েছে</item>
+        <item quantity="other">%1$dটি স্টার বাদ দেওয়া হয়েছে</item>
     </plurals>
     <plurals name="undo_move">
         <item quantity="one">সরানো হয়েছে</item>
@@ -34,6 +54,10 @@
     <plurals name="undo_read">
         <item quantity="one">পড়া হয়েছে</item>
         <item quantity="other">%1$dটি পড়া হয়েছে</item>
+    </plurals>
+    <plurals name="undo_unread">
+        <item quantity="one">না পড়া হিসেবে রাখা হয়েছে</item>
+        <item quantity="other">%1$dটি না পড়া হিসেবে রাখা হয়েছে</item>
     </plurals>
     <plurals name="undo_ignored">
         <item quantity="one">উপেক্ষা করা হয়েছে</item>
@@ -50,6 +74,10 @@
     <plurals name="undo_reminder_done">
         <item quantity="one">রিমাইন্ডারের কাজ হয়ে গেছে</item>
         <item quantity="other">%1$dটি রিমাইন্ডারের কাজ হয়ে গেছে</item>
+    </plurals>
+    <plurals name="undo_reminder_open">
+        <item quantity="one">রিমাইন্ডারের কাজ হয়নি</item>
+        <item quantity="other">%1$dটি রিমাইন্ডারের কাজ হয়নি</item>
     </plurals>
     <plurals name="undo_send">
         <item quantity="one">পাঠানো হচ্ছে…</item>

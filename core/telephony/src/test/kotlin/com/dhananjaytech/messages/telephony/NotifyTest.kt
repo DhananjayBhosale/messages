@@ -581,10 +581,11 @@ class NotifyTest {
     }
 
     @Test fun `a person with an own sound has an own channel`() {
-        chat(ASHA, ChatOverrides(notify = NotifyMode.SOUND, sound = "content://media/bell"))
+        installTones()
+        chat(ASHA, ChatOverrides(notify = NotifyMode.SOUND, sound = "content://tones/bell"))
         receive("Hello"); receive("Hello", from = RAVI)
         val own = manager.getNotificationChannel(phone.shown.first { it.notification.title() == ASHA }.notification.channelId)
-        assertEquals("content://media/bell", own.sound.toString())
+        assertEquals("content://tones/bell", own.sound.toString())
         assertEquals(NotificationManager.IMPORTANCE_HIGH, own.importance)
         assertEquals("category:personal:sound", phone.shown.first { it.notification.title() == RAVI }.notification.channelId)
     }

@@ -11,9 +11,11 @@ import com.dhananjaytech.messages.model.settings.HomeSectionKind
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockSettings
 import com.dhananjaytech.messages.model.settings.LookSettings
+import com.dhananjaytech.messages.model.settings.NotificationSettings
 import com.dhananjaytech.messages.model.settings.NotifyMode
 import com.dhananjaytech.messages.model.settings.SettingsCodec
 import com.dhananjaytech.messages.model.settings.ThemeMode
+import com.dhananjaytech.messages.model.settings.Vibration
 import com.dhananjaytech.messages.model.settings.with
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,6 +37,7 @@ class SettingsCodecTest {
             look = LookSettings(accent = argb(0xFFD64545), mode = ThemeMode.BLACK, chatWallpaper = ChatWallpaper.Photo("content://x/1", 0.2f)),
             sims = SimSettings(filter = SimFilter.One(SimId(2)), looks = mapOf(1 to SimLook("Personal", argb(0xFF2F6BDE)))),
             chats = mapOf(chat to ChatOverrides(look = ChatLook(bubble = BubbleShape.TAIL), notify = NotifyMode.SILENT)),
+            notifications = NotificationSettings(sound = "content://bell", codeSound = "content://drum", simSounds = mapOf(2 to "content://chime"), vibrations = mapOf(CategoryId.MONEY to Vibration.LONG, CategoryId.ALL to Vibration.OFF)),
             startDone = true,
         )
         assertEquals(settings, SettingsCodec.decode(SettingsCodec.encode(settings)))

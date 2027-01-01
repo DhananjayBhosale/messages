@@ -9,6 +9,7 @@ import com.dhananjaytech.messages.backup.format.replaceHalfCharacters
 import com.dhananjaytech.messages.backup.store.Box
 import com.dhananjaytech.messages.backup.store.MessageStore
 import com.dhananjaytech.messages.backup.store.SmsRecord
+import com.dhananjaytech.messages.model.RcsRecord
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.InputStream
@@ -41,7 +42,7 @@ internal class CsvExport(private val store: MessageStore, private val zone: Zone
             onProgress(done)
         }
         store.readMms { (_, mms) ->
-            val text = mms.parts.mapNotNull { part -> part.text.takeIf { part.contentType == "text/plain" } ?: part.contentType.takeIf { it.isMedia() }?.let { "[$it]" } }
+            val text = mms.parts.mapNotNull { part -> part.text?.takeIf { part.contentType == "text/plain" }?.let(RcsRecord::without)?.takeIf { it.isNotEmpty() } ?: part.contentType.takeIf { it.isMedia() }?.let { "[$it]" } }
             row(mms.date, mms.box, mms.recipients.joinToString(" "), text.joinToString("\n"), "mms", mms.read)
             onProgress(++done)
         }

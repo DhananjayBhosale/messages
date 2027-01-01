@@ -15,17 +15,37 @@
         <item quantity="one">ஆர்கைவ் ஆனது</item>
         <item quantity="other">%1$d ஆர்கைவ் ஆயின</item>
     </plurals>
+    <plurals name="undo_unarchive">
+        <item quantity="one">ஆர்கைவிலிருந்து எடுக்கப்பட்டது</item>
+        <item quantity="other">%1$d ஆர்கைவிலிருந்து எடுக்கப்பட்டன</item>
+    </plurals>
     <plurals name="undo_delete">
         <item quantity="one">நீக்கப்பட்டது</item>
         <item quantity="other">%1$d நீக்கப்பட்டன</item>
+    </plurals>
+    <plurals name="undo_restore">
+        <item quantity="one">மீட்டெடுக்கப்பட்டது</item>
+        <item quantity="other">%1$d மீட்டெடுக்கப்பட்டன</item>
     </plurals>
     <plurals name="undo_spam">
         <item quantity="one">ஸ்பேமுக்கு நகர்ந்தது</item>
         <item quantity="other">%1$d ஸ்பேமுக்கு நகர்ந்தன</item>
     </plurals>
+    <plurals name="undo_not_spam">
+        <item quantity="one">ஸ்பேமல்ல</item>
+        <item quantity="other">%1$d ஸ்பேமல்ல</item>
+    </plurals>
     <plurals name="undo_block">
         <item quantity="one">பிளாக் ஆனது</item>
         <item quantity="other">%1$d பிளாக் ஆயின</item>
+    </plurals>
+    <plurals name="undo_unblock">
+        <item quantity="one">அன்பிளாக் ஆனது</item>
+        <item quantity="other">%1$d அன்பிளாக் ஆயின</item>
+    </plurals>
+    <plurals name="undo_unstar">
+        <item quantity="one">ஸ்டார் எடுக்கப்பட்டது</item>
+        <item quantity="other">%1$d ஸ்டார்கள் எடுக்கப்பட்டன</item>
     </plurals>
     <plurals name="undo_move">
         <item quantity="one">நகர்ந்தது</item>
@@ -34,6 +54,10 @@
     <plurals name="undo_read">
         <item quantity="one">படித்ததாகக் குறிக்கப்பட்டது</item>
         <item quantity="other">%1$d படித்ததாகக் குறிக்கப்பட்டன</item>
+    </plurals>
+    <plurals name="undo_unread">
+        <item quantity="one">படிக்காததாகக் குறிக்கப்பட்டது</item>
+        <item quantity="other">%1$d படிக்காததாகக் குறிக்கப்பட்டன</item>
     </plurals>
     <plurals name="undo_ignored">
         <item quantity="one">புறக்கணிக்கப்பட்டது</item>
@@ -50,6 +74,10 @@
     <plurals name="undo_reminder_done">
         <item quantity="one">நினைவூட்டல் முடிந்தது</item>
         <item quantity="other">%1$d நினைவூட்டல்கள் முடிந்தன</item>
+    </plurals>
+    <plurals name="undo_reminder_open">
+        <item quantity="one">நினைவூட்டல் முடியவில்லை</item>
+        <item quantity="other">%1$d நினைவூட்டல்கள் முடியவில்லை</item>
     </plurals>
     <plurals name="undo_send">
         <item quantity="one">அனுப்புகிறது…</item>

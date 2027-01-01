@@ -15,17 +15,37 @@
         <item quantity="one">ఆర్కైవ్ అయింది</item>
         <item quantity="other">%1$d ఆర్కైవ్ అయ్యాయి</item>
     </plurals>
+    <plurals name="undo_unarchive">
+        <item quantity="one">అన్‌ఆర్కైవ్ చేశారు</item>
+        <item quantity="other">%1$d అన్‌ఆర్కైవ్ చేశారు</item>
+    </plurals>
     <plurals name="undo_delete">
         <item quantity="one">తొలగించారు</item>
         <item quantity="other">%1$d తొలగించారు</item>
+    </plurals>
+    <plurals name="undo_restore">
+        <item quantity="one">రీస్టోర్ చేశారు</item>
+        <item quantity="other">%1$d రీస్టోర్ చేశారు</item>
     </plurals>
     <plurals name="undo_spam">
         <item quantity="one">స్పామ్‌కు తరలించారు</item>
         <item quantity="other">%1$d స్పామ్‌కు తరలించారు</item>
     </plurals>
+    <plurals name="undo_not_spam">
+        <item quantity="one">స్పామ్ కాదు</item>
+        <item quantity="other">%1$d స్పామ్ కాదు</item>
+    </plurals>
     <plurals name="undo_block">
         <item quantity="one">బ్లాక్ చేశారు</item>
         <item quantity="other">%1$d బ్లాక్ చేశారు</item>
+    </plurals>
+    <plurals name="undo_unblock">
+        <item quantity="one">అన్‌బ్లాక్ చేశారు</item>
+        <item quantity="other">%1$d అన్‌బ్లాక్ చేశారు</item>
+    </plurals>
+    <plurals name="undo_unstar">
+        <item quantity="one">స్టార్ తీసేశారు</item>
+        <item quantity="other">%1$d స్టార్‌లు తీసేశారు</item>
     </plurals>
     <plurals name="undo_move">
         <item quantity="one">తరలించారు</item>
@@ -34,6 +54,10 @@
     <plurals name="undo_read">
         <item quantity="one">చదివినట్లు గుర్తు పెట్టారు</item>
         <item quantity="other">%1$d చదివినట్లు గుర్తు పెట్టారు</item>
+    </plurals>
+    <plurals name="undo_unread">
+        <item quantity="one">చదవనిదిగా గుర్తు పెట్టారు</item>
+        <item quantity="other">%1$d చదవనివిగా గుర్తు పెట్టారు</item>
     </plurals>
     <plurals name="undo_ignored">
         <item quantity="one">విస్మరించబడింది</item>
@@ -50,6 +74,10 @@
     <plurals name="undo_reminder_done">
         <item quantity="one">రిమైండర్ పూర్తయింది</item>
         <item quantity="other">%1$d రిమైండర్‌లు పూర్తయ్యాయి</item>
+    </plurals>
+    <plurals name="undo_reminder_open">
+        <item quantity="one">రిమైండర్ పూర్తి కాలేదు</item>
+        <item quantity="other">%1$d రిమైండర్‌లు పూర్తి కాలేదు</item>
     </plurals>
     <plurals name="undo_send">
         <item quantity="one">పంపుతోంది…</item>

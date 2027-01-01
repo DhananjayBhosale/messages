@@ -3,6 +3,7 @@ package com.dhananjaytech.messages.backup
 import com.dhananjaytech.messages.backup.appdata.ChatState
 import com.dhananjaytech.messages.backup.appdata.LinkedReminder
 import com.dhananjaytech.messages.backup.appdata.MessageMarks
+import com.dhananjaytech.messages.backup.appdata.forOtherPhone
 import com.dhananjaytech.messages.backup.crypto.LockedFile
 import com.dhananjaytech.messages.backup.crypto.Unlock
 import com.dhananjaytech.messages.backup.drive.DriveAccess
@@ -51,6 +52,7 @@ import com.dhananjaytech.messages.model.settings.SettingsCodec
 import com.dhananjaytech.messages.model.settings.LookSettings
 import com.dhananjaytech.messages.model.settings.MoneySettings
 import com.dhananjaytech.messages.model.settings.NotificationSettings
+import com.dhananjaytech.messages.model.settings.Vibration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1797,6 +1799,13 @@ class BackupEngineTest {
         val look = ChatLook(bubble = BubbleShape.CLOUD)
         val now = joined(AppSettings(chats = mapOf(chat to ChatOverrides(look = look, simId = SimId(7)))), AppSettings(chats = mapOf(chat to ChatOverrides(simId = SimId(2)))))
         assertEquals(ChatOverrides(look = look, simId = SimId(2)), now.chats.getValue(chat))
+    }
+
+    @Test fun `sounds that this phone does not have, and those of the other phone's SIMs, stay away after a restore`() {
+        val bell = "content://here/bell"
+        val there = NotificationSettings(sound = bell, codeSound = "content://there/chime", simSounds = mapOf(3 to bell), vibrations = mapOf(CategoryId.OTP to Vibration.LONG))
+        val now = AppSettings(notifications = there).forOtherPhone(AppSettings(notifications = NotificationSettings(simSounds = mapOf(1 to "content://here/drum"))), emptyMap(), { it == bell }).notifications
+        assertEquals(there.copy(codeSound = null, simSounds = mapOf(1 to "content://here/drum")), now)
     }
 
     @Test fun `a picture that cannot be read to its end does not count as saved`() = runBlocking {

@@ -66,10 +66,10 @@ internal class FakeCategories(private val graph: FakeAppGraph) : CategoryReposit
         counts + (CategoryId.ALL to counts.values.sum())
     }
 
-    override fun unreadCounts(sim: SimFilter): Flow<Map<CategoryId, Int>> = db.map { d ->
+    override fun unreadCounts(sim: SimFilter, without: Set<CategoryId>): Flow<Map<CategoryId, Int>> = db.map { d ->
         val inbox = d.list(ConversationFilter(sim = sim)) + d.list(ConversationFilter(category = CategoryId.SPAM, sim = sim))
         val perCategory = inbox.groupBy { it.category }.mapValues { (_, chats) -> chats.sumOf { it.unreadCount } }
-        perCategory + (CategoryId.ALL to inbox.filter { it.category != CategoryId.SPAM }.sumOf { it.unreadCount })
+        perCategory + (CategoryId.ALL to d.list(ConversationFilter(sim = sim, without = without)).sumOf { it.unreadCount })
     }.distinctUntilChanged()
 
     override suspend fun save(category: Category) = db.update { d ->
@@ -127,12 +127,12 @@ internal class FakeHome(private val graph: FakeAppGraph) : HomeRepository {
                     ?.let { (m, otp) -> HomeContent.Code(section, m, otp, d.conversations.first { it.id == m.conversationId }.title) }
                 HomeSectionKind.BILLS -> of(ReminderKind.BILL, ReminderKind.CARD, ReminderKind.INSURANCE).take(n).ifEmpty { null }?.let { HomeContent.Bills(section, it) }
                 HomeSectionKind.TRIPS -> of(ReminderKind.TRAIN, ReminderKind.FLIGHT, ReminderKind.BUS).take(n).ifEmpty { null }?.let { HomeContent.Trips(section, it) }
-                HomeSectionKind.PARCELS -> of(ReminderKind.PARCEL).take(n).ifEmpty { null }?.let { HomeContent.Parcels(section, it) }
+                HomeSectionKind.PARCELS -> of(ReminderKind.PARCEL).sortedByDescending { it.pinned }.take(n).ifEmpty { null }?.let { HomeContent.Parcels(section, it) }
                 HomeSectionKind.REMINDERS -> of(ReminderKind.FILM, ReminderKind.EVENT, ReminderKind.DOCTOR, ReminderKind.CALL_BACK, ReminderKind.OWN)
                     .take(n).ifEmpty { null }?.let { HomeContent.Reminders(section, it) }
                 HomeSectionKind.BALANCES -> d.accounts.filter { a -> !a.hidden && s.money.balances && (sim == SimFilter.All || a.simId == (sim as? SimFilter.One)?.simId) }.take(n).ifEmpty { null }?.let { HomeContent.Balances(section, it) }
                 HomeSectionKind.PINNED -> d.list(ConversationFilter(sim = sim, pinned = true)).take(n).ifEmpty { null }?.let { HomeContent.Pinned(section, it) }
-                HomeSectionKind.UNREAD -> d.list(ConversationFilter(sim = sim, unreadOnly = true)).ifEmpty { null }?.let { HomeContent.Unread(section, it.take(n), it.size) }
+                HomeSectionKind.UNREAD -> d.list(ConversationFilter(sim = sim, unreadOnly = true, without = s.tabs.leftOutOfAll(d.categories))).ifEmpty { null }?.let { HomeContent.Unread(section, it.take(n), it.size) }
                 HomeSectionKind.SHORTCUTS -> HomeContent.Shortcuts(section, HomeShortcut.entries.take(n))
             }
         }
@@ -164,9 +164,9 @@ internal class FakeReminders(private val graph: FakeAppGraph) : ReminderReposito
 
     override suspend fun delete(id: ReminderId) = graph.change(UndoKind.REMINDER_DELETE, 1) { d -> d.copy(reminders = d.reminders.filter { it.id != id }) }
 
-    override suspend fun setDone(id: ReminderId, done: Boolean) = graph.change(UndoKind.REMINDER_DONE, 1) { d ->
+    override suspend fun setDone(id: ReminderId, done: Boolean) = graph.change(if (done) UndoKind.REMINDER_DONE else UndoKind.REMINDER_OPEN, 1) { d ->
         val old = d.reminders.firstOrNull { it.id == id } ?: return@change d
-        val changed = old.copy(done = done, doneAt = graph.clock.now().takeIf { done }, snoozedUntil = null, maybePaidByMessageId = null)
+        val changed = old.copy(done = done, doneAt = graph.clock.now().takeIf { done }, doneByHand = true, snoozedUntil = null, maybePaidByMessageId = null)
         val next = if (done && old.repeat != Repeat.NONE && old.at != null) {
             old.copy(id = ReminderId("${old.id.value}-next-${nextId++}"), at = old.repeat.after(old.at!!), sourceMessageId = null, paidByMessageId = null, maybePaidByMessageId = null)
         } else null
@@ -185,6 +185,9 @@ internal class FakeReminders(private val graph: FakeAppGraph) : ReminderReposito
             Repeat.YEARLY -> t.plusYears(1)
         }.toInstant().toEpochMilli()
     }
+
+    override suspend fun pin(id: ReminderId, on: Boolean) =
+        db.update { d -> d.copy(reminders = d.reminders.map { if (it.id == id && it.kind == ReminderKind.PARCEL) it.copy(done = false, doneAt = null, doneByHand = on) else it }) }
 
     override suspend fun snooze(id: ReminderId, until: Long) =
         db.update { d -> d.copy(reminders = d.reminders.map { if (it.id == id) it.copy(snoozedUntil = until) else it }) }
@@ -281,7 +284,8 @@ internal class FakeSearch(private val graph: FakeAppGraph) : SearchRepository {
                 (text.isEmpty() || m.body.contains(text, true) || chat.title.contains(text, true) || m.address.contains(text, true)) &&
                 (q.category == null || q.category == CategoryId.ALL || chat.category == q.category) &&
                 q.sim.matches(m) &&
-                (q.conversationId == null || m.conversationId == q.conversationId) &&
+                (q.conversationId == null || m.conversationId == q.conversationId ||
+                    q.ofSender && chat.groupKey != null && chat.groupKey == chats[q.conversationId]?.groupKey) && (!q.ofSender || chat.category != CategoryId.SPAM) &&
                 (q.groupKey == null || chat.groupKey == q.groupKey) &&
                 (q.from == null || m.at >= q.from!!) && (q.until == null || m.at < q.until!!) &&
                 (q.minAmount == null || (amount != null && amount >= q.minAmount!!.minor)) &&

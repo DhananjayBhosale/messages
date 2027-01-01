@@ -22,7 +22,6 @@
         <item quantity="other">%1$d வருடங்கள்</item>
     </plurals>
     <string name="settings_search">அமைப்புகளில் தேடு</string>
-    <string name="settings_notifications">அறிவிப்புகள்</string>
     <string name="settings_swipes">ஸ்வைப் செயல்கள்</string>
     <string name="settings_sending">அனுப்புதல்</string>
     <string name="settings_clean_up">பழைய மெசேஜ் நீக்கு</string>
@@ -54,7 +53,7 @@
     <string name="settings_find_backup">google drive cloud save encrypt recovery xml file கூகுள் டிரைவ் கிளவுட் சேமி பேக்கப் பாஸ்வேர்டு ரெகவரி ஃபைல்</string>
     <string name="settings_find_lock">fingerprint face pin privacy security money hide codes கைரேகை முகம் பின் லாக் தனியுரிமை பாதுகாப்பு பணம் மறை குறியீடுகள்</string>
     <string name="settings_find_blocked">blocked spam scam fraud number word allow list links பிளாக் ஸ்பேம் மோசடி எண் வார்த்தை அனுமதி பட்டியல் லிங்க்</string>
-    <string name="settings_find_developer">home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge டெவலப்பர் முகப்பு லேஅவுட் பகுதிகள் கார்டுகள் டேப் வைப்ரேஷன் மூலைகள் அசைவு வேகம் எக்ஸ்போர்ட் அமைப்புகள் தீம் ஃபைல் ரீசெட் என்டர் லிங்க் எச்சரி பதில்கள் குறியீடுகள் மறை படிக்காதவை</string>
+    <string name="settings_find_developer">home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge டெவலப்பர் முகப்பு லேஅவுட் பகுதிகள் கார்டுகள் டேப் வைப்ரேஷன் மூலைகள் அசைவு வேகம் எக்ஸ்போர்ட் அமைப்புகள் தீம் ஃபைல் ரீசெட் என்டர் லிங்க் எச்சரி பதில்கள் குறியீடுகள் மறை படிக்காதவை notification buttons sound ringtone tone vibration vibrate sim otp options அறிவிப்புகள் பட்டன்கள் ஒலி ரிங்டோன் அதிர்வு ஆப்ஷன்</string>
     <string name="settings_find_about">version open source fonts privacy policy problem rate reset பதிப்பு ஓப்பன் சோர்ஸ் எழுத்து தனியுரிமை கொள்கை பிரச்சனை ரேட்டிங் ரீசெட்</string>
     <string name="settings_find_spendsense">spendsense money budget பணம் பட்ஜெட் செலவு</string>
     <string name="settings_mode_sound">ஒலியுடன்</string>
@@ -70,8 +69,6 @@
     <string name="settings_lock_text_all">எல்லாம் காட்டு</string>
     <string name="settings_lock_text_codes">குறியீடுகளை மறை</string>
     <string name="settings_lock_text_none">எல்லாம் மறை</string>
-    <string name="settings_buttons">பட்டன்கள்</string>
-    <string name="settings_buttons_title">அதிகபட்சம் மூன்று பட்டன்கள்</string>
     <string name="settings_preview">மெசேஜைக் காட்டு</string>
     <string name="settings_sticky">OTP-ஐ நிலையாக வை</string>
     <string name="settings_quiet">இரவில் அமைதி</string>
@@ -79,9 +76,6 @@
     <string name="settings_quiet_note">குறியீடுகள், தனிப்பட்ட மெசேஜ்கள், மோசடி எச்சரிக்கைகள் அப்போதும் ஒலிக்கும்.</string>
     <string name="settings_vibrate">அதிர்வு</string>
     <string name="settings_sounds">இந்த ஃபோனில் உள்ள ஒலிகள்</string>
-    <string name="settings_button_read">படித்தது</string>
-    <string name="settings_button_reply">பதிலளி</string>
-    <string name="settings_button_paid">கட்டியது</string>
     <string name="settings_sample_text">Amazon-ல் ₹2,499 செலுத்த உங்கள் குறியீடு %1$s</string>
     <string name="settings_checking">சோதிக்கிறது</string>
     <string name="settings_health_no_problem">பிரச்சனை எதுவும் இல்லை</string>
@@ -353,7 +347,7 @@
         <item>தொடர்புகளின் பெயர், எண்ணை மொபைலில் சேமித்து படங்களைக் காட்டும். நீங்கள் இணைத்தால் மட்டுமே தொடர்பு அனுப்பப்படும். ஃபோன் அனுமதியால் SIM, எண் அறியப்படும். திரைப் பூட்டு அல்லது கைரேகையை Android சரிபார்க்கும். ஆப்ஸுக்கு கைரேகை கிடைக்காது.</item>
         <item>அறிவிப்புகள், அலாரங்கள், மறுதொடக்க அனுமதி மூலம் எச்சரிக்கைகளும் திட்டமிட்ட செய்திகளும் நேரத்தில் செல்லும். நீண்ட காப்புப்பிரதி, மீட்புப் பணிகள் தொடர முன்புல அறிவிப்பு உதவும். ஆப்ஸ் குழந்தைகளுக்கானது அல்ல.</item>
         <item>எல்லா SMS ஆப்களையும் போலவே, SMS மற்றும் பட மெசேஜ்கள் உங்கள் மொபைல் நிறுவனம் வழியாகச் செல்கின்றன. நீங்கள் அனுப்புவது, பகிர்வது அல்லது புகார் செய்வது ஃபோனை விட்டு வெளியே செல்லும்.</item>
-        <item>உங்கள் அனுமதியுடன் 1909 புகாரில் செய்தி, அனுப்பியவர், தேதி செல்லும். நகலெடுத்தால், பகிர்ந்தால் அல்லது வரைபடத்தைத் திறந்தால் தேர்ந்தெடுத்த ஆப்ஸ் உரையைப் பெறும். வாசிக்க பேச்சு ஆப்ஸின் ஆஃப்லைன் குரல் பயன்படும். சேவை நிறுவனம் கட்டணம் வசூலிக்கலாம்.</item>
+        <item>உங்கள் அனுமதியுடன் 1909 புகாரில் செய்தி, அனுப்பியவர், தேதி செல்லும். 139-க்கு PNR கேட்டால் PNR மட்டும் செல்லும். நகலெடுத்தால், பகிர்ந்தால் அல்லது வரைபடத்தைத் திறந்தால் தேர்ந்தெடுத்த ஆப்ஸ் உரையைப் பெறும். வாசிக்க பேச்சு ஆப்ஸின் ஆஃப்லைன் குரல் பயன்படும். சேவை நிறுவனம் கட்டணம் வசூலிக்கலாம்.</item>
         <item>பேக்கப்களும் எக்ஸ்போர்ட்களும் நீங்கள் தேர்ந்தெடுக்கும் இடத்திற்குச் செல்லும். அந்த இடம் கிளவுட் ஆப் போன்ற வேறு ஆப்பினுடையது என்றால், அது அவற்றை அப்லோட் செய்யலாம். பாஸ்வேர்டு இல்லையென்றால், ஃபைல் கிடைக்கும் யாரும் அதைப் படிக்கலாம். எக்ஸ்போர்ட்களுக்கு ஒருபோதும் பாஸ்வேர்டு இல்லை.</item>
         <item>காப்புப்பிரதியில் செய்திகள், அமைப்புகள், SIM பெயர்கள், எண்கள், விதிகள், தடுத்த அனுப்புநர்கள், திருத்தங்கள், கணக்குத் தேர்வுகள், நினைவூட்டல்கள் இருக்கும். அமைப்பு ஏற்றுமதியில் விதிகளும் தடுத்த எண்களும் இருக்கும். கிளவுட் கோப்புறை திட்டமிட்ட காப்புப்பிரதிகளையும் பதிவேற்றலாம். செய்திகள் XML அல்லது CSV கோப்பாக ஏற்றுமதியாகும்.</item>
         <item>ஆப்ஸை அகற்றினால் அமைப்புகளும் பகுப்பாய்வும் நீங்கும். செய்திகள் Android இல் இருக்கும். குப்பைத்தொட்டி இயக்கப்பட்டால் நீக்கிய செய்திகள் முதலில் அங்கு செல்லும். உள்ளூர் நகல்களை அவற்றின் கோப்புறையில் நீக்கவும். Android புதிய மொபைலுக்கு கையொப்பம், விரைவு பதில்கள் போன்ற அமைப்புகளை மாற்றலாம். செய்தித் தரவுத்தளம் மாறாது.</item>
@@ -374,7 +368,7 @@
     <string name="settings_privacy_offline">ஆப்பிற்கு இன்டர்நெட் அனுமதி இல்லை</string>
     <string name="settings_privacy_tracking">விளம்பரங்கள் இல்லை, கண்காணிப்பு இல்லை</string>
     <string name="settings_licences">ஃபான்ட்களும் உரிமங்களும்</string>
-    <string name="settings_show_developer">டெவலபர் ஆப்ஷன்களைக் காட்டு</string>
+    <string name="settings_show_developer">டெவலபர் அமைப்பைக் காட்டு</string>
     <string name="settings_no_active_sim">செயலில் உள்ள சிம் இல்லை</string>
     <string name="settings_channel_off">செய்தி அறிவிப்புகள் தடுக்கப்பட்டுள்ளன</string>
 </resources>

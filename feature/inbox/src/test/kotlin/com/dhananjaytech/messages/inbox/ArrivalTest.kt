@@ -77,7 +77,7 @@ class ArrivalTest : Stage() {
             override fun content(sim: SimFilter): Flow<List<HomeContent>> = combine(base.home.content(sim), chats.all) { c, _ -> c.toList() }.asked("home")
         }
         override val categories: CategoryRepository = object : CategoryRepository by base.categories {
-            override fun unreadCounts(sim: SimFilter): Flow<Map<CategoryId, Int>> =
+            override fun unreadCounts(sim: SimFilter, without: Set<CategoryId>): Flow<Map<CategoryId, Int>> =
                 chats.all.map { list -> list.groupBy { it.category }.mapValues { (_, l) -> l.sumOf { it.unreadCount } } + (CategoryId.ALL to list.sumOf { it.unreadCount }) }.asked("unread")
         }
         override val search: SearchRepository = object : SearchRepository by base.search {

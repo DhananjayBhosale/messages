@@ -5,15 +5,24 @@ import android.app.KeyguardManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
+import com.dhananjaytech.messages.design.component.AppSheet
+import com.dhananjaytech.messages.design.component.AppText
+import com.dhananjaytech.messages.design.component.LocalUnseen
+import com.dhananjaytech.messages.design.theme.AppTheme
+import com.dhananjaytech.messages.design.theme.DesignSpec
 import com.dhananjaytech.messages.fake.FakeAppGraph
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.DeepLink
@@ -28,6 +37,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -291,6 +301,40 @@ class LockGateTest {
         shown(LockScope.CHOSEN_CHATS, null, 30, arrayOf("HDFC Bank"))
         rule.waitForIdle()
         assertFalse("Home is hidden in recent apps, but only one chat is locked", ShellMemory.recentsHidden)
+    }
+
+    /** The switch "Hide in recent apps" alone: the living page in that list is covered too, and the way back asks nothing. */
+    @Test
+    fun theSwitchForRecentAppsCoversThePageWithoutALock() {
+        val secrets = arrayOf("HDFC Bank", "Reminders", "unread")
+        val app = shown(LockScope.CHOSEN_CHATS, null, 30, secrets)
+        runBlocking { app.graph.settings.update { it.copy(lock = LockSettings(hideInRecents = true)) } }
+        rule.waitUntil(10_000) { ShellMemory.recentsHidden }
+        openPicture()
+        rule.runOnIdle { app.outside.onTop(false) }
+        rule.waitForIdle()
+        onlyTheCover("in recent apps")
+        // Only not drawn: a sheet and what somebody typed there are still open at the return.
+        everything().let { all -> secrets.forEach { assertTrue("\"$it\" is gone", it in all) } }
+        rule.runOnIdle { app.outside.onTop(true) }
+        rule.waitForIdle()
+        openPicture()
+    }
+
+    /** A sheet is a window of its own, over the page. */
+    @Test
+    fun anOpenSheetIsNotDrawnInRecentAppsEither() {
+        var unseen by mutableStateOf(false)
+        rule.setContent { AppTheme(DesignSpec()) { CompositionLocalProvider(LocalUnseen provides unseen) { AppSheet({}) { AppText("Recovery key") } } } }
+        fun alpha() = (rule.onNodeWithText("Recovery key").fetchSemanticsNode().root as ViewRootForTest).view.alpha
+        rule.waitForIdle()
+        assertEquals(1f, alpha())
+        unseen = true
+        rule.waitForIdle()
+        assertEquals(0f, alpha())
+        unseen = false
+        rule.waitForIdle()
+        assertEquals(1f, alpha())
     }
 
     /** The lock of the whole app decides for recent apps too: the switch "Hide in recent apps" is off here. */

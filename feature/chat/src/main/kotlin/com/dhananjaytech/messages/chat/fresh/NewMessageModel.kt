@@ -15,6 +15,7 @@ import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.common.Loaded
 import com.dhananjaytech.messages.chat.common.PeopleFound
 import com.dhananjaytech.messages.chat.common.addToDraft
+import com.dhananjaytech.messages.chat.common.answerable
 import com.dhananjaytech.messages.chat.common.closed
 import com.dhananjaytech.messages.chat.common.people
 import com.dhananjaytech.messages.chat.common.quietly
@@ -381,7 +382,7 @@ internal class NewMessageModel(
         quietly {
             val same = listOf(Folder.INBOX, Folder.ARCHIVE).firstNotNullOfOrNull { folder ->
                 graph.conversations.top(ConversationFilter(folder), 500).first().firstOrNull { chat ->
-                    chat.kind == ConversationKind.GROUP && chat.participants.size == people.size && people.all { number -> chat.participants.any { graph.sameNumber(it.address, number) } }
+                    chat.kind == ConversationKind.GROUP && chat.canReply && chat.participants.size == people.size && people.all { number -> chat.participants.any { graph.sameNumber(it.address, number) } }
                 }
             } ?: return@quietly
             // With its draft the repository learns how the group talks; [cost] needs that.
@@ -442,6 +443,7 @@ internal class NewMessageModel(
     fun openGroup(chat: Conversation, open: (ConversationId) -> Unit) {
         if (hidden && hasContent) chat.participants.forEach(::add)
         else alone(R.string.chat_did_not_work) {
+            graph.answerable(chat.id)
             moveTo { chat.id }
             finished()
             if (!gone) open(chat.id)

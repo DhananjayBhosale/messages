@@ -11,6 +11,7 @@ import com.dhananjaytech.messages.data.index.RestoringMarks
 import com.dhananjaytech.messages.data.index.Senders
 import com.dhananjaytech.messages.data.index.Syncer
 import com.dhananjaytech.messages.data.index.sortInput
+import com.dhananjaytech.messages.data.provider.RcsAddress
 import com.dhananjaytech.messages.model.AppClock
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.Conversation
@@ -98,23 +99,51 @@ class UserData(
 
     private fun chat(c: Conversation) = Chat(c.id, c.participants.map { it.address }, c.groupKey, c.category, c.pinned, c.muted, c.folder == Folder.ARCHIVE, c.blocked)
 
-    /** Ids are made from numbers and sender IDs, so they are mostly the same on another phone. Blocks travel in the block list. */
-    suspend fun keepChats(chats: List<Chat>): Map<ConversationId, ConversationId> = withContext(Dispatchers.Default) {
-        val ids = chats.associate { c ->
-            val here = if (Senders.isOneChat(c.id.value) && c.participants.isNotEmpty()) indexer.senders.chat(c.participants.first(), c.participants) else c.id.value
-            c.id to ConversationId(here)
-        }
+    /**
+     * Ids are made from numbers and sender IDs, so they are mostly the same on another phone. Blocks travel in the block list.
+     * Returns where each chat is here: one place, or all tabs with its messages when an older version had a company as one person.
+     */
+    suspend fun keepChats(chats: List<Chat>): Map<ConversationId, Set<ConversationId>> = withContext(Dispatchers.Default) {
+        val now = chats.associateWith(::chatNow)
+        fun Chat.isSplit() = Senders.isOneChat(id.value) && !Senders.isOneChat(now.getValue(this))
+        // Which tabs these are only the messages can tell, and they were stored a moment ago.
+        if (chats.any { it.isSplit() }) syncer.sync()
         indexer.change {
-            for (c in chats) {
-                val id = ids.getValue(c.id).value
-                val old = user.state(id)
-                if (!c.pinned && !c.muted && !c.archived) continue
-                val state = old ?: ChatState(id, Senders.chatOf(id))
-                user.put(state.copy(pinned = state.pinned || c.pinned, muted = state.muted || c.muted, archivedAt = state.archivedAt ?: clock.now().takeIf { c.archived && old == null }))
-                indexer.choose(listOf(id))
+            chats.associate { c ->
+                val chat = now.getValue(c)
+                val split = c.isSplit()
+                // A company that only the id names can have written from any address.
+                val tabs = if (split) messages.tabsOf(chat, addressesOf(c).map { it.trim().lowercase() }, any = c.participants.isEmpty() && Senders.hasNamed(c.id.value)) else emptyList()
+                val ids = tabs.ifEmpty { listOf(if (split) Senders.conversation(chat, c.category.value) else chat) }
+                // As after an update, see `Indexer.refile`: one pin, and no silence for a tab that has the company's SMS too.
+                val heard = if (split) messages.senders(ids).groupBy({ it.conversation }, { it.address }) else emptyMap()
+                if (c.pinned || c.muted || c.archived) for (id in ids) {
+                    val old = user.state(id)
+                    val own = heard[id].orEmpty().all { RcsAddress.company(it) != null }
+                    val state = old ?: ChatState(id, Senders.chatOf(id))
+                    val next = state.copy(pinned = state.pinned || c.pinned && id == ids.last(), muted = state.muted || c.muted && own, archivedAt = state.archivedAt ?: clock.now().takeIf { c.archived && own && old == null })
+                    if (next != state) user.put(next)
+                }
+                indexer.choose(ids)
+                c.id to ids.mapTo(LinkedHashSet(), ::ConversationId)
             }
         }
-        ids
+    }
+
+    /** The chat, or the id of the whole conversation, that has these messages here. */
+    private fun chatNow(c: Chat): String {
+        if (!Senders.isOneChat(c.id.value) || Senders.isNameless(c.id.value)) return c.id.value
+        // Not by addresses: the id has none for a company.
+        if (c.participants.isEmpty() && Senders.isGroup(c.id.value)) return indexer.senders.renamed(c.id.value)
+        val people = addressesOf(c)
+        return if (people.isEmpty()) c.id.value else indexer.senders.chat(people.first(), people)
+    }
+
+    /** A chat with a mail address, or with the technical one of a group, can say in its id only who is in it. */
+    private fun addressesOf(c: Chat): List<String> {
+        val mails = Senders.mailsOf(c.id.value)
+        val people = c.participants.ifEmpty { Senders.filedAs(c.id.value) + mails }
+        return RcsAddress.members(people + mails.filter { id -> RcsAddress.isGroup(id) && people.none { it.trim().equals(id, ignoreCase = true) } })
     }
 
     suspend fun reminders(): List<LinkedReminder> = withContext(Dispatchers.Default) {

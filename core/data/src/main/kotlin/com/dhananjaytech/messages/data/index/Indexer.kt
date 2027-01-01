@@ -6,6 +6,7 @@ import android.util.LruCache
 import androidx.room.withTransaction
 import com.dhananjaytech.messages.data.db.FlagRow
 import com.dhananjaytech.messages.data.db.MoneyRow
+import com.dhananjaytech.messages.data.db.ChatState
 import com.dhananjaytech.messages.data.db.ContactRow
 import com.dhananjaytech.messages.data.db.ConversationRow
 import com.dhananjaytech.messages.data.db.MarkRow
@@ -19,11 +20,13 @@ import com.dhananjaytech.messages.data.db.SortInput
 import com.dhananjaytech.messages.data.db.Source
 import com.dhananjaytech.messages.data.db.SpamLogRow
 import com.dhananjaytech.messages.data.db.ThreadRow
+import com.dhananjaytech.messages.data.db.WordsOf
 import com.dhananjaytech.messages.data.insightOf
 import com.dhananjaytech.messages.data.insightText
 import com.dhananjaytech.messages.data.partsOf
 import com.dhananjaytech.messages.data.partsText
 import com.dhananjaytech.messages.data.provider.RawMessage
+import com.dhananjaytech.messages.data.provider.RcsAddress
 import com.dhananjaytech.messages.data.provider.TelephonyStore
 import com.dhananjaytech.messages.data.repo.CategoryStore
 import com.dhananjaytech.messages.data.repo.RealSettings
@@ -31,6 +34,7 @@ import com.dhananjaytech.messages.data.search.SearchText
 import com.dhananjaytech.messages.data.stringsOf
 import com.dhananjaytech.messages.data.stringsText
 import com.dhananjaytech.messages.intel.Detail
+import com.dhananjaytech.messages.intel.MessageKind
 import com.dhananjaytech.messages.intel.ModelReading
 import com.dhananjaytech.messages.intel.SmsInput
 import com.dhananjaytech.messages.intel.SmsInsight
@@ -38,6 +42,7 @@ import com.dhananjaytech.messages.intel.SmsIntel
 import com.dhananjaytech.messages.model.AppClock
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.RcsRecord
 import com.dhananjaytech.messages.model.SortRule
 import com.dhananjaytech.messages.model.settings.SpamStrictness
 import kotlinx.coroutines.Dispatchers
@@ -159,6 +164,8 @@ class Indexer(
             // Android has the message, and no chat for it any more: then only its sender counts, as for a text.
             val members = fresh[raw.threadId] ?: return@filterNot history && fresh.isNotEmpty() && people(raw.threadId).isNullOrEmpty()
             if (history && members.size == 1 && raw.recipients.isEmpty() && raw.address.isNotBlank()) return@filterNot true
+            // An RCS group without its people: there is nothing to compare with.
+            if (Senders.isNameless(senders.chat("", members))) return@filterNot true
             // Without From nobody knows more than Android's chat says.
             if (history && raw.address.isBlank() && members.size == 1) return@filterNot true
             // Old imports sometimes have only From. Keep an existing group when Android lists it with no numbers.
@@ -169,6 +176,8 @@ class Indexer(
             }
             val keys = members.map { senders.chat(it) }.toSet()
             val sender = senders.chat(raw.address)
+            // Google Messages names the group itself as the sender. Only its people are in [members], and who wrote is not known.
+            if (members.size > 1 && Senders.isNameless(sender)) return@filterNot true
             val to = raw.recipients.map { senders.chat(it) }.toSet() - sender
             // At most one address (this phone) is absent from the thread. An old one can be in the chat of its sender alone, or name
             // two numbers of this phone: it is shown where Android has it, because nobody is in that chat who did not get it.
@@ -193,7 +202,7 @@ class Indexer(
     /** Null when only the index can tell: a text to a company goes where the last message of this company is. */
     private fun rows(raw: RawMessage, insight: SmsInsight?, people: List<String>, view: View, said: Said?): Rows? {
         val address = raw.address.ifBlank { people.firstOrNull().orEmpty() }
-        val plain = rowOf(raw, address, Fingerprint.of(raw.outgoing, address, raw.at, raw.body.ifEmpty { raw.subject.orEmpty() }), said)
+        val plain = rowOf(raw, address, Fingerprint.of(raw, address), said)
         val chat = senders.chat(address, people)
         val row = derive(plain, insight, chat, view.sorter, view.fixes, ofCompany = if (raw.outgoing && !Senders.isOneChat(chat)) return null else null)
         return Rows(view, people, row, money.entryOf(row, insight, view.fixes), text(row))
@@ -204,11 +213,13 @@ class Indexer(
      * of a new message; its index takes the reading of the rules over.
      */
     private fun read(address: String, body: String, at: Long, saved: Boolean, reading: String?, ahead: Boolean = false, zone: String = clock.zone): SmsInsight? = runCatching {
-        val input = SmsInput(address, body, at, saved, region(), zone)
+        val input = SmsInput(senders.written(address), body, at, saved, region(), zone)
         val rules = if (!ahead) handedOver.remove(input) ?: intel.analyze(input)
         else (if (reading == null) null else handedOver.get(input)) ?: intel.analyze(input).also { handedOver.put(input, it) }
         val model = readingOf(reading, body)
-        (if (model == null) rules else intel.join(input, rules, model)).withKeys()
+        val both = (if (model == null) rules else intel.join(input, rules, model)).withKeys()
+        // A company is no person, also when it writes like one.
+        if (both.kind == MessageKind.PERSONAL && RcsAddress.company(address) != null) both.copy(kind = MessageKind.SERVICE) else both
     }.getOrNull() // A message that breaks the engine is still shown, just without details.
 
     private fun isSaved(address: String, contacts: Map<String, ContactRow>) = senders.chat(address) in contacts
@@ -399,7 +410,7 @@ class Indexer(
             messages.newestCategory(chat) ?: batch.mapNotNull { it.rows?.message }.filter { it.chat == chat }.maxByOrNull { it.at }?.category ?: CategoryId.PERSONAL.value
         }
         val address = raw.address.ifBlank { people.firstOrNull().orEmpty() }
-        val row = derive(rowOf(raw, address, Fingerprint.of(raw.outgoing, address, raw.at, raw.body.ifEmpty { raw.subject.orEmpty() }), ready.said), ready.insight, chat, view.sorter, view.fixes, category)
+        val row = derive(rowOf(raw, address, Fingerprint.of(raw, address), ready.said), ready.insight, chat, view.sorter, view.fixes, category)
         return Rows(view, people, row, money.entryOf(row, ready.insight, view.fixes), text(row)).checked(ready, view)
     }
 
@@ -484,7 +495,7 @@ class Indexer(
             old.copy(
                 threadId = raw.threadId, address = address, body = raw.body, subject = raw.subject, sentAt = raw.sentAt, sim = raw.sim, parts = partsText(raw.parts), waiting = raw.waiting, refused = false,
                 model = 0, modelReading = null,
-                fingerprint = Fingerprint.of(raw.outgoing, address, raw.at, raw.body.ifEmpty { raw.subject.orEmpty() }),
+                fingerprint = Fingerprint.of(raw, address),
             ) to ready
         }
         messages.update(rows.map { it.first })
@@ -568,6 +579,68 @@ class Indexer(
         if (!Senders.isOneChat(row.chat)) return row
         val same = row.copy(category = old.category, ruleWhy = old.ruleWhy)
         return if (same.copy(engine = old.engine) == old) same else row
+    }
+
+    // ---- What older versions stored of RCS
+
+    /** Once after the update: the records of Google Messages are no text, and its addresses are no people. Only the index changes. */
+    suspend fun repairRcs() {
+        if (user.meta(RCS) != null) return
+        if (messages.total() == 0) return change { user.put(MetaRow(RCS, "1")) }
+        for (part in messages.withRecord().chunked(200)) change {
+            // Read inside the change, and only the words are written: a star, the bin and "read" can be new. The fingerprint stays, because reminders and corrections name it.
+            val clean = messages.byRows(part).mapNotNull { row ->
+                val now = row.copy(subject = row.subject?.let(RcsRecord::without)?.takeIf { it.isNotBlank() }, body = RcsRecord.without(row.body))
+                if (now == row) null else if (now.body == row.body) now.copy(engine = AGAIN) else now.copy(engine = AGAIN, model = 0, modelReading = null)
+            }
+            messages.setWords(clean.map { WordsOf(it.row, it.subject, it.body, it.engine, it.model, it.modelReading) })
+            writeText(clean)
+        }
+        // The list of threads comes without the addresses of the groups now, and what changed in it is read again.
+        loadThreads()
+        change {
+            val threads = user.threads().filter { row -> row.chat != null && (MAIL_IN_CHAT in row.chat || row.recipients.any { it !in ' '..'~' }) }.mapNotNull { row ->
+                senders.chat("", stringsOf(row.recipients)).takeIf { it != row.chat }?.let { row.copy(chat = it) }
+            }
+            if (threads.isNotEmpty()) user.putThreads(threads)
+            threads.map { it.threadId }.chunked(500).forEach { messages.markStaleOfThreads(it) }
+        }
+        for ((chat, address) in messages.oddAddresses().filter { !Senders.isGroup(it.conversation) }.distinctBy { it.conversation }) senders.chat(address).let { if (it != chat) refile(chat, it) }
+        change { user.put(MetaRow(RCS, "1")) }
+    }
+
+    /** The fingerprint of a sent message that has another time now. It is made of Android's words, and the ones here can be without a record of Google Messages. */
+    fun fingerprintAt(row: MessageRow, at: Long): Long {
+        fun shown(at: Long) = Fingerprint.of(true, row.address, at, row.body.ifEmpty { row.subject.orEmpty() })
+        val raw = if (row.fingerprint == shown(row.at)) null else runCatching { store.read(row.source, listOf(row.providerId)).firstOrNull() }.getOrNull()
+        return if (raw?.at == at) Fingerprint.of(raw, row.address) else shown(at)
+    }
+
+    /** Files the messages of [chat], which is [to] now, with all that the user chose for it. */
+    private suspend fun refile(chat: String, to: String) {
+        val read = analyseRows(messages.ofChat(chat), zones = reminders.zones())
+        change {
+            // Another way to write a person's number: the state goes along by itself, see [ChatRows].
+            val old = if (Senders.isOneChat(to)) null else user.state(chat)
+            val there = messages.conversationsOf(listOf(to))
+            old?.movedTo?.let { messages.setMovedOf(chat, it) }
+            if (old != null) user.removeState(chat)
+            // A text to a company goes where its last message is, so that one must be there.
+            val (sent, heard) = read.partition { it.seen.outgoing }
+            replace(heard, all = true)
+            val answered = renamed[chat].orEmpty().toList()
+            replace(sent, all = true)
+            // Without any answer, for example only "STOP" went there: the tab of that text.
+            val tabs = answered.ifEmpty { renamed[chat].orEmpty().toList() }
+            settleFacts()
+            // The company has a chat in each tab: the pin goes to the newest, silence and archive to the ones that are new.
+            if (old != null) for (id in tabs) {
+                val now = user.state(id) ?: ChatState(id, to)
+                val new = id !in there
+                user.put(now.copy(pinned = now.pinned || old.pinned && id == tabs.last(), muted = now.muted || old.muted && new, archivedAt = now.archivedAt ?: old.archivedAt.takeIf { new }))
+            }
+            choose(tabs)
+        }
     }
 
     /** An older engine gave a bank a "wallet". Call inside [change], after all messages were read again. */
@@ -868,7 +941,10 @@ class Indexer(
         try { settings.save { s -> s.copy(lock = s.lock.copy(chats = s.lock.chats + more.map(::ConversationId))) } } catch (e: IOException) { throw SQLException("the lock is not stored", e) }
     }
 
-    /** A chat that is gone: its own settings go to the chats that took its messages, and nothing is left to lock under the old id. */
+    /**
+     * A chat that is gone: its own settings go to the chats that took its messages, and nothing is left to lock under the old id.
+     * What a chat there has already stays, but a text that one of the two hides stays hidden.
+     */
     private suspend fun followRenames(moves: Map<String, Set<String>>) {
         if (moves.isEmpty()) return
         val now = settings.settings.value
@@ -876,7 +952,7 @@ class Indexer(
         if (gone.isEmpty()) return
         settings.follow { s ->
             val chats = LinkedHashMap(s.chats)
-            for ((old, new) in gone) chats.remove(ConversationId(old))?.let { own -> new.forEach { chats.putIfAbsent(ConversationId(it), own) } }
+            for ((old, new) in gone) chats.remove(ConversationId(old))?.let { own -> for (id in new.map(::ConversationId)) chats[id] = chats[id]?.let { if (own.hideText == true) it.copy(hideText = true) else it } ?: own }
             s.copy(chats = chats, lock = s.lock.copy(chats = s.lock.chats.filterTo(HashSet()) { it.value !in gone }))
         }
     }
@@ -884,6 +960,9 @@ class Indexer(
     companion object {
         /** In the meta table while reminders may be behind their messages. */
         private const val BEHIND = "behind"
+        /** In the meta table when [repairRcs] is done. */
+        private const val RCS = "rcs"
+        private const val MAIL_IN_CHAT = "mail:"
         /** Marks rows that are not shown on their own. */
         const val COPY = "~"
         private const val DAY = 86_400_000L
@@ -912,6 +991,9 @@ internal fun detailName(d: Detail): String = when (d) {
 
 /** FNV-1a, 64 bits. Not for security: it only finds the same message again. */
 object Fingerprint {
+    /** [other] = the address when the message has none. */
+    fun of(raw: RawMessage, other: String): Long = of(raw.outgoing, raw.from.ifBlank { other }, raw.at, raw.words)
+
     fun of(outgoing: Boolean, address: String, at: Long, body: String): Long {
         var hash = -0x340d631b7bdddcdbL
         fun add(text: String) { for (c in text) { hash = (hash xor c.code.toLong()) * 0x100000001b3L } ; hash = (hash xor 0xFFFFL) * 0x100000001b3L }

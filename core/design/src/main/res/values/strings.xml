@@ -43,6 +43,10 @@
     <!-- The action. -->
     <string name="common_block">Block</string>
     <string name="common_bus">Bus</string>
+    <string name="common_button_paid">Paid</string>
+    <string name="common_button_read">Mark read</string>
+    <string name="common_button_reply">Reply</string>
+    <string name="common_buttons">Buttons</string>
     <!-- The latest time or day, as it is written inside a sentence: "By 7 PM", "By tomorrow, 7 PM", "By 28 Dec". -->
     <string name="common_by_time">By %1$s</string>
     <!-- The action. -->
@@ -98,7 +102,7 @@
     <string name="common_delivery_code">Delivery code</string>
     <!-- 1: the code that the courier asks for. Also read aloud, digit by digit. -->
     <string name="common_delivery_code_number">Delivery code %1$s</string>
-    <string name="common_developer_options">Developer Options</string>
+    <string name="common_developer_options">Developer Settings</string>
     <string name="common_done">Done</string>
     <string name="common_dual_sim">Dual SIM</string>
     <!-- The date by which a bill must be paid. -->
@@ -184,6 +188,7 @@
     <string name="common_not_spam">Not spam</string>
     <string name="common_not_sure">Not sure</string>
     <string name="common_nothing_found">Nothing found</string>
+    <string name="common_notifications">Notifications</string>
     <string name="common_off">Off</string>
     <string name="common_on_my_way">On my way</string>
     <string name="common_on_the_day">On the day</string>
@@ -267,6 +272,8 @@
     <string name="common_sim_slot">SIM %1$d</string>
     <string name="common_sms_access_is_off">SMS access is off</string>
     <string name="common_sorting_your_sms">Sorting your SMS</string>
+    <string name="common_sound">Sound</string>
+    <string name="common_sound_own">Own sound</string>
     <!-- The action. -->
     <string name="common_star">Star</string>
     <!-- The list of all messages with a star. -->
@@ -289,6 +296,7 @@
     <string name="common_train">Train</string>
     <string name="common_trip_arriving">Arriving</string>
     <string name="common_trip_cancelled">Cancelled</string>
+    <string name="common_chart_prepared">Chart prepared</string>
     <!-- The state of a journey. -->
     <string name="common_trip_confirmed">Confirmed</string>
     <string name="common_trip_new_time">New time</string>

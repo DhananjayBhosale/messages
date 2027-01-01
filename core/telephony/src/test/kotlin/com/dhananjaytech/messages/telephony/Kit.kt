@@ -42,6 +42,7 @@ import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderFilter
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderRepository
+import com.dhananjaytech.messages.model.SendError
 import com.dhananjaytech.messages.model.SimId
 import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.LockScope
@@ -52,6 +53,8 @@ import com.dhananjaytech.messages.telephony.receive.IncomingKind
 import com.dhananjaytech.messages.telephony.receive.IncomingSms
 import com.dhananjaytech.messages.telephony.receive.Journal
 import com.dhananjaytech.messages.telephony.send.Radio
+import java.util.Optional
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -223,7 +226,9 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
     @Volatile var finding: suspend () -> Unit = {}
     /** Runs when the index hears about a message; it may be slow. */
     @Volatile var hearing: suspend () -> Unit = {}
-    override suspend fun changed(ref: StoredRef, was: StoredRef?) { changes += ref to was; hearing() }
+    /** Why the messages in Android's store were not sent, as the index was told last. */
+    val reasons = ConcurrentHashMap<StoredRef, Optional<SendError>>()
+    override suspend fun changed(ref: StoredRef, was: StoredRef?, error: SendError?) { changes += ref to was; reasons[ref] = Optional.ofNullable(error); hearing() }
     override fun messageId(ref: StoredRef) = MessageId("${ref.store}:${ref.id}")
     var ignored: suspend (MessageId) -> Boolean = { false }
     override suspend fun isIgnored(id: MessageId) = ignored(id)
@@ -253,6 +258,7 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
         }
         override suspend fun delete(id: ReminderId) { remindersState.value = remindersState.value.filter { it.id != id } }
         override suspend fun setDone(id: ReminderId, done: Boolean) = edit(id) { it.copy(done = done) }
+        override suspend fun pin(id: ReminderId, on: Boolean) = edit(id) { it.copy(doneByHand = on) }
         override suspend fun snooze(id: ReminderId, until: Long) = edit(id) { it.copy(snoozedUntil = until) }
         private fun edit(id: ReminderId, change: (Reminder) -> Reminder) { remindersState.value = remindersState.value.map { if (it.id == id) change(it) else it } }
     }
@@ -270,7 +276,8 @@ class FakePorts(private val store: FakeStore) : TelephonyPorts {
     override suspend fun draftFiles() = drafts.value.values.flatMapTo(HashSet()) { draft -> draft.attachments.map { it.uri } }
     /** How long "Undo" was offered. */
     @Volatile var undoMs = 0L
-    override fun offerSendUndo(windowMs: Long, undo: suspend () -> Unit) { undoMs = windowMs; this.undo = undo }
+    override fun offerSendUndo(chat: ConversationId, windowMs: Long, undo: suspend () -> Unit) { undoMs = windowMs; this.undo = undo }
+    override fun withdrawSendUndo() { undo = null }
 }
 
 /** One phone. [start] begins a new process of our app; the disk, Android's store and the notifications stay. */

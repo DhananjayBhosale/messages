@@ -218,7 +218,7 @@ class ReviewTest {
             override fun cancel() { cancels.countDown(); planned.await(1, TimeUnit.SECONDS); at.set(0) }
         }
         val state = object : PhoneState { override fun isDefaultApp() = true; override fun isSimPresent(sub: Int) = true; override fun bootCount() = 1 }
-        val outbox = Outbox(OutboxTable(db, { phone.time }, { 1 }), SmsStore(app), MmsStore(app), MmsFiles(app), phone.telephony.fitter, radio, state, alarm, CoroutineScope(Dispatchers.IO), { phone.time }, { _, _ -> }, {})
+        val outbox = Outbox(OutboxTable(db, { phone.time }, { 1 }), SmsStore(app), MmsStore(app), MmsFiles(app), phone.telephony.fitter, radio, state, alarm, CoroutineScope(Dispatchers.IO), { phone.time }, { _, _, _ -> }, {})
         val first = runBlocking { outbox.submit(Outgoing(listOf(ASHA), "First", 1)) }
         val ending = Thread { runBlocking { outbox.onSmsSent(first.id, 0, 0, 1, Activity.RESULT_OK) } }.apply { start() }
         assertTrue(cancels.await(5, TimeUnit.SECONDS))
@@ -572,7 +572,7 @@ class ReviewTest {
 
     @Test fun `F13 N12 - a group of channels that is switched off is off`() {
         val channels = Channels(app)
-        val id = channels.ensure(ChannelKey.New, null, true)
+        val id = channels.ensure(ChannelKey.New(), null, true)
         assertFalse(channels.isOff(id))
         val group = manager.getNotificationChannelGroup(manager.getNotificationChannel(id).group)
         NotificationChannelGroup::class.java.getMethod("setBlocked", Boolean::class.java).invoke(group, true)

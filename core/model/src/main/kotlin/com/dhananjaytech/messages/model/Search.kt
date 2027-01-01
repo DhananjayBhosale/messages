@@ -9,6 +9,8 @@ data class SearchQuery(
     val sim: SimFilter = SimFilter.All,
     /** Search inside one chat only. */
     val conversationId: ConversationId? = null,
+    /** With [conversationId]: in everything that [MessageRepository.ofSender] shows. */
+    val ofSender: Boolean = false,
     val from: Long? = null,
     val until: Long? = null,
     val minAmount: Money? = null,

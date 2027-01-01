@@ -22,7 +22,6 @@
         <item quantity="other">%1$d বছর</item>
     </plurals>
     <string name="settings_search">সেটিংস খুঁজুন</string>
-    <string name="settings_notifications">নোটিফিকেশন</string>
     <string name="settings_swipes">সোয়াইপ করলে যা হবে</string>
     <string name="settings_sending">মেসেজ পাঠানো</string>
     <string name="settings_clean_up">পুরনো মেসেজ মুছুন</string>
@@ -54,7 +53,7 @@
     <string name="settings_find_backup">ব্যাক-আপ ব্যাকআপ গুগল ড্রাইভ ক্লাউড সেভ এনক্রিপ্ট রিকভারি ফাইল google drive cloud save encrypt recovery xml file</string>
     <string name="settings_find_lock">আঙুলের ছাপ ফিঙ্গারপ্রিন্ট মুখ পিন গোপনীয়তা নিরাপত্তা টাকা কোড লুকান fingerprint face pin privacy security money hide codes</string>
     <string name="settings_find_blocked">ব্লক স্প্যাম প্রতারণা জালিয়াতি ঠকানো ফ্রড নম্বর শব্দ অনুমতি তালিকা লিঙ্ক blocked spam scam fraud number word allow list links</string>
-    <string name="settings_find_developer">হোম লেআউট বিভাগ কার্ড ট্যাব বার ভাইব্রেশন কোণ অ্যানিমেশন গতি এক্সপোর্ট সেটিংস থিম ফাইল রিসেট এন্টার কী লিঙ্ক সতর্ক উত্তর কোড লুকান না পড়া ব্যাজ home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge</string>
+    <string name="settings_find_developer">হোম লেআউট বিভাগ কার্ড ট্যাব বার ভাইব্রেশন কোণ অ্যানিমেশন গতি এক্সপোর্ট সেটিংস থিম ফাইল রিসেট এন্টার কী লিঙ্ক সতর্ক উত্তর কোড লুকান না পড়া ব্যাজ home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge notification buttons sound ringtone tone vibration vibrate sim otp options নোটিফিকেশন বোতাম সাউন্ড রিংটোন ভাইব্রেশন বিকল্প</string>
     <string name="settings_find_about">ভার্সন ওপেন সোর্স ফন্ট গোপনীয়তা নীতি সমস্যা রেটিং রিসেট version open source fonts privacy policy problem rate reset</string>
     <string name="settings_find_spendsense">স্পেন্ডসেন্স টাকা খরচ বাজেট হিসাব spendsense money budget</string>
     <string name="settings_mode_sound">সাউন্ড</string>
@@ -70,8 +69,6 @@
     <string name="settings_lock_text_all">সব দেখান</string>
     <string name="settings_lock_text_codes">কোড লুকান</string>
     <string name="settings_lock_text_none">সব লুকান</string>
-    <string name="settings_buttons">বোতাম</string>
-    <string name="settings_buttons_title">সবচেয়ে বেশি তিনটি বোতাম</string>
     <string name="settings_preview">মেসেজ দেখান</string>
     <string name="settings_sticky">OTP ধরে রাখুন</string>
     <string name="settings_quiet">রাতে সাইলেন্ট</string>
@@ -79,9 +76,6 @@
     <string name="settings_quiet_note">কোড, ব্যক্তিগত মেসেজ ও প্রতারণার সতর্কতা এলে তখনও আওয়াজ হবে।</string>
     <string name="settings_vibrate">ভাইব্রেশন</string>
     <string name="settings_sounds">এই ফোনের সাউন্ড</string>
-    <string name="settings_button_read">পড়া হয়েছে</string>
-    <string name="settings_button_reply">উত্তর দিন</string>
-    <string name="settings_button_paid">পরিশোধ হয়েছে</string>
     <string name="settings_sample_text">Amazon-এ ₹2,499 পেমেন্টের জন্য আপনার কোড %1$s</string>
     <string name="settings_checking">চেক করা হচ্ছে</string>
     <string name="settings_health_no_problem">কোনও সমস্যা পাওয়া যায়নি</string>
@@ -353,7 +347,7 @@
         <item>অ্যাপ ফোনে পরিচিতির নাম ও নম্বর রাখে এবং ছবি দেখায়। আপনি সংযুক্ত করলেই পরিচিতি পাঠায়। ফোনের অনুমতি দিয়ে SIM ও নম্বর চেনে। Android স্ক্রিন লক বা আঙুলের ছাপ যাচাই করে। অ্যাপ ছাপ পায় না।</item>
         <item>বিজ্ঞপ্তি, অ্যালার্ম ও রিস্টার্টের পর চালুর অনুমতি সময়মতো সতর্কতা ও নির্ধারিত মেসেজ পাঠায়। ফোরগ্রাউন্ড বিজ্ঞপ্তিতে দীর্ঘ ব্যাকআপ ও রিস্টোর চলতে পারে। অ্যাপটি শিশুদের জন্য নয়।</item>
         <item>SMS ও ছবির মেসেজ আপনার মোবাইল কোম্পানির মাধ্যমে যায়, যেমন সব SMS অ্যাপে হয়। আপনি যা পাঠান, শেয়ার করেন বা রিপোর্ট করেন, তা ফোনের বাইরে যায়।</item>
-        <item>আপনার অনুমতিতে 1909-এ রিপোর্টে মেসেজ, প্রেরক ও তারিখ যায়। কপি, শেয়ার বা ম্যাপ খুললে নির্বাচিত অ্যাপ লেখাটি পায়। পড়ে শোনাতে স্পিচ অ্যাপের অফলাইন কণ্ঠ ব্যবহার হয়। অপারেটর চার্জ নিতে পারে।</item>
+        <item>আপনার অনুমতিতে 1909-এ রিপোর্টে মেসেজ, প্রেরক ও তারিখ যায়। 139-এ PNR জানতে চাইলে শুধু PNR যায়। কপি, শেয়ার বা ম্যাপ খুললে নির্বাচিত অ্যাপ লেখাটি পায়। পড়ে শোনাতে স্পিচ অ্যাপের অফলাইন কণ্ঠ ব্যবহার হয়। অপারেটর চার্জ নিতে পারে।</item>
         <item>ব্যাক-আপ ও এক্সপোর্ট আপনার বেছে নেওয়া জায়গায় যায়। জায়গাটি অন্য কোনো অ্যাপের হলে, যেমন ক্লাউড অ্যাপের, সেটি এগুলো আপলোড করতে পারে। পাসওয়ার্ড না থাকলে, ফাইলটি যে পাবে সে-ই পড়তে পারবে। এক্সপোর্টে কখনও পাসওয়ার্ড থাকে না।</item>
         <item>ব্যাকআপে মেসেজ, সেটিংস, SIM-এর নাম ও নম্বর, নিয়ম, ব্লক করা প্রেরক, সংশোধন, অ্যাকাউন্ট পছন্দ ও রিমাইন্ডার থাকে। সেটিংস এক্সপোর্টেও নিয়ম ও ব্লক করা নম্বর থাকে। ক্লাউড ফোল্ডার নির্ধারিত ব্যাকআপও আপলোড করতে পারে। মেসেজ XML বা CSV ফাইলে এক্সপোর্ট হয়।</item>
         <item>অ্যাপ সরালে সেটিংস ও স্থানীয় বিশ্লেষণ মুছে যায়। মেসেজ Android-এ থাকে। বিন চালু থাকলে মুছে ফেলা মেসেজ আগে সেখানে যায়। স্থানীয় ব্যাকআপ ফোল্ডারে মুছুন। Android নতুন ফোনে সই ও দ্রুত জবাবের মতো সেটিংস নিতে পারে, মেসেজ ডেটাবেস নয়।</item>
@@ -374,7 +368,7 @@
     <string name="settings_privacy_offline">অ্যাপের ইন্টারনেটের অনুমতি নেই</string>
     <string name="settings_privacy_tracking">বিজ্ঞাপন নেই, ট্র্যাকিংও নেই</string>
     <string name="settings_licences">ফন্ট ও লাইসেন্স</string>
-    <string name="settings_show_developer">ডেভেলপার বিকল্প দেখান</string>
+    <string name="settings_show_developer">ডেভেলপার সেটিংস দেখান</string>
     <string name="settings_no_active_sim">কোনও সক্রিয় সিম নেই</string>
     <string name="settings_channel_off">মেসেজের বিজ্ঞপ্তি ব্লক করা আছে</string>
 </resources>

@@ -40,6 +40,8 @@ class DetailNav(
     val editReminder: (ReminderId?, MessageId?) -> Unit,
     /** What the messages say about one account. */
     val openAccount: (AccountId) -> Unit,
+    /** Also leaves the chat below this page: it would read again what was marked as unread. */
+    val backPastChat: () -> Unit = back,
 )
 
 /**

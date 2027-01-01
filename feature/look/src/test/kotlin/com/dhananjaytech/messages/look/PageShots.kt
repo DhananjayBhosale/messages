@@ -36,6 +36,7 @@ import com.dhananjaytech.messages.model.settings.ChatOverrides
 import com.dhananjaytech.messages.model.settings.ChatWallpaper
 import com.dhananjaytech.messages.model.settings.CodeGrouping
 import com.dhananjaytech.messages.model.settings.IconStyle
+import com.dhananjaytech.messages.model.settings.LookSettings
 import com.dhananjaytech.messages.model.settings.MoneyColours
 import com.dhananjaytech.messages.model.settings.MotionSettings
 import com.dhananjaytech.messages.model.settings.RowStyle
@@ -200,6 +201,17 @@ internal class CaseShots : Stage() {
         show(graph) { Screen.TABS.draw(graph) }
         rule.onNodeWithText("Add a tab").intoView().performClick(); shoot("tabs_add")
     }
+
+    private fun outOfAll(name: String, look: LookSettings = still) {
+        val graph = graph(look) { it.copy(tabs = it.tabs.copy(outOfAll = setOf(CategoryId.OTP, CategoryId.OFFERS))) }
+        show(graph) { Screen.TABS.draw(graph) }
+        rule.onNodeWithText("Hide from All").intoView(); shoot("tabs_out_of_all_row$name")
+        rule.onNodeWithText("Hide from All").performClick(); shoot("tabs_out_of_all$name")
+    }
+
+    @Test fun outOfAll() = outOfAll("")
+    @Test fun outOfAllDark() = outOfAll("_dark", still.copy(mode = ThemeMode.DARK))
+    @Test @Config(fontScale = 2f) fun outOfAllBig() = outOfAll("_big")
 
     /** The end of each event, with its mark. */
     private fun event(event: PreviewEvent, millis: Long = 2_000) {

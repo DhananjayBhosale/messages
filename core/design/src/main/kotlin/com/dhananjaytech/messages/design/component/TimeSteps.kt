@@ -1,5 +1,7 @@
 package com.dhananjaytech.messages.design.component
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,9 +16,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,28 +49,30 @@ import com.dhananjaytech.messages.design.text.uses24Hour
 import com.dhananjaytech.messages.design.theme.AppTheme
 import java.text.DateFormatSymbols
 import java.time.LocalTime
+import kotlinx.coroutines.delay
 
 /**
  * Hour and minute: a step up or down, or type the number. The minute steps by five, so an odd minute is typed.
- * A 12-hour clock also has AM and PM. [use24Hour] null follows the phone.
+ * A 12-hour clock also has AM and PM. [use24Hour] null follows the phone. With [holds] an arrow goes on counting while a
+ * finger rests on it.
  */
 @Composable
-fun TimeSteps(time: LocalTime, onChange: (LocalTime) -> Unit, modifier: Modifier = Modifier, use24Hour: Boolean? = null) =
-    MarkedTimeSteps(time, onChange, modifier, use24Hour) { 0f }
+fun TimeSteps(time: LocalTime, onChange: (LocalTime) -> Unit, modifier: Modifier = Modifier, use24Hour: Boolean? = null, holds: Boolean = false) =
+    MarkedTimeSteps(time, onChange, modifier, use24Hour, holds) { 0f }
 
 /** The time with a line of [mark] dp under the hour. */
 @Composable
-internal fun MarkedTimeSteps(time: LocalTime, onChange: (LocalTime) -> Unit, modifier: Modifier, use24Hour: Boolean?, mark: () -> Float) {
+internal fun MarkedTimeSteps(time: LocalTime, onChange: (LocalTime) -> Unit, modifier: Modifier, use24Hour: Boolean?, holds: Boolean = false, mark: () -> Float) {
     val full = uses24Hour(use24Hour)
     val pm = time.hour >= 12
     val clock: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Step(
-                if (full) time.hour.twoDigits() else ((time.hour + 11) % 12 + 1).toString(), stringResource(R.string.design_hour), if (full) 0..23 else 1..12, mark,
+                if (full) time.hour.twoDigits() else ((time.hour + 11) % 12 + 1).toString(), stringResource(R.string.design_hour), if (full) 0..23 else 1..12, holds, mark,
                 { onChange(time.withHour(if (full) it else it % 12 + if (pm) 12 else 0)) },
             ) { onChange(time.plusHours(it.toLong())) }
             AppText(":", Modifier.padding(horizontal = 6.dp), AppTheme.type.figure.capped(1.4f))
-            Step(time.minute.twoDigits(), stringResource(R.string.design_minute), 0..59, { 0f }, { onChange(time.withMinute(it)) }) { onChange(time.withMinute(nextMinute(time.minute, it))) }
+            Step(time.minute.twoDigits(), stringResource(R.string.design_minute), 0..59, holds, { 0f }, { onChange(time.withMinute(it)) }) { onChange(time.withMinute(nextMinute(time.minute, it))) }
         }
     }
     if (full) {
@@ -96,13 +103,13 @@ internal fun typedNumber(text: String, range: IntRange): Int? {
 }
 
 @Composable
-private fun Step(value: String, label: String, range: IntRange, mark: () -> Float, onType: (Int) -> Unit, onStep: (Int) -> Unit) {
+private fun Step(value: String, label: String, range: IntRange, holds: Boolean, mark: () -> Float, onType: (Int) -> Unit, onStep: (Int) -> Unit) {
     val colors = AppTheme.colors
     val focus = LocalFocusManager.current
     var empty by remember(value) { mutableStateOf(false) }
     val shown = if (empty) "" else value
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        StepButton(LineIcons.ChevronUp, stringResource(R.string.design_step_up, label)) { onStep(1) }
+        StepButton(LineIcons.ChevronUp, stringResource(R.string.design_step_up, label), holds) { onStep(1) }
         BasicTextField(
             // The cursor stays at the end: a new digit pushes the old ones out to the left.
             TextFieldValue(shown, TextRange(shown.length)),
@@ -123,14 +130,54 @@ private fun Step(value: String, label: String, range: IntRange, mark: () -> Floa
             cursorBrush = SolidColor(colors.accent),
             decorationBox = { field -> Box(contentAlignment = Alignment.Center) { field() } },
         )
-        StepButton(LineIcons.ChevronDown, stringResource(R.string.design_step_down, label)) { onStep(-1) }
+        StepButton(LineIcons.ChevronDown, stringResource(R.string.design_step_down, label), holds) { onStep(-1) }
     }
 }
 
 @Composable
-private fun StepButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun StepButton(icon: ImageVector, label: String, holds: Boolean, onStep: () -> Unit) {
     val colors = AppTheme.colors
-    Box(Modifier.size(64.dp, Finger).clip(CircleShape).tap(press = 0.92f, onClick = onClick).semantics { contentDescription = label }, Alignment.Center) {
+    val source = remember { MutableInteractionSource() }
+    val held = remember { booleanArrayOf(false, false) }
+    if (holds) CountWhileHeld(source, held, onStep)
+    // The lift after a hold is no step.
+    val onClick = { if (!held[0]) { held[1] = true; onStep() } }
+    Box(Modifier.size(64.dp, Finger).clip(CircleShape).tap(press = 0.92f, source = source, onClick = onClick).semantics { contentDescription = label }, Alignment.Center) {
         AppIcon(icon, { colors.inkSoft }, size = 20.dp)
     }
 }
+
+/** Steps again and again while a finger rests on [source], a little faster after a while. The first of [held] is true from the first of these steps until the finger has left, the second one when the lift was a step. */
+@Composable
+private fun CountWhileHeld(source: MutableInteractionSource, held: BooleanArray, onStep: () -> Unit) {
+    // Each touch by itself: a lift and the next touch can come in one frame.
+    val touch by produceState<PressInteraction.Press?>(null, source) {
+        source.interactions.collect {
+            when (it) {
+                is PressInteraction.Press -> value = it
+                is PressInteraction.Release, is PressInteraction.Cancel -> value = null
+            }
+        }
+    }
+    val step by rememberUpdatedState(onStep)
+    val haptics = AppTheme.haptics
+    LaunchedEffect(touch) {
+        held.fill(false)
+        if (touch == null) return@LaunchedEffect
+        delay(HoldStart)
+        // The finger left in this moment and has made its step.
+        if (held[1]) return@LaunchedEffect
+        held[0] = true
+        var steps = 0
+        while (true) {
+            haptics.tick()
+            step()
+            delay(if (++steps < SlowSteps) HoldSlow else HoldFast)
+        }
+    }
+}
+
+private const val HoldStart = 450L
+private const val HoldSlow = 200L
+private const val HoldFast = 110L
+private const val SlowSteps = 6

@@ -33,13 +33,19 @@ internal fun AppGraph.closed(part: LockScope) = settings.settings.value.lock.loc
 
 internal fun AppGraph.moneyClosed(): Boolean = closed(LockScope.MONEY)
 
+/** The chats that are locked now. */
+internal fun AppGraph.closedChats(): Set<ConversationId> = if (closed(LockScope.CHOSEN_CHATS)) settings.settings.value.lock.chats else emptySet()
+
 /** The first lock that still hides [chat], or null. Money hides only a [payment]. */
 internal fun AppGraph.closedBy(chat: ConversationId, payment: Boolean = false): LockScope? = when {
     closed(LockScope.WHOLE_APP) -> LockScope.WHOLE_APP
-    chat in settings.settings.value.lock.chats && closed(LockScope.CHOSEN_CHATS) -> LockScope.CHOSEN_CHATS
+    chat in closedChats() -> LockScope.CHOSEN_CHATS
     payment && closed(LockScope.MONEY) -> LockScope.MONEY
     else -> null
 }
+
+/** True while a lock hides [message]. "All" of a company has messages of other chats than its page, each with its own lock. */
+internal fun AppGraph.covers(message: Message): Boolean = closedBy(message.conversationId, message.isPayment) != null
 
 /**
  * An answer of the locks that is asked again when a lock or the settings change. Not collectAsStateWithLifecycle: a lock
@@ -60,6 +66,10 @@ private fun <T> rememberLocks(graph: AppGraph, answer: () -> T): () -> T {
 /** True while the payments in a chat are covered. */
 @Composable
 internal fun rememberMoneyClosed(graph: AppGraph): Boolean = rememberLocks(graph, graph::moneyClosed)()
+
+/** The chats that are locked now. */
+@Composable
+internal fun rememberClosedChats(graph: AppGraph): Set<ConversationId> = rememberLocks(graph, graph::closedChats)()
 
 /** A frame that is drawn again before a payment has left shows nothing of it. */
 internal fun Modifier.payment(graph: AppGraph): Modifier = drawWithContent { if (!graph.moneyClosed()) drawContent() }

@@ -43,6 +43,8 @@ data class BinnedSince(val conversation: String, val sim: Int, val since: Long?)
 data class UnreadByModel(val row: Long, val at: Long)
 /** Only these two columns change, so no index does. */
 data class ReadingOf(val row: Long, val model: Int, @ColumnInfo(name = "model_reading") val modelReading: String?)
+/** What the repair of a text changes. */
+data class WordsOf(val row: Long, val subject: String?, val body: String, val engine: Int, val model: Int, @ColumnInfo(name = "model_reading") val modelReading: String?)
 data class SenderRow(val conversation: String, val address: String)
 data class SentRow(val source: Int, val providerId: Long)
 data class Flips(val conversation: String, val sim: Int, val total: Int)
@@ -74,6 +76,8 @@ private const val AUTOMATIC = "binned = 0 AND starred = 0 AND kept = 0 AND moved
     "AND NOT EXISTS (SELECT 1 FROM chat_state s WHERE s.conversation = message.conversation AND s.movedTo IS NOT NULL)"
 /** Not in a locked chat; `:locked` comes from `Cover.text`. */
 private const val OPEN = "(:locked = '' OR instr(:locked, char(10) || conversation || char(10)) = 0)"
+/** Unary + keeps SQLite on the index of the sender, where the messages lie in their order. */
+private const val OF_SENDER = "chat = :chat AND +binned = 0 AND +category != 'spam' AND conversation NOT LIKE '~%' AND $OPEN"
 private val NEWEST_ROW = SimpleSQLiteQuery("SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'message'), 0)")
 private const val CLEAN = "category = :category AND (at < :before OR offerExpiresAt < :expiredBefore) AND $AUTOMATIC"
 private const val CODE = "hasCode = 1 AND kind = 'OTP' AND category = 'otp' AND $AUTOMATIC"
@@ -123,6 +127,10 @@ interface MessageDao {
     /** A message that goes out at once has no row of `outbox`; the young ones count too. An old one can stay "on its way" for ever. */
     @Query("SELECT EXISTS(SELECT 1 FROM message WHERE outbox >= 0 AND state IN ('HELD', 'SENDING')) OR EXISTS(SELECT 1 FROM message WHERE at > :since AND state IN ('HELD', 'SENDING'))")
     fun isSending(since: Long): Flow<Boolean>
+    @Query("SELECT * FROM message WHERE conversation = :conversation AND binned = 0 AND outgoing = 1 AND body = :body ORDER BY at DESC, `row` DESC LIMIT 1") fun watchSent(conversation: String, body: String): Flow<MessageRow?>
+    /** What companies and short numbers wrote since then with exactly this [number], and not a longer one, newest first. */
+    @Query("SELECT * FROM message WHERE at >= :since AND outgoing = 0 AND binned = 0 AND category != 'spam' AND (kind IS NULL OR kind NOT IN ('SPAM', 'SCAM')) AND NOT (chat LIKE 'tel:%' OR chat LIKE 'g:%' OR chat LIKE 'mail:%') AND $OPEN AND (' ' || body || ' ') GLOB ('*[^0-9]' || :number || '[^0-9]*') ORDER BY at DESC LIMIT 50")
+    fun watchCame(since: Long, number: String, locked: String): Flow<List<MessageRow>>
     @Query("SELECT * FROM message WHERE outbox = :id") fun watchOutbox(id: Long): Flow<MessageRow?>
     /** Rows whose Android id is gone; they wait to be matched with the same message under a new id. */
     @Query("SELECT * FROM message WHERE source IN (0, 1) AND providerId < 0") suspend fun parked(): List<MessageRow>
@@ -191,6 +199,14 @@ interface MessageDao {
     suspend fun newestIncoming(conversation: String, sim: Int = SimKey.ANY): SortInput?
     @Query("UPDATE message SET engine = -1 WHERE chat IN (:chats)") suspend fun markStale(chats: List<String>)
     @Query("UPDATE message SET engine = -1 WHERE threadId IN (:threads)") suspend fun markStaleOfThreads(threads: List<Long>): Int
+    /** Messages that can hold a record of Google Messages, see `RcsRecord`. Also the ones in the bin. */
+    @Query("SELECT `row` FROM message WHERE source != 2 AND (instr(subject, 'proto:') > 0 OR instr(body, 'proto:') > 0)") suspend fun withRecord(): List<Long>
+    @Update(entity = MessageRow::class) suspend fun setWords(rows: List<WordsOf>)
+    /** The tabs of a company that hold messages of these addresses, or of [any] one, the one with the newest message last. */
+    @Query("SELECT conversation FROM message WHERE chat = :chat AND (:any OR LOWER(TRIM(address)) IN (:addresses)) GROUP BY conversation ORDER BY MAX(at)") suspend fun tabsOf(chat: String, addresses: List<String>, any: Boolean): List<String>
+    /** Chats with an address that older versions filed letter by letter: what looks like a mail address, "tel:…", and signs that nobody sees. */
+    @Query("SELECT DISTINCT chat AS conversation, address FROM message WHERE source != 2 AND (chat LIKE 'mail:%' OR address LIKE 'tel:%' OR address GLOB '*[^ -~]*')") suspend fun oddAddresses(): List<SenderRow>
+    @Query("SELECT * FROM message WHERE chat = :chat AND source != 2 ORDER BY at, `row`") suspend fun ofChat(chat: String): List<MessageRow>
     /** Also the ones that have only a draft. */
     @Query("SELECT conversation FROM message UNION SELECT conversation FROM draft") suspend fun allConversations(): List<String>
     @Query("SELECT category FROM message WHERE chat = :chat ORDER BY at DESC LIMIT 1") suspend fun newestCategory(chat: String): String?
@@ -252,6 +268,8 @@ interface MessageDao {
     @Query("SELECT * FROM message WHERE starred = 1 AND binned = 0 AND conversation NOT LIKE '~%' AND $OPEN ORDER BY at DESC, `row` DESC") fun starred(locked: String): PagingSource<Int, MessageRow>
     @Query("SELECT COUNT(*) FROM message WHERE conversation = :id AND binned = :binned AND (at > :at OR (at = :at AND `row` > :row))")
     suspend fun countNewer(id: String, binned: Boolean, at: Long, row: Long): Int
+    @Query("SELECT * FROM message WHERE $OF_SENDER ORDER BY at DESC, `row` DESC") fun ofSender(chat: String, locked: String): PagingSource<Int, MessageRow>
+    @Query("SELECT COUNT(*) FROM message WHERE $OF_SENDER AND (at > :at OR (at = :at AND `row` > :row))") suspend fun countNewerOfSender(chat: String, locked: String, at: Long, row: Long): Int
     @Query("SELECT * FROM message WHERE source = 2") suspend fun outboxRows(): List<MessageRow>
     @Query("SELECT * FROM message WHERE hasCode = 1 AND kind = 'OTP' AND category != 'spam' AND binned = 0 AND outgoing = 0 AND at > :since AND (:sim = -2 OR sim = :sim) AND $OPEN " +
         // The end of a code, as `RealHome.ends` has it: old ones must not push a good one out of the list.
@@ -264,7 +282,8 @@ interface MessageDao {
     /** Moves the end of every bin entry: another bin time was chosen, or the clock was set. */
     @Query("UPDATE message SET purgeAt = MAX(purgeAt + :by, :notBefore) WHERE binned = 1") suspend fun shiftPurge(by: Long, notBefore: Long)
     @Query("UPDATE message SET purgeAt = :at WHERE `row` IN (:rows) AND binned = 1") suspend fun setPurgeAt(rows: List<Long>, at: Long)
-    @Query("SELECT $FLAGS FROM message WHERE binned = 1 AND purgeAt <= :now ORDER BY purgeAt LIMIT :limit") suspend fun toPurge(now: Long, limit: Int): List<FlagRow>
+    /** A message with a star has no end in the bin: only the user erases it. "+": the index of the stars is the wrong one here. */
+    @Query("SELECT $FLAGS FROM message WHERE binned = 1 AND +starred = 0 AND purgeAt <= :now ORDER BY purgeAt LIMIT :limit") suspend fun toPurge(now: Long, limit: Int): List<FlagRow>
     @Query("SELECT $FLAGS FROM message WHERE binned = 1") suspend fun allBinned(): List<FlagRow>
     @Query("SELECT $FLAGS FROM message WHERE $CODE AND at < :before") suspend fun oldCodes(before: Long): List<FlagRow>
     @Query("SELECT MIN(at) FROM message WHERE $CODE") suspend fun oldestCode(): Long?

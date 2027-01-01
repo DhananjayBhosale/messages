@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.Flow
 data class NameRow(val id: String, val chat: String, val brand: String?, val participants: String)
 data class OpenChat(@Embedded val item: ConversationWithLast, val readThrough: Long?)
 data class CategoryTotal(val category: String, val total: Int)
-data class CategoryUnread(val category: String, val unread: Int)
+data class CategoryUnread(val category: String, val unread: Int, val pinned: Int)
 data class MarkOfChat(val id: String, val at: Long?, val unread: Int, val category: String, val pinned: Boolean, val muted: Boolean, val code: Boolean)
 data class FrequentRow(val chat: String, val address: String, val total: Int)
 
@@ -53,7 +53,7 @@ interface ConversationDao {
     @Query("SELECT DISTINCT id FROM conversation WHERE category IN (:categories)") suspend fun idsIn(categories: Collection<String>): List<String>
     @Query("SELECT DISTINCT id FROM conversation WHERE id LIKE '%/spend-%/%'") suspend fun withSlash(): List<String>
 
-    @Query("SELECT category, SUM(unread) AS unread FROM conversation WHERE sim = :sim AND binned = 0 AND archived = 0 AND unread > 0 GROUP BY category")
+    @Query("SELECT category, SUM(unread) AS unread, SUM(CASE WHEN pinned THEN unread ELSE 0 END) AS pinned FROM conversation WHERE sim = :sim AND binned = 0 AND archived = 0 AND unread > 0 GROUP BY category")
     fun unread(sim: Int): Flow<List<CategoryUnread>>
 
     @Query("SELECT category, SUM(total) AS total FROM conversation WHERE sim = -2 AND binned = 0 AND archived = 0 AND category != 'spam' GROUP BY category")

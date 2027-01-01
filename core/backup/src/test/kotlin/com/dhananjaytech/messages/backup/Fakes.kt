@@ -173,7 +173,14 @@ internal class FakeAppData : AppDataStore {
     override suspend fun marks(refs: List<MessageRef>) = refs.mapNotNull { ref -> marks[ref]?.let { ref to it } }.toMap()
     override suspend fun mergeMarks(marks: Map<MessageRef, MessageMarks>) { this.marks += marks }
     override suspend fun chats(include: Set<ConversationId>) = chats
-    override suspend fun mergeChats(chats: List<ChatState>): Map<ConversationId, ConversationId> { this.chats = chats; return chats.associate { it.id to ConversationId("new-" + it.id.value) } }
+    override suspend fun mergeChats(chats: List<ChatState>): Map<ConversationId, Set<ConversationId>> {
+        onChats()
+        this.chats = chats
+        return chats.associate { it.id to (places[it.id] ?: setOf(ConversationId("new-" + it.id.value))) }
+    }
+    var onChats: suspend () -> Unit = {}
+    /** Chats of the file that are more than one here. */
+    var places = mapOf<ConversationId, Set<ConversationId>>()
     override suspend fun reminders() = reminders
     override suspend fun mergeReminders(reminders: List<LinkedReminder>) { this.reminders = reminders }
     override suspend fun corrections() = corrections
@@ -200,7 +207,7 @@ internal class FakeSettings(start: AppSettings = AppSettings()) : SettingsReposi
 internal class FakeCategories : CategoryRepository {
     override val categories = MutableStateFlow(listOf<Category>())
     override val rules = MutableStateFlow(listOf<SortRule>())
-    override fun unreadCounts(sim: SimFilter): Flow<Map<CategoryId, Int>> = emptyFlow()
+    override fun unreadCounts(sim: SimFilter, without: Set<CategoryId>): Flow<Map<CategoryId, Int>> = emptyFlow()
     /** In the app each of them stores all tabs, and from then on they no longer follow the standard ones. */
     var writes = 0
     override suspend fun save(category: Category) { writes++; categories.update { all -> if (all.any { it.id == category.id }) all.map { if (it.id == category.id) category else it } else all + category } }

@@ -109,7 +109,7 @@ internal fun Ticket(
         )
         copied || seconds == null -> ticket.from
         seconds >= 3600 -> stringResource(R.string.inbox_ticket_long, ticket.from, seconds / 3600, seconds % 3600 / 60)
-        else -> stringResource(R.string.inbox_ticket_left, ticket.from, seconds / 60, (seconds % 60).toString().padStart(2, '0'))
+        else -> stringResource(R.string.inbox_ticket_left, ticket.from, (seconds / 60).toString(), (seconds % 60).toString().padStart(2, '0'))
     }
     val share = if (left == null) 1f else left.toFloat() / (ticket.expiresAt - ticket.receivedAt).coerceAtLeast(SHORTEST_LIFE)
     val covered = ticket.hidden && !revealed && !copied

@@ -97,7 +97,7 @@ abstract class DataTest {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val db = MessagesDb.builder(context, dbName)
             .setQueryCallback({ sql, _ -> statements?.add(sql) }, { it.run() }).build()
-        data = DataLayer(app, engine, clock, scope, { ids -> if (ids == null) outbox.values.toList() else ids.mapNotNull(outbox::get) }, access, db, settingsFile, { com.dhananjaytech.messages.data.index.Uptime(boots, clock.time - clock.jumped) }, downloads, model, times)
+        data = DataLayer(app, engine, clock, scope, { ids -> if (ids == null) outbox.values.toList() else ids.mapNotNull(outbox::get) }, access, db, settingsFile, { com.dhananjaytech.messages.data.index.Uptime(boots, clock.time - clock.jumped) }, downloads, model, times) { "Unknown sender" }
     }
 
     fun restart() { close(); start() }

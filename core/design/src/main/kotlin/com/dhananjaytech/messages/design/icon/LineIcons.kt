@@ -56,6 +56,8 @@ object LineIcons {
     val Move: ImageVector by icon("Move", duo("M3.5 7A1.5 1.5 0 0 1 5 5.5h4.5l2 2.5H19A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"), line("M9 13.5h6M12.5 11l2.5 2.5-2.5 2.5"))
     val MailOpen: ImageVector by icon("MailOpen", duo("M4 10l8-5.5L20 10v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18z"), line("M4 10.5l8 5 8-5"))
     val Clock: ImageVector by icon("Clock", duo("M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0z"), line("M12 7.5V12l3 2"))
+    val AlarmClock: ImageVector by icon("AlarmClock", duo("M5 13a7 7 0 1 0 14 0a7 7 0 1 0 -14 0z"), line("M12 9.3V13l2.4 1.6M3.3 6.8L6.3 4.2M20.7 6.8L17.7 4.2M7 18.2L5.3 20.2M17 18.2L18.7 20.2"))
+    val Repeat: ImageVector by icon("Repeat", line("M16.5 3.5l3 3-3 3M19.5 6.5H7.5A3 3 0 0 0 4.5 9.5V11.5M7.5 20.5l-3-3 3-3M4.5 17.5H16.5A3 3 0 0 0 19.5 14.5V12.5"))
     val Image: ImageVector by icon("Image", duo("M7 4.5h10a3 3 0 0 1 3 3v9a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-9a3 3 0 0 1 3 -3z"), line("M4.5 16.5l4.5-4.5 4 4 2.5-2.5 4 4M15 9h.01"))
     val File: ImageVector by icon("File", duo("M6.5 3.5H14l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5H6.5A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5z"), line("M14 3.5V8h4.5"))
     val Place: ImageVector by icon("Place", duo("M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"), line("M9.7 10a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0 -4.6 0z"))

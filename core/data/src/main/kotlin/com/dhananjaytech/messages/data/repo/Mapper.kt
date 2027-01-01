@@ -10,8 +10,10 @@ import com.dhananjaytech.messages.data.db.UserDao
 import com.dhananjaytech.messages.data.index.ContactBook
 import com.dhananjaytech.messages.data.index.Indexer
 import com.dhananjaytech.messages.data.index.Senders
+import com.dhananjaytech.messages.data.index.checked
 import com.dhananjaytech.messages.data.insightOf
 import com.dhananjaytech.messages.data.partsOf
+import com.dhananjaytech.messages.data.provider.RcsAddress
 import com.dhananjaytech.messages.data.stringsOf
 import com.dhananjaytech.messages.data.waitingOf
 import com.dhananjaytech.messages.data.whyOf
@@ -30,7 +32,7 @@ import com.dhananjaytech.messages.model.SendError
 import com.dhananjaytech.messages.model.SimId
 
 /** Turns index rows into the app's classes. */
-class Mapper(private val contacts: ContactBook, private val indexer: Indexer, private val user: UserDao, private val downloads: Downloads, private val cover: Cover) {
+class Mapper(private val contacts: ContactBook, private val indexer: Indexer, private val user: UserDao, private val downloads: Downloads, private val cover: Cover, /** The name of a chat when nobody knows who writes. */ private val unknown: () -> String) {
 
     /** [covered] = the chat is locked: only what the inbox row needs is left. [insight] = for a row that is not stored. */
     suspend fun message(row: MessageRow, covered: Boolean = cover.hides(row.conversation), insight: SmsInsight? = null): Message {
@@ -42,11 +44,11 @@ class Mapper(private val contacts: ContactBook, private val indexer: Indexer, pr
         contacts.all()
         // A new engine that says the same about a message leaves its row as it is (`Syncer.readStale`), so the number comes from both.
         return Message(
-            id = MessageIds.of(row), conversationId = ConversationId(row.conversation), address = row.address, body = row.body, at = row.at, outgoing = row.outgoing,
-            senderName = if (!row.outgoing && Senders.isGroup(row.chat)) contacts.participant(row.address).name else null,
+            id = MessageIds.of(row), conversationId = ConversationId(row.conversation), address = row.address.takeUnless(RcsAddress::isGroup).orEmpty(), body = row.body, at = row.at, outgoing = row.outgoing,
+            senderName = if (!row.outgoing && Senders.isGroup(row.chat)) (if (RcsAddress.isGroup(row.address)) unknown() else contacts.participant(row.address).name) else null,
             state = enumOr(row.state, DeliveryState.NONE), sendAt = row.sendAt, error = row.error?.let { enumOr(it, SendError.OTHER) },
             simId = row.sim.takeIf { it != SimKey.UNKNOWN }?.let(::SimId), read = row.read, starred = row.starred, parts = partsOf(row.parts), subject = row.subject,
-            insight = (insight ?: insight(row))?.spentOn(row.spend)?.copy(engineVersion = maxOf(row.engine, indexer.readBy)), binnedAt = row.binnedAt, waiting = waiting(row),
+            insight = (insight ?: insight(row))?.checked(row.body)?.spentOn(row.spend)?.copy(engineVersion = maxOf(row.engine, indexer.readBy)), binnedAt = row.binnedAt, waiting = waiting(row),
         )
     }
 
@@ -105,7 +107,7 @@ class Mapper(private val contacts: ContactBook, private val indexer: Indexer, pr
     }
 
     /** [company] = the brand or the clean sender ID; it never comes from the text of a message. */
-    private fun title(chat: String, company: String?, people: List<Participant>) = if (Senders.isOneChat(chat)) people.joinToString(", ") { it.name ?: it.address } else company ?: people.firstOrNull()?.let { it.name ?: it.address }.orEmpty()
+    private fun title(chat: String, company: String?, people: List<Participant>) = (if (Senders.isOneChat(chat)) people.joinToString(", ") { it.name ?: it.address } else company ?: people.firstOrNull()?.let { it.name ?: it.address }.orEmpty()).ifBlank(unknown)
 
     private suspend fun blocked(row: ConversationRow) = indexer.sorterForReading().isBlocked(row.chat, stringsOf(row.senderIds).firstOrNull().orEmpty())
 }

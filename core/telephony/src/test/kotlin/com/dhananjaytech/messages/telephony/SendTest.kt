@@ -71,6 +71,16 @@ class SendTest {
         assertTrue(phone.shown.isEmpty())
     }
 
+    @Test fun `a question to a service number goes to that number and to nobody else`() = runBlocking {
+        fun ask(chat: com.dhananjaytech.messages.model.Conversation) = SendRequest(chat.id, "PNR 2400000123", SimId(1), fromDraft = false, unsigned = true, only = "139")
+        for (chat in listOf(phone.ports.person("139@rbm.goog"), phone.ports.person(ASHA), phone.ports.person("1390"), phone.ports.group("139", RAVI)))
+            assertFailsWith<IllegalStateException>(chat.id.value) { composer.send(ask(chat)) }
+        assertTrue(radio.sent.isEmpty() && radio.mms.isEmpty() && phone.store.rows("sms").isEmpty())
+        assertTrue(outbox.waitingOrRefused().isEmpty(), "nothing waits either")
+        composer.send(ask(phone.ports.person("139")))
+        assertEquals("139" to listOf("PNR 2400000123"), radio.sent.single().let { it.address to it.parts })
+    }
+
     @Test fun `a long message is delivered only when every part is`() {
         val item = send("x".repeat(400))
         assertEquals(3, radio.sent.single().parts.size)
@@ -178,10 +188,12 @@ class SendTest {
         val item = send()
         answer(radio.sent[0], SmsManager.RESULT_ERROR_RADIO_OFF)
         assertEquals(SendError.AIRPLANE_MODE, item(item).error)
+        assertEquals(SendError.AIRPLANE_MODE, phone.ports.reasons[item(item).ref]!!.orElse(null), "the chat can say it too")
         assertEquals("Airplane mode is on. On my way", phone.shown.single().notification.text())
         radio.airplane = false
         runBlocking { composer.retry(phone.ports.messageId(StoredRef(Store.OUTBOX, item.id))) }
         assertEquals(2, radio.sent.size)
+        assertFalse(phone.ports.reasons[item(item).ref]!!.isPresent)
         assertEquals(1, radio.sent[1].sub)
         answer(radio.sent[1])
         assertEquals(DeliveryState.SENT, item(item).state)
@@ -266,6 +278,15 @@ class SendTest {
         assertEquals(listOf(ASHA, RAVI, RAVI), radio.sent.map { it.address })
     }
 
+    @Test fun `the clock was a day ahead - what went out then does not hold up the next message`() {
+        phone.time += 24 * 60 * minute
+        repeat(Outbox.PARTS_PER_MINUTE + 1) { phone.time += 10 * minute; send("Earlier $it") }
+        val before = radio.sent.size
+        phone.time -= 24 * 60 * minute
+        send("I am at the door")
+        assertEquals(before + 1, radio.sent.size)
+    }
+
     @Test fun `many people - not more than Android allows in a minute`() {
         val people = (10..49).map { "+9190000000$it" }
         val item = send("Hi", *people.toTypedArray()) { it.copy(asMms = false) }
@@ -291,6 +312,18 @@ class SendTest {
         assertEquals(0, radio.sent.size)
         assertTrue(phone.telephony.unsent().isEmpty())
         composer.cancel(id) // Again is harmless.
+    }
+
+    @Test fun `taken back under the message - the bar has nothing to undo any more`() = runBlocking {
+        settings { it.copy(delaySeconds = 5) }
+        val chat = phone.ports.person(ASHA)
+        val first = composer.send(SendRequest(chat.id, "First", SimId(1)))
+        phone.time += 3_000
+        val second = composer.send(SendRequest(chat.id, "Second", SimId(1)))
+        composer.cancel(first)
+        assertTrue(phone.ports.undo != null, "that is the undo of the second one")
+        composer.cancel(second)
+        assertNull(phone.ports.undo)
     }
 
     @Test fun `the undo comes too late`() = runBlocking {

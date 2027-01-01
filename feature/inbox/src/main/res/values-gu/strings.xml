@@ -108,7 +108,7 @@
     <string name="inbox_as_of_yesterday">અપડેટ: ગઈકાલે</string>
     <string name="inbox_pnr_copied">PNR કૉપિ થયું</string>
     <string name="inbox_open">ખોલો</string>
-    <string name="inbox_ticket_left">%1$s · %2$d:%3$s બાકી</string>
+    <string name="inbox_ticket_left">%1$s · %2$s:%3$s બાકી</string>
     <string name="inbox_ticket_long">%1$s · %2$d કલાક %3$d મિનિટ બાકી</string>
     <string name="inbox_deletes_hour">1 કલાકમાં ડિલીટ થશે</string>
     <string name="inbox_deletes_day">24 કલાકમાં ડિલીટ થશે</string>

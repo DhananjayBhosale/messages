@@ -133,6 +133,15 @@ class ExchangeTest {
         assertEquals(BackupProblem.BAD_FILE, problemOf { import(csv.copyOf(csv.size - 12)) })
     }
 
+    /** Google Messages writes it beside the words of an RCS message. The backup keeps it; a table for people does not show it. */
+    @Test fun `a record of Google Messages is no text in the CSV export`() = runBlocking {
+        val record = "proto:" + java.util.Base64.getEncoder().encodeToString(ByteArray(90) { (it * 37).toByte() })
+        val phone = FakePhone().apply { store.add(mms(1, "See you at six"), picture(10)); store.add(mms(2, record), picture(10)) }
+        val csv = String(ByteArrayOutputStream().also { CsvExport(phone.store, ZoneId.of("UTC")).write(it) }.toByteArray())
+        assertTrue("See you at six" in csv)
+        assertFalse("proto:" in csv)
+    }
+
     @Test fun `a theme file holds the look and nothing private`() {
         val look = LookSettings(accent = 0xFF112233.toInt(), font = FontChoice.MONO, chatWallpaper = ChatWallpaper.Photo("content://photos/my-family.jpg"))
         val file = ThemeFile.encode(look)

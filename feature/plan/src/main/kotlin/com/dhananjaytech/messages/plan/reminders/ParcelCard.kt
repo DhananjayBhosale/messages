@@ -68,9 +68,11 @@ internal fun ParcelCard(reminder: Reminder, parcel: Detail.Parcel, world: CardWo
     val code = parcel.deliveryCode?.takeUnless { finished || it.isBlank() }
     val track = reminder.sourceMessageId?.takeIf { !finished && code == null && parcel.stage != Stage.ORDERED }
     // What went back does not come any more.
-    val late = reminder.at?.let { world.dates.date(it) < world.today } == true
+    val passed = reminder.at?.let { world.dates.date(it) < world.today } == true
+    // A pinned one waits for the user.
+    val late = passed && !reminder.pinned
     // Of a day that has passed the hour says nothing any more.
-    val by = reminder.at?.takeUnless { finished }?.let { world.dates.by(it, world.today, reminder.allDay || late) }
+    val by = reminder.at?.takeUnless { finished }?.let { world.dates.by(it, world.today, reminder.allDay || passed) }
     // The brown of the Orders tab, as on Home.
     val brown = world.colours.of(reminder.kind)
     AppCard {
@@ -102,6 +104,7 @@ internal fun ParcelCard(reminder: Reminder, parcel: Detail.Parcel, world: CardWo
                     stringResource(R.string.plan_track), { if (enabled) world.openMessage(track) },
                     Modifier.underStamp(struck), soft = true,
                 )
+                if (reminder.pins) SmallButton(stringResource(reminder.pinWord()), { if (enabled) world.onPin(reminder) }, Modifier.underStamp(struck), soft = true)
             }
         }
     }

@@ -1,10 +1,12 @@
 package com.dhananjaytech.messages.design.component
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -26,6 +29,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,12 +70,7 @@ fun WhenSheet(
     var day by rememberSaveable { mutableLongStateOf(from.toLocalDate().toEpochDay()) }
     var minute by rememberSaveable { mutableIntStateOf(from.hour * 60 + from.minute) }
     var start by remember { mutableLongStateOf(now()) }
-    // A shortcut changes the day and the hour at the same time: a short line under both shows it.
-    var shortcuts by remember { mutableIntStateOf(0) }
-    var byHand by remember { mutableStateOf(false) }
-    val cue = rememberMoment(shortcuts, plays = AppTheme.motion.marks(editing = true)) { it.tween(CueTime, easing = LinearEasing) }
-    val lively = AppTheme.motion.lively
-    fun line(day: Boolean): Float = if (byHand) 0f else cueLine(cue.value * CueTime, day, lively)
+    val cue = rememberCue()
     val date = LocalDate.ofEpochDay(day)
     val time = LocalTime.of(minute / 60, minute % 60)
     val at = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
@@ -81,8 +80,7 @@ fun WhenSheet(
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 remember(start, zone) { quickTimes(start, zone) }.forEach { quick ->
                     ChoiceChip(words.nearClock(quick, start), at == quick, {
-                        if (at != quick) shortcuts++
-                        byHand = false
+                        cue.shortcut(moves = at != quick)
                         val picked = Instant.ofEpochMilli(quick).atZone(zone)
                         day = picked.toLocalDate().toEpochDay()
                         minute = picked.hour * 60 + picked.minute
@@ -90,9 +88,9 @@ fun WhenSheet(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            AppCard { MarkedCalendar(date, { byHand = true; day = it.toEpochDay() }, calendarSpace, today, today, today.plusYears(2)) { line(day = true) } }
+            AppCard { MarkedCalendar(date, { cue.byHand(); day = it.toEpochDay() }, calendarSpace, today, today, today.plusYears(2)) { cue.line(day = true) } }
             Spacer(Modifier.height(10.dp))
-            AppCard { MarkedTimeSteps(time, { byHand = true; minute = it.hour * 60 + it.minute }, stepSpace, use24Hour) { line(day = false) } }
+            AppCard { MarkedTimeSteps(time, { cue.byHand(); minute = it.hour * 60 + it.minute }, stepSpace, use24Hour) { cue.line(day = false) } }
         }
         val future = at > start
         // Once it is pressed its words stay: the page behind may already have sent the message.
@@ -113,24 +111,97 @@ fun WhenSheet(
     }
 }
 
-/** Picks a day. [first] and [last] limit it; without them every day can be chosen. [onPick] runs at the tap. */
+/** Picks a day. [first] and [last] limit it; without them every day can be chosen. [onPick] runs at the tap. [above] stands over the calendar and can move its day. */
 @Composable
-fun DateSheet(title: String, date: LocalDate, today: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit, first: LocalDate? = null, last: LocalDate? = null) {
+fun DateSheet(
+    title: String, date: LocalDate, today: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit, first: LocalDate? = null, last: LocalDate? = null,
+    above: (@Composable (day: LocalDate, onDay: (LocalDate) -> Unit) -> Unit)? = null,
+) {
     var day by rememberSaveable { mutableLongStateOf(date.toEpochDay()) }
     AppSheet(onDismiss, title = title, scrolls = false) { closer ->
-        ScrollPart { AppCard { MonthCalendar(LocalDate.ofEpochDay(day), { day = it.toEpochDay() }, calendarSpace, today, first, last) } }
+        ScrollPart {
+            if (above != null) {
+                above(LocalDate.ofEpochDay(day)) { day = it.toEpochDay() }
+                Spacer(Modifier.height(12.dp))
+            }
+            AppCard { MonthCalendar(LocalDate.ofEpochDay(day), { day = it.toEpochDay() }, calendarSpace, today, first, last) }
+        }
         AppButton(stringResource(R.string.common_done), { closer.act { onPick(LocalDate.ofEpochDay(day)) } }, Modifier.padding(top = 14.dp).fillMaxWidth())
     }
 }
 
-/** Picks a time of the day, to the minute. [onPick] runs at the tap. */
+/** Picks a time of the day, to the minute. [onPick] runs at the tap. [quick] are times that one tap sets, such as [DayTimes]. */
 @Composable
-fun TimeSheet(title: String, time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit, use24Hour: Boolean? = null) {
-    var minute by rememberSaveable { mutableIntStateOf(time.hour * 60 + time.minute) }
+fun TimeSheet(title: String, time: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit, use24Hour: Boolean? = null, quick: List<LocalTime> = emptyList()) =
+    AnyTimeSheet(title, time, null, { onPick(it!!) }, onDismiss, use24Hour, quick)
+
+/** The same where a time is not needed: [anyTime] is a choice before the quick ones, and null is no time. */
+@Composable
+fun TimeSheet(title: String, time: LocalTime?, anyTime: String, onPick: (LocalTime?) -> Unit, onDismiss: () -> Unit, use24Hour: Boolean? = null, quick: List<LocalTime> = emptyList()) =
+    AnyTimeSheet(title, time, anyTime, onPick, onDismiss, use24Hour, quick)
+
+/** Morning, after lunch, evening, night. */
+val DayTimes: List<LocalTime> = listOf(9, 13, 18, 21).map { LocalTime.of(it, 0) }
+
+@Composable
+private fun AnyTimeSheet(title: String, time: LocalTime?, anyTime: String?, onPick: (LocalTime?) -> Unit, onDismiss: () -> Unit, use24Hour: Boolean?, quick: List<LocalTime>) {
+    val start = time ?: DayTimes.first()
+    var minute by rememberSaveable { mutableIntStateOf(start.hour * 60 + start.minute) }
+    var any by rememberSaveable { mutableStateOf(time == null) }
+    val now = LocalTime.of(minute / 60, minute % 60)
+    val cue = rememberCue()
     AppSheet(onDismiss, title = title, scrolls = false) { closer ->
-        ScrollPart { AppCard { TimeSteps(LocalTime.of(minute / 60, minute % 60), { minute = it.hour * 60 + it.minute }, stepSpace, use24Hour) } }
-        AppButton(stringResource(R.string.common_done), { closer.act { onPick(LocalTime.of(minute / 60, minute % 60)) } }, Modifier.padding(top = 14.dp).fillMaxWidth())
+        ScrollPart {
+            if (anyTime != null || quick.isNotEmpty()) {
+                val locale = textLocale()
+                val hours = uses24Hour(use24Hour)
+                val words = remember(locale, hours) { datePattern(if (hours) "Hm" else "hma", locale) }
+                FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                    if (anyTime != null) ChoiceChip(anyTime, any, { any = true })
+                    quick.forEach { each ->
+                        ChoiceChip(each.format(words).uppercase(locale), !any && now == each, {
+                            cue.shortcut(moves = now != each)
+                            any = false
+                            minute = each.hour * 60 + each.minute
+                        })
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+            // Without a time the clock waits. A touch of it chooses one.
+            val there = animateFloatAsState(if (any) 0.45f else 1f, AppTheme.motion.fade(120), label = "clock")
+            AppCard {
+                MarkedTimeSteps(now, { cue.byHand(); any = false; minute = it.hour * 60 + it.minute }, stepSpace.graphicsLayer { alpha = there.value }, use24Hour, holds = true) { cue.line(day = false) }
+            }
+        }
+        AppButton(stringResource(R.string.common_done), { closer.act { onPick(if (any) null else now) } }, Modifier.padding(top = 14.dp).fillMaxWidth())
     }
+}
+
+/** A shortcut changes the day and the hour at the same time: a short line under both shows it. A change by hand takes the line away. */
+@Stable
+private class Cue(private val lively: Boolean) {
+    var shortcuts by mutableIntStateOf(0)
+        private set
+    private var hand by mutableStateOf(false)
+    lateinit var moment: () -> Float
+
+    fun shortcut(moves: Boolean) {
+        if (moves) shortcuts++
+        hand = false
+    }
+
+    fun byHand() { hand = true }
+    fun line(day: Boolean): Float = if (hand) 0f else cueLine(moment() * CueTime, day, lively)
+}
+
+@Composable
+private fun rememberCue(): Cue {
+    val lively = AppTheme.motion.lively
+    val cue = remember(lively) { Cue(lively) }
+    val moment = rememberMoment(cue.shortcuts, plays = AppTheme.motion.marks(editing = true)) { it.tween(CueTime, easing = LinearEasing) }
+    cue.moment = { moment.value }
+    return cue
 }
 
 private val calendarSpace = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)

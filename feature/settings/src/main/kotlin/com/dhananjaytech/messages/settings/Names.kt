@@ -8,7 +8,6 @@ import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.TileTint
 import com.dhananjaytech.messages.design.icon.LineIcons
 import com.dhananjaytech.messages.model.settings.AppLanguage
-import com.dhananjaytech.messages.model.settings.NotificationButton
 import com.dhananjaytech.messages.model.settings.NotifyMode
 import com.dhananjaytech.messages.model.settings.SwipeAction
 
@@ -20,31 +19,6 @@ internal fun NotifyMode.label(): String = stringResource(
         NotifyMode.NONE -> DesignR.string.common_off
     },
 )
-
-@Composable
-internal fun NotificationButton.label(): String = stringResource(
-    when (this) {
-        NotificationButton.COPY_CODE -> DesignR.string.common_copy_code
-        NotificationButton.MARK_READ -> R.string.settings_button_read
-        NotificationButton.REPLY -> R.string.settings_button_reply
-        NotificationButton.DELETE -> DesignR.string.common_delete
-        NotificationButton.PAID -> R.string.settings_button_paid
-        NotificationButton.ARCHIVE -> DesignR.string.common_archive
-        NotificationButton.CALL -> DesignR.string.common_call
-        NotificationButton.REMIND -> DesignR.string.common_remind_me
-    },
-)
-
-internal fun NotificationButton.icon(): ImageVector = when (this) {
-    NotificationButton.COPY_CODE -> LineIcons.Copy
-    NotificationButton.MARK_READ -> LineIcons.MailOpen
-    NotificationButton.REPLY -> LineIcons.Reply
-    NotificationButton.DELETE -> LineIcons.Trash
-    NotificationButton.PAID -> LineIcons.Check
-    NotificationButton.ARCHIVE -> LineIcons.Archive
-    NotificationButton.CALL -> LineIcons.Phone
-    NotificationButton.REMIND -> LineIcons.Bell
-}
 
 /** How a swipe action looks, here and in the inbox. */
 internal class SwipeLook(val name: Int, val icon: ImageVector, val color: Color, val removes: Boolean = false)

@@ -1,18 +1,18 @@
 # Privacy policy of Taar
 
-27 December 2026. App: Taar for Android (`com.dhananjaytech.messages`), made by Dhananjay Tech.
+1 January 2027. App: Taar for Android (`com.dhananjaytech.messages`), made by Dhananjay Tech.
 
 **Your messages are sorted on your phone.** The app reads your SMS and MMS on the phone to show them, to sort them, to find codes, bills and trips, and to warn you about scams. The AI model that helps with this runs on the phone. We do not receive your messages. They leave the phone only when you do something that sends them, as described under "What leaves the phone when you ask for it", or as an encrypted backup into your own Google Drive, and that only if you turn it on.
 
 **We collect nothing.** There is no account, no advertising network, no tracking and no crash reporting to us. We do not know how you use the app. One link in Money and in Settings opens our other app, SpendSense, on Google Play. The two apps do not exchange data.
 
-**Internet.** The app goes online only for a backup to your own Google Drive, and only if you turn it on or restore a backup from there. It speaks with Google's servers and with nobody else. A version that does not offer this backup has no internet permission. If you installed the app from Google Play, it asks the Google Play app on your phone whether a newer version exists. When you tap a link in a message, a train status, or a page about the app, your browser or Google Play opens it.
+**Internet.** The app goes online only for a backup to your own Google Drive, and only if you turn it on or restore a backup from there. It speaks with Google's servers and with nobody else. A version that does not offer this backup has no internet permission. If you installed the app from Google Play, it asks the Google Play app on your phone whether a newer version exists. When you tap a link in a message, a train, flight or parcel status, or a page about the app, your browser or Google Play opens it.
 
 **What the app may use, and why**
 
 - SMS and MMS: to be your SMS app. It receives, shows, sorts, searches, sends and deletes messages.
 - Contacts: to show names and pictures beside messages, and to choose who to write to. The app keeps a copy of the names and numbers on the phone, so that lists open fast. You can send a contact as a card; that is your choice each time.
-- Phone state: to know which SIM a message belongs to, and the number of that SIM when Android gives it. The app remembers the country of the SIM on the phone, to read numbers written without a country code.
+- Phone state: to know which SIM a message belongs to, and the number of that SIM when Android gives it. To read numbers written without a country code, the app remembers the country of the SIM, or of the mobile network when the SIM gives none. This stays on the phone.
 - Notifications, alarms and start after a restart: to show new messages, reminders and scheduled messages on time.
 - Work in the foreground: to finish a long backup or restore when you leave the app. A notification shows it.
 - Fingerprint or screen lock: only if you lock the app, a chat or the Money page. Android does the check; the app never sees your fingerprint.
@@ -21,6 +21,8 @@
 
 - Messages you send travel through your mobile operator, as in every SMS app. Your operator may charge for them.
 - A report to 1909, India's number for unwanted messages, contains the text, the sender and the day. You see it before it goes, and only you can send it.
+- A question about your train ticket to 139, the number of Indian Railways, contains the word "PNR" and the PNR of your ticket, and nothing else. You see it before it goes, and only you can send it.
+- When you open the page of a flight or a parcel, that page gets the flight number or the tracking number. Flights open on FlightAware, parcels on the page of the courier. For some companies the app copies the number and you paste it yourself.
 - When you share a message, copy it, or open a place in a map app, the app you choose gets that text.
 - "Read aloud" gives the text to the speech app of your phone, with a voice that works offline.
 

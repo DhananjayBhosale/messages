@@ -188,7 +188,7 @@ class SendingReviewTest {
         }
         val alarm = object : OutboxAlarm { override fun set(at: Long, failures: Int, scheduled: Boolean) = Unit; override fun cancel() = Unit }
         val state = object : PhoneState { override fun isDefaultApp() = true; override fun isSimPresent(sub: Int) = true; override fun bootCount() = 1 }
-        Outbox(OutboxTable(db, now, { 1 }), SmsStore(phone.app), MmsStore(phone.app), MmsFiles(phone.app), phone.telephony.fitter, radio, state, alarm, CoroutineScope(Dispatchers.IO), now, { _, _ -> }, {}).tick()
+        Outbox(OutboxTable(db, now, { 1 }), SmsStore(phone.app), MmsStore(phone.app), MmsFiles(phone.app), phone.telephony.fitter, radio, state, alarm, CoroutineScope(Dispatchers.IO), now, { _, _, _ -> }, {}).tick()
         assertTrue(moved)
         assertTrue(radio.sent.isEmpty())
         assertEquals(Phase.SCHEDULED to tomorrow, table.item(item.id)!!.let { it.phase to it.sendAt })
@@ -437,6 +437,25 @@ class SendingReviewTest {
         assertEquals(DeliveryState.FAILED, state(item))
         assertEquals("On my way", outbox.waitingOrRefused().single().body)
         assertEquals("failed:${item.id}", phone.shown.single().tag)
+        assertTrue(ports.reasons.none { (ref, why) -> ref.store == Store.SMS && why.isPresent }, "the other message gets no reason")
+    }
+
+    /** Android gave the number of our deleted message to another one of ours, which failed for its own reason. */
+    @Test fun `the other message keeps its own reason`() {
+        radio.airplane = true
+        val other = send(RAVI, body = "Replacement")
+        answer(radio.sent.last(), SmsManager.RESULT_ERROR_RADIO_OFF)
+        assertEquals(SendError.AIRPLANE_MODE, outbox.item(other.id)!!.error)
+        store.change("DELETE FROM sms")
+        store.before = { if (it == "query sms/#") error("busy") }
+        val first = send()
+        store.before = {}
+        store.change("UPDATE sms SET address='$RAVI', body='Replacement', type=5")
+        val row = outbox.item(first.id)!!.storeId!!
+        db.writableDatabase.execSQL("UPDATE outbox SET store_id=$row WHERE id=${other.id}")
+        phone.time += minute
+        tick()
+        assertEquals(SendError.AIRPLANE_MODE, ports.reasons[StoredRef(Store.SMS, row)]!!.orElse(null))
     }
 
     @Test fun `an unavailable index is asked only once for a fresh group send`() {
@@ -532,7 +551,7 @@ class SendingReviewTest {
         ports.sorting = { if (asked.incrementAndGet() == 1) awaitCancellation() }
         ports.previewing = {}
         phone.launch { phone.deliver(phone.sms("Dinner?")) }
-        eventually("shown") { phone.shown.size == 1 }
+        eventually("shown, and it hangs in the first sorting") { phone.shown.size == 1 && asked.get() == 1 }
         runBlocking { phone.telephony.buttons.press(press()) }
         val id = ports.messageId(StoredRef(Store.SMS, 1))
         assertTrue(id in ports.indexed.keys, "Delete finds nothing in the index and says nothing")

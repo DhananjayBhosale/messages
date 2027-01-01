@@ -12,6 +12,7 @@ import com.dhananjaytech.messages.data.db.MetaRow
 import com.dhananjaytech.messages.data.db.SimKey
 import com.dhananjaytech.messages.data.db.SortInput
 import com.dhananjaytech.messages.data.db.UnreadOf
+import com.dhananjaytech.messages.data.provider.RcsAddress
 import com.dhananjaytech.messages.data.repo.CategoryStore
 import com.dhananjaytech.messages.data.repo.Queries
 import com.dhananjaytech.messages.data.stringsOf
@@ -79,7 +80,7 @@ internal class ChatRows(db: MessagesDb, private val senders: Senders, private va
             user.put(MetaRow("mutedFrom:$id", from))
             states[id] = state
         }
-        val wrote = messages.senders(here).groupBy({ it.conversation }, { it.address })
+        val wrote = messages.senders(here).filterNot { RcsAddress.isGroup(it.address) }.groupBy({ it.conversation }, { it.address })
         val moved = here.associateWith { id -> states[id]?.movedTo?.takeIf { categories.exists(it) } }
         val newest = newestIncoming(here.filter { id -> Senders.isOneChat(id) && moved[id] == null && groups[id].orEmpty().any { !it.binned && it.heardAt != null } }).associateBy { it.conversation }
         val places = Places()
@@ -91,7 +92,7 @@ internal class ChatRows(db: MessagesDb, private val senders: Senders, private va
             val own = groups[id].orEmpty()
             val from = wrote[id].orEmpty().take(MOST)
             // A draft can outlive the last message of its chat: then the row before, or the id, still says who it is.
-            val people = (if (Senders.isGroup(chat)) groupPeople(chat, state) else listOfNotNull(from.firstOrNull() ?: messages.newestAddress(id) ?: stringsOf(state?.recipients).firstOrNull()))
+            val people = (if (Senders.isNameless(chat)) (from + groupPeople(chat, state).filterNot(RcsAddress::isGroup)).distinctBy { senders.chat(it) } else if (Senders.isGroup(chat)) groupPeople(chat, state) else listOfNotNull(from.firstOrNull() ?: messages.newestAddress(id) ?: stringsOf(state?.recipients).firstOrNull()))
                 .ifEmpty { stringsOf(old[id]?.firstOrNull()?.participants) }.ifEmpty { Senders.filedAs(id) }
             val sent = own.any { it.sent > 0 }
             val category = if (!Senders.isOneChat(chat)) Senders.tabOf(id) else {
@@ -198,6 +199,8 @@ internal class ChatRows(db: MessagesDb, private val senders: Senders, private va
         val any = old.firstOrNull { it.sim == SimKey.ANY && !it.binned }?.takeIf { it.total > 0 } ?: return null
         if (new.any { it.binned }) return null
         val chat = any.chat
+        // Its people are the ones who wrote.
+        if (Senders.isNameless(chat)) return null
         val one = Senders.isOneChat(chat)
         val wrote = any.wrote || new.any { it.outgoing }
         // Now the user knows this person, and an older message can count otherwise.

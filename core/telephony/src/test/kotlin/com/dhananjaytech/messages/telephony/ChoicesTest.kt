@@ -22,6 +22,7 @@ import com.dhananjaytech.messages.telephony.send.Outgoing
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -37,10 +38,11 @@ class ChoicesTest {
     private val ports get() = phone.ports
     private val manager = phone.app.getSystemService(NotificationManager::class.java)
     private val minute = 60_000L
-    private val bell = "content://media/bell"
+    private val bell = "content://tones/bell"
     private val shop = "AD-SHOPPY-P"
     private val only get() = checkNotNull(phone.shown.singleOrNull()) { "not one notification: " + phone.shown.map { it.tag to it.notification.title() } }.notification
 
+    @Before fun start() = installTones()
     @After fun stop() = phone.stop()
 
     private fun settings(change: (AppSettings) -> AppSettings) { ports.settingsState.value = change(ports.settingsState.value) }

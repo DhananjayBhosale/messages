@@ -91,8 +91,44 @@ class StateShots : Stage() {
             trip("bus", ReminderKind.BUS, Detail.Trip(Mode.BUS, null, "Neeta Travels", "Pune", "Goa", dec(28, 22, 30), null, listOf("L7"), null, "Confirmed")),
             waitFor = "IndiGo",
         )
-        says("RAC", "Coach C2", "Seats 41, 42, 43", "PNR ${ride.reference}", "PNR X7QK2P", "New time")
+        says("RAC", "Coach C2", "Seats 41, 42, 43", "PNR ${com.dhananjaytech.messages.model.groupReference(ride.reference!!)}", "PNR X7QK2P", "New time")
     }
+
+    /** Each status in words with its time; how the waiting list moved; the chart. */
+    private fun statuses(name: String, spec: DesignSpec = Light) {
+        upcoming(
+            name,
+            trip("wait", ReminderKind.TRAIN, ride.copy(status = "Waitlist 12", seats = emptyList())).copy(waitlist = listOf(24, 18, 12), statusAt = dec(24, 16, 12)),
+            trip("rac", ReminderKind.TRAIN, ride.copy(status = "RAC 5", seats = emptyList(), departsAt = dec(27, 7, 15), arrivesAt = dec(27, 10, 25))).copy(statusAt = dec(25, 8, 0)),
+            trip("chart", ReminderKind.TRAIN, ride.copy(status = "Confirmed", departsAt = dec(28, 7, 15), arrivesAt = dec(28, 10, 25))).copy(waitlist = listOf(24, 12), statusAt = dec(23, 9, 30), chartReady = true),
+            trip("off", ReminderKind.TRAIN, ride.copy(status = "Cancelled", departsAt = dec(29, 7, 15), arrivesAt = dec(29, 10, 25))).copy(statusAt = dec(24, 16, 12), chartReady = true),
+            spec = spec, waitFor = "Waiting list 12",
+        )
+        says("Waiting list 12", "As of yesterday, 4:12 PM", "RAC 5", "As of today, 8:00 AM", "Chart prepared · As of 23 Dec, 9:30 AM", "Cancelled", "000 0000 123")
+    }
+
+    @Test @Config(qualifiers = "en-rIN-w390dp-h1500dp-xhdpi") fun tripStatuses() = statuses("state_trip_status")
+    @Test @Config(qualifiers = "en-rIN-w390dp-h1500dp-xhdpi") fun tripStatusesDark() = statuses("state_trip_status_dark", Dark)
+    @Test @Config(qualifiers = "en-rIN-w390dp-h3200dp-xhdpi") fun tripStatusesBig() = statuses("state_trip_status_big", Big)
+
+    /** The pinned code waits first under today and is not late; "Pin" on the other one moves it there too. */
+    private fun pinned(name: String, spec: DesignSpec = Light) {
+        val graph = graph()
+        val old = parcel("old", "Books", Step.OUT_FOR_DELIVERY, 20, "4410").copy(doneByHand = true)
+        val new = parcel("new", "Shoes", Step.OUT_FOR_DELIVERY, 25, "7725")
+        runBlocking { FakeData.reminders.forEach { graph.reminders.delete(it.id) }; graph.reminders.save(old); graph.reminders.save(new) }
+        show(spec, "Books", tab = 1) { RemindersScreen(graph, reminders, contentPadding = bars) }
+        shoot(name)
+        says("Unpin", "Pin")
+        assertFalse("nothing is late", "late" in spoken())
+        rule.onNodeWithText("Pin").performClick()
+        rule.waitForIdle()
+        assertTrue(runBlocking { graph.reminders.reminder(new.id).first()!!.pinned })
+    }
+
+    @Test fun aPinnedCode() = pinned("state_pinned")
+    @Test fun aPinnedCodeDark() = pinned("state_pinned_dark", Dark)
+    @Test fun aPinnedCodeBig() = pinned("state_pinned_big", Big)
 
     @Test fun tripsThatSayLess() {
         upcoming(
@@ -110,7 +146,7 @@ class StateShots : Stage() {
             "state_big", parcel("a", "Kettle", Step.SHIPPED, 27), parcel("d", "Books", Step.OUT_FOR_DELIVERY, 25, "4410"), trip("rac", ReminderKind.TRAIN, ride.copy(status = "Waitlist 12")),
             spec = Big, waitFor = "Kettle",
         )
-        says("Out for delivery, by 7 PM", "On the way, by 27 Dec, 7 PM", ride.reference!!)
+        says("Out for delivery, by 7 PM", "On the way, by 27 Dec, 7 PM", com.dhananjaytech.messages.model.groupReference(ride.reference!!))
         assertEquals(emptyList<String>(), cutTexts())
         assertEquals(emptyList<String>(), brokenWords())
     }
@@ -177,7 +213,10 @@ class StateShots : Stage() {
     @Test @Config(qualifiers = "en-rIN-w390dp-h1500dp-xhdpi") fun alertsInHours() {
         val graph = graph()
         show(waitFor = "Save") { ReminderEditScreen(graph, {}, reminderId = ReminderId("r5")) }
+        rule.onNodeWithText("Alert").performClick()
         rule.onNodeWithText("3 hours before").performClick()
+        rule.onNodeWithText("Done").performClick()
+        rule.onNodeWithText("Repeat").performClick()
         rule.onNodeWithText("Every 28 days").performClick()
         shoot("state_edit_hours")
         rule.onNodeWithText("Save").performClick()

@@ -130,6 +130,9 @@
     <string name="look_add_tab">ਟੈਬ ਸ਼ਾਮਲ ਕਰੋ</string>
     <string name="look_open_on">ਇਸ ਟੈਬ ਨਾਲ ਖੋਲ੍ਹੋ</string>
     <string name="look_open_last">ਪਿਛਲੀ ਵਾਰ ਵਾਲਾ ਟੈਬ</string>
+    <string name="look_out_of_all">%1$s ਟੈਬ ਵਿੱਚ ਲੁਕਾਓ</string>
+    <string name="look_out_of_all_none">ਕੋਈ ਨਹੀਂ</string>
+    <string name="look_out_of_all_but">%1$s ਤੋਂ ਬਿਨਾਂ ਸਾਰੇ</string>
     <string name="look_tab_counts">ਟੈਬਾਂ \'ਤੇ ਅਣਪੜ੍ਹੇ ਦੀ ਗਿਣਤੀ</string>
     <string name="look_tab_style">ਟੈਬ ਦਾ ਸਟਾਈਲ</string>
     <string name="look_tab_style_text">ਨਾਂ</string>
@@ -174,6 +177,14 @@
     <string name="look_size_small">ਛੋਟਾ</string>
     <string name="look_size_medium">ਵਿਚਕਾਰਲਾ</string>
     <string name="look_size_large">ਵੱਡਾ</string>
+    <string name="look_dev_buttons_title">ਵੱਧ ਤੋਂ ਵੱਧ ਤਿੰਨ ਬਟਨ</string>
+    <string name="look_dev_other_messages">ਹੋਰ ਮੈਸੇਜ</string>
+    <string name="look_dev_default">ਡਿਫਾਲਟ</string>
+    <string name="look_vibration_short">ਛੋਟੀ</string>
+    <string name="look_vibration_long">ਲੰਬੀ</string>
+    <string name="look_vibration_double">ਦੋ ਵਾਰ</string>
+    <string name="look_vibration_pulse">ਪਲਸ</string>
+    <string name="look_dev_no_app">ਕੋਈ ਐਪ ਇਸਨੂੰ ਖੋਲ੍ਹ ਨਹੀਂ ਸਕਦੀ</string>
     <string name="look_dev_ticket_on">ਹੋਮ \'ਤੇ ਕੋਡ ਕਾਰਡ</string>
     <string name="look_dev_digits">ਅੰਕ</string>
     <string name="look_dev_ticket_stays">ਕਾਰਡ ਕਿੰਨੀ ਦੇਰ ਰਹੇ</string>

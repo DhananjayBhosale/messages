@@ -2,12 +2,15 @@ package com.dhananjaytech.messages.data.index
 
 import com.dhananjaytech.messages.data.OutboxMessage
 import com.dhananjaytech.messages.data.OutboxReader
+import com.dhananjaytech.messages.data.Ref
 import com.dhananjaytech.messages.data.db.MessageRow
 import com.dhananjaytech.messages.data.db.Source
 import com.dhananjaytech.messages.data.partsText
 import com.dhananjaytech.messages.data.provider.StoreUnavailable
 import com.dhananjaytech.messages.data.provider.TelephonyStore
 import com.dhananjaytech.messages.model.CategoryId
+import com.dhananjaytech.messages.model.DeliveryState
+import com.dhananjaytech.messages.model.SendError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -44,13 +47,19 @@ class OutboxIndex(private val indexer: Indexer, private val store: TelephonyStor
                 listOf(
                     own.copy(
                         source = source, providerId = providerId, threadId = raw.threadId, at = raw.at, sentAt = raw.sentAt, sendAt = null, state = raw.state.name, error = null, sim = raw.sim,
-                        address = raw.address.ifBlank { own.address }, parts = partsText(raw.parts) ?: own.parts, fingerprint = Fingerprint.of(true, raw.address.ifBlank { own.address }, raw.at, raw.body.ifEmpty { raw.subject.orEmpty() }),
+                        address = raw.address.ifBlank { own.address }, parts = partsText(raw.parts) ?: own.parts, fingerprint = Fingerprint.of(raw, own.address),
                     ),
                 ),
             )
             if (raw.at != own.at || raw.sim != own.sim) indexer.recount(listOf(own.conversation))
             true
         }
+    }
+
+    /** Why the message at [ref] was not sent. Android's store does not know it, so it is kept with the row. It can come late: a message that is on its way again has none. */
+    suspend fun because(ref: Ref, error: SendError?) {
+        if (messages.byProvider(ref.source, ref.id)?.error == error?.name) return
+        indexer.change { messages.byProvider(ref.source, ref.id)?.let { row -> messages.setState(row.row, row.state, error?.name.takeIf { row.state == DeliveryState.FAILED.name }) } }
     }
 
     private fun row(m: OutboxMessage) = MessageRow(

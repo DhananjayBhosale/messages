@@ -61,6 +61,7 @@ internal data class Words(private val context: Context, val zone: ZoneId, privat
 
     /** "28 Dec", with the year when it is far away. */
     fun day(date: LocalDate, today: LocalDate): String = times.day(date, today)
+    fun asOf(at: Long, today: LocalDate): String = get(DesignR.string.common_as_of, times.nearTime(at, today, inside = true))
 
     fun weekday(date: LocalDate): String = times.weekday(date)
     fun month(date: LocalDate, today: LocalDate): String = if (date.year == today.year) times.month(date) else times.monthAndYear(date)

@@ -6,6 +6,7 @@ import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import com.dhananjaytech.messages.data.MessageIds
+import com.dhananjaytech.messages.data.db.ContactRow
 import com.dhananjaytech.messages.data.db.MessageRow
 import com.dhananjaytech.messages.data.db.RecentSearchRow
 import com.dhananjaytech.messages.data.index.ContactBook
@@ -20,6 +21,7 @@ import com.dhananjaytech.messages.model.Participant
 import com.dhananjaytech.messages.model.SearchHit
 import com.dhananjaytech.messages.model.SearchQuery
 import com.dhananjaytech.messages.model.SearchRepository
+import com.dhananjaytech.messages.model.SettingsRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,6 +37,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.Collator
+import java.util.Locale
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RealSearch(private val indexer: Indexer, private val mapper: Mapper, private val clock: AppClock, private val cover: Cover) : SearchRepository {
@@ -126,13 +130,34 @@ internal class Mapped<A : Any, B : Any>(private val source: PagingSource<Int, A>
     }
 }
 
-class RealContacts(private val indexer: Indexer, private val contacts: ContactBook, private val clock: AppClock) : ContactRepository {
+class RealContacts(private val indexer: Indexer, private val contacts: ContactBook, private val settings: SettingsRepository, private val clock: AppClock) : ContactRepository {
     override suspend fun search(text: String, limit: Int): List<Participant> = withContext(Dispatchers.Default) {
         val words = SearchText.normalise(text)
         if (words.isEmpty()) return@withContext emptyList()
+        val starts = words.split(' ')
         // Only a number is searched as one: the 2 in "Ravi 2" is in nearly every number.
         val digits = if (text.all { it.isDigit() || it in "+-(). " }) Queries.digits(text) else ""
-        indexer.db.user().searchContacts(words, digits, limit).map { Participant(it.number, it.name, it.photoUri, isSavedContact = true) }
+        contacts.all().values.filter { row ->
+            digits.isNotEmpty() && digits in ContactBook.chatOf(row.key) || row.searchName.split(' ').let { name -> starts.all { start -> name.any { it.startsWith(start) } } }
+        }.sorted().take(limit)
+    }
+
+    /** The last answer: to sort thousands of names takes a moment, and they seldom change. */
+    @Volatile private var sorted: Triple<List<ContactRow>, Locale, List<Participant>>? = null
+
+    override fun all(): Flow<List<Participant>> = indexer.db.user().watchContacts().map { rows ->
+        val locale = language
+        sorted?.takeIf { it.first == rows && it.second == locale }?.third ?: rows.sorted().also { sorted = Triple(rows, locale, it) }
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    /** The one of the app, else the one of the phone. */
+    private val language: Locale get() = settings.settings.value.language.app?.let { Locale.forLanguageTag("${it.tag}-IN") } ?: Locale.getDefault()
+
+    /** As the user's language sorts names, also the ones in other scripts and with a figure or a sign in front. */
+    private fun List<ContactRow>.sorted(): List<Participant> {
+        val order = Collator.getInstance(language)
+        return map { order.getCollationKey(it.name) to it }.sortedWith(compareBy({ it.first }, { it.second.number }))
+            .map { (_, row) -> Participant(row.number, row.name, row.photoUri, isSavedContact = true) }
     }
 
     override fun numberKey(address: String): String = indexer.senders.chat(address)

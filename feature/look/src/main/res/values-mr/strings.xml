@@ -130,6 +130,9 @@
     <string name="look_add_tab">टॅब जोडा</string>
     <string name="look_open_on">सुरुवातीचा टॅब</string>
     <string name="look_open_last">शेवटी वापरलेला टॅब</string>
+    <string name="look_out_of_all">%1$s टॅबमध्ये लपवा</string>
+    <string name="look_out_of_all_none">काही नाही</string>
+    <string name="look_out_of_all_but">%1$s सोडून सर्व</string>
     <string name="look_tab_counts">टॅबवर न वाचलेल्या मेसेजची संख्या</string>
     <string name="look_tab_style">टॅबची स्टाइल</string>
     <string name="look_tab_style_text">नाव</string>
@@ -174,6 +177,14 @@
     <string name="look_size_small">लहान</string>
     <string name="look_size_medium">मध्यम</string>
     <string name="look_size_large">मोठा</string>
+    <string name="look_dev_buttons_title">जास्तीत जास्त तीन बटणे</string>
+    <string name="look_dev_other_messages">इतर मेसेज</string>
+    <string name="look_dev_default">डीफॉल्ट</string>
+    <string name="look_vibration_short">लहान</string>
+    <string name="look_vibration_long">लांब</string>
+    <string name="look_vibration_double">दोनदा</string>
+    <string name="look_vibration_pulse">पल्स</string>
+    <string name="look_dev_no_app">हे उघडू शकणारे ॲप फोनमध्ये नाही</string>
     <string name="look_dev_ticket_on">होमवर कोड कार्ड</string>
     <string name="look_dev_digits">अंक</string>
     <string name="look_dev_ticket_stays">कार्ड किती वेळ राहील</string>

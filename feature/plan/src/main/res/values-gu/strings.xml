@@ -71,8 +71,8 @@
     <string name="plan_any_time">કોઈ પણ સમયે</string>
     <string name="plan_day_earlier">એક દિવસ પહેલાં</string>
     <string name="plan_day_later">એક દિવસ પછી</string>
-    <string name="plan_choose_date">તારીખ પસંદ કરો</string>
     <string name="plan_alert">ક્યારે યાદ કરાવવું</string>
+    <string name="plan_alert_none">ક્યારેય નહીં</string>
     <plurals name="plan_days_before">
         <item quantity="one">%1$d દિવસ પહેલાં</item>
         <item quantity="other">%1$d દિવસ પહેલાં</item>

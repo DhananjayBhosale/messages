@@ -22,7 +22,7 @@ data class HomeSection(
     val colour: Argb? = null,
 )
 
-/** What Home shows above the message list. The list order is the order on screen. Developer Options edits it. */
+/** What Home shows above the message list. The list order is the order on screen. Developer Settings edits it. */
 @Serializable
 data class HomeLayoutSettings(
     val sections: List<HomeSection> = listOf(
@@ -120,7 +120,7 @@ data class BottomBarOptions(
     val height: Int = 60,
 )
 
-/** Options of single screens. Developer Options shows them all. */
+/** Options of single screens. Developer Settings shows them all. */
 @Serializable
 data class ScreenOptions(
     val inbox: InboxOptions = InboxOptions(),

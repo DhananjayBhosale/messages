@@ -152,7 +152,7 @@
     <string name="inbox_pnr_copied">PNR copied</string>
     <string name="inbox_open">Open</string>
     <!-- "HDFC Bank · 4:32 left" -->
-    <string name="inbox_ticket_left">%1$s · %2$d:%3$s left</string>
+    <string name="inbox_ticket_left">%1$s · %2$s:%3$s left</string>
     <!-- "HDFC Bank · 2 h 10 min left" -->
     <string name="inbox_ticket_long">%1$s · %2$d h %3$d min left</string>
     <string name="inbox_deletes_hour">Deletes in 1 hour</string>

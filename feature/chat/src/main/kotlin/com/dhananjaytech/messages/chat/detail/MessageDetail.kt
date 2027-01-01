@@ -44,11 +44,13 @@ import com.dhananjaytech.messages.chat.common.TellProblem
 import com.dhananjaytech.messages.chat.common.copyText
 import com.dhananjaytech.messages.chat.common.phoneSaysCopied
 import com.dhananjaytech.messages.chat.common.rememberKey
+import com.dhananjaytech.messages.chat.talk.CautionStrip
 import com.dhananjaytech.messages.chat.talk.LinkSheet
 import com.dhananjaytech.messages.chat.talk.ReportSheet
 import com.dhananjaytech.messages.chat.talk.hiddenWhenShared
 import com.dhananjaytech.messages.chat.talk.rememberToday
 import com.dhananjaytech.messages.chat.talk.sharedMessage
+import com.dhananjaytech.messages.chat.text.isBankNewsFromMobile
 import com.dhananjaytech.messages.chat.text.LocalTimeText
 import com.dhananjaytech.messages.chat.text.rememberTimeText
 import com.dhananjaytech.messages.chat.text.trusted
@@ -170,6 +172,7 @@ private fun DetailPage(graph: AppGraph, model: DetailModel, nav: DetailNav, stat
                 ) {
                     val first = state.smsFirst(scam)
                     if (first) OriginalCard(ui, scam)
+                    if (!scam && settings.spam.scamWarnings && !calm && message.isBankNewsFromMobile(state.chat)) CautionStrip()
                     if (scam || detail != null || spam) Column(Modifier.fillMaxWidth().sharedMessage(message.id), Arrangement.spacedBy(10.dp)) {
                         when {
                             scam -> ScamTop(ui, reasons)
@@ -213,6 +216,7 @@ private fun DetailPage(graph: AppGraph, model: DetailModel, nav: DetailNav, stat
             val sent = stringResource(R.string.chat_report_sending)
             ReportSheet(graph, message, { words, sim -> model.report(words, sim) { haptics.confirm(); toast.show(sent) } }, dismiss)
         }
+        is DetailOver.Live -> AskSheet(ui, now.pnr, { sim -> model.askRail(now.pnr, sim) { haptics.confirm() } }, dismiss)
         is DetailOver.Link -> LinkSheet(now.link, now.stranger, { model.problem = it }, { if (!phoneSaysCopied) toast.show(copied) }, dismiss)
     }
 }

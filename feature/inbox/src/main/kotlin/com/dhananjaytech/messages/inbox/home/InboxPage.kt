@@ -351,7 +351,7 @@ internal fun InboxPage(
             if (known) messages(items, look, model, actions, words, firstBand = !named, firstCard = !hasCard, picks?.groups, rowNow, nudges = page.home && atRest && !picking && active && !reading.shown && !blank)
             when {
                 waiting && items.loadState.refresh !is LoadState.Error -> item("loading", "notice") { SkeletonCard(Modifier.padding(horizontal = look.edge)) }
-                blank -> item("blank", "blank") { Box(Modifier.padding(horizontal = look.edge).plate(AppTheme.shapes.card)) { Blank(tab, page.home, look.access, simName, busy, actions.request) } }
+                blank -> item("blank", "blank") { Box(Modifier.padding(horizontal = look.edge).plate(AppTheme.shapes.card)) { Blank(tab, page.home && !page.partial.collectAsStateWithLifecycle().value, look.access, simName, busy, actions.request) } }
                 items.itemCount == 0 && items.loadState.refresh is LoadState.Error -> item("error", "blank") {
                     EmptyState(stringResource(R.string.inbox_load_failed), LineIcons.Alert.ref, Modifier.padding(horizontal = look.edge).plate(AppTheme.shapes.card), action = stringResource(DesignR.string.common_try_again), onAction = { items.retry() })
                 }

@@ -217,10 +217,11 @@ class LockTest : DataTest() {
         put("other chats of the sender", chats.map { data.conversations.siblings(it).first() }.toString())
         put("known sender", data.known(friend).toString())
         put("messages of a chat", chats.map { data.messages.paged(it).all() }.toString())
+        put("messages of a sender", chats.map { data.messages.ofSender(it).all() }.toString())
         put("message", messages.map { data.messages.message(it).first() }.toString())
         put("starred", data.messages.starred().all().toString())
         put("home", data.home.content().first().toString())
-        for (q in listOf(SearchQuery("Luigi"), SearchQuery("884422"), SearchQuery(friend), SearchQuery(minAmount = Money(1)), SearchQuery(hasCode = true), SearchQuery(starredOnly = true), SearchQuery("dinner", conversationId = chats.first()))) {
+        for (q in listOf(SearchQuery("Luigi"), SearchQuery("884422"), SearchQuery(friend), SearchQuery(minAmount = Money(1)), SearchQuery(hasCode = true), SearchQuery(starredOnly = true), SearchQuery("dinner", conversationId = chats.first()), SearchQuery("dinner", conversationId = chats.first(), ofSender = true))) {
             put("search $q", data.search.search(q).all().toString())
             put("count $q", if (data.search.count(q).first() == 0) "" else secrets.toString())
         }

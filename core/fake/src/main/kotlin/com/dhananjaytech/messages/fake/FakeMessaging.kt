@@ -3,6 +3,7 @@ package com.dhananjaytech.messages.fake
 import androidx.paging.LoadState
 import androidx.paging.LoadStates
 import androidx.paging.PagingData
+import com.dhananjaytech.messages.model.Asked
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.ComposerRepository
 import com.dhananjaytech.messages.model.ChatName
@@ -20,6 +21,7 @@ import com.dhananjaytech.messages.model.MessageAction
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.MessageRepository
 import com.dhananjaytech.messages.model.Participant
+import com.dhananjaytech.messages.model.Rail
 import com.dhananjaytech.messages.model.RuleCondition
 import com.dhananjaytech.messages.model.RuleSource
 import com.dhananjaytech.messages.model.SendCost
@@ -29,10 +31,12 @@ import com.dhananjaytech.messages.model.SortRule
 import com.dhananjaytech.messages.model.TimePassedException
 import com.dhananjaytech.messages.model.UndoKind
 import com.dhananjaytech.messages.model.defaultCategory
+import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.signed
 import com.dhananjaytech.messages.model.unsigned
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -105,11 +109,16 @@ internal class FakeConversations(private val graph: FakeAppGraph) : Conversation
     }
 
     private fun ConversationAction.undoKind() = when (this) {
-        ConversationAction.ARCHIVE, ConversationAction.UNARCHIVE -> UndoKind.ARCHIVE
-        ConversationAction.DELETE, ConversationAction.RESTORE -> UndoKind.DELETE
-        ConversationAction.SPAM, ConversationAction.NOT_SPAM -> UndoKind.SPAM
-        ConversationAction.BLOCK, ConversationAction.UNBLOCK -> UndoKind.BLOCK
-        ConversationAction.MARK_READ, ConversationAction.MARK_UNREAD -> UndoKind.MARK_READ
+        ConversationAction.ARCHIVE -> UndoKind.ARCHIVE
+        ConversationAction.UNARCHIVE -> UndoKind.UNARCHIVE
+        ConversationAction.DELETE -> UndoKind.DELETE
+        ConversationAction.RESTORE -> UndoKind.RESTORE
+        ConversationAction.SPAM -> UndoKind.SPAM
+        ConversationAction.NOT_SPAM -> UndoKind.NOT_SPAM
+        ConversationAction.BLOCK -> UndoKind.BLOCK
+        ConversationAction.UNBLOCK -> UndoKind.UNBLOCK
+        ConversationAction.MARK_READ -> UndoKind.MARK_READ
+        ConversationAction.MARK_UNREAD -> UndoKind.MARK_UNREAD
         ConversationAction.PIN, ConversationAction.UNPIN -> UndoKind.PIN
         ConversationAction.MUTE, ConversationAction.UNMUTE -> UndoKind.MUTE
         else -> UndoKind.OTHER
@@ -167,6 +176,20 @@ internal class FakeMessages(private val graph: FakeAppGraph) : MessageRepository
     override fun paged(conversationId: ConversationId, binned: Boolean): Flow<PagingData<Message>> =
         db.map { it.of(conversationId, binned) }.distinctUntilChanged().map { onePage(it) }
 
+    /** As the real one: without the locked chats. */
+    private fun FakeDb.ofSender(id: ConversationId): List<Message> {
+        val lock = graph.settings.settings.value.lock
+        val closed = if (lock.locks(LockScope.CHOSEN_CHATS) && !graph.lock.unlocked(LockScope.CHOSEN_CHATS).value) lock.chats else emptySet()
+        val key = conversations.firstOrNull { it.id == id }?.groupKey
+        val chats = conversations.filter { (it.id == id || key != null && it.groupKey == key) && it.category != CategoryId.SPAM }.mapTo(HashSet()) { it.id } - closed
+        return messages.filter { it.conversationId in chats && it.binnedAt == null }.sortedByDescending { it.at }
+    }
+
+    override fun ofSender(conversationId: ConversationId): Flow<PagingData<Message>> = 
+        combine(db, graph.settings.settings, graph.lock.unlocked(LockScope.CHOSEN_CHATS)) { d, _, _ -> d.ofSender(conversationId) }.distinctUntilChanged().map { onePage(it) }
+
+    override suspend fun indexOfSender(conversationId: ConversationId, id: MessageId): Int? = db.value.ofSender(conversationId).indexOfFirst { it.id == id }.takeIf { it >= 0 }
+
     override fun message(id: MessageId): Flow<Message?> = db.map { d -> d.messages.firstOrNull { it.id == id } }.distinctUntilChanged()
 
     override fun starred(): Flow<PagingData<Message>> =
@@ -191,12 +214,19 @@ internal class FakeMessages(private val graph: FakeAppGraph) : MessageRepository
             })
         }
         when (action) {
-            MessageAction.DELETE, MessageAction.RESTORE -> graph.change(UndoKind.DELETE, ids.size, next)
+            MessageAction.DELETE -> graph.change(UndoKind.DELETE, ids.size, next)
+            MessageAction.RESTORE -> graph.change(UndoKind.RESTORE, ids.size, next)
+            MessageAction.UNSTAR -> graph.change(UndoKind.UNSTAR, ids.size, next)
             else -> db.update(next)
         }
     }
 
     override fun isSending(): Flow<Boolean> = db.map { d -> d.messages.any { it.state == DeliveryState.HELD || it.state == DeliveryState.SENDING } }.distinctUntilChanged()
+
+    override fun asked(pnr: String): Flow<Asked?> = db.map { d ->
+        val question = d.messages.filter { it.outgoing && it.address == Rail.NUMBER && it.body == Rail.question(pnr) && it.binnedAt == null }.maxByOrNull { it.at }
+        question?.let { q -> Asked(q, d.messages.filter { !it.outgoing && it.at >= q.at && it.binnedAt == null && Rail.names(it.body, pnr) }.maxByOrNull { it.at }) }
+    }.distinctUntilChanged()
 
     override suspend fun emptyBin() = db.update { d -> d.copy(messages = d.messages.filter { it.binnedAt == null }) }
 }
@@ -233,6 +263,7 @@ internal class FakeComposer(private val graph: FakeAppGraph) : ComposerRepositor
 
     override suspend fun send(request: SendRequest): MessageId {
         val chat = requireNotNull(db.value.conversations.firstOrNull { it.id == request.conversationId }) { "No such conversation" }
+        check(request.only == null || chat.participants.singleOrNull()?.address == request.only) { "This chat is not only ${request.only}" }
         val now = graph.clock.now()
         if (request.sendAt?.let { it <= now } == true) throw TimePassedException()
         val delayMs = graph.settings.settings.value.sending.delaySeconds * 1000L
@@ -251,7 +282,8 @@ internal class FakeComposer(private val graph: FakeAppGraph) : ComposerRepositor
         db.update { it.copy(messages = it.messages + message, drafts = if (request.fromDraft) it.drafts - chat.id else it.drafts) }
         when (state) {
             DeliveryState.HELD -> {
-                graph.offerUndo(UndoKind.SEND, 1) { cancel(id) }
+                graph.offerUndo(UndoKind.SEND, 1, chat.id) { cancel(id) }
+                offered = id
                 graph.scope.launch {
                     delay(delayMs)
                     if (stateOf(id) == DeliveryState.HELD) deliver(id)
@@ -262,6 +294,9 @@ internal class FakeComposer(private val graph: FakeAppGraph) : ComposerRepositor
         }
         return id
     }
+
+    /** The message of the last "Undo" that was offered. */
+    private var offered: MessageId? = null
 
     private fun stateOf(id: MessageId) = db.value.messages.firstOrNull { it.id == id }?.state
 
@@ -278,9 +313,12 @@ internal class FakeComposer(private val graph: FakeAppGraph) : ComposerRepositor
         }
     }
 
-    override suspend fun cancel(id: MessageId) = db.update { d ->
-        val m = d.messages.firstOrNull { it.id == id && (it.state == DeliveryState.HELD || it.state == DeliveryState.SCHEDULED) } ?: return@update d
-        d.copy(messages = d.messages - m, drafts = d.drafts + (m.conversationId to Draft(m.body.unsigned(signature), simId = m.simId)))
+    override suspend fun cancel(id: MessageId) {
+        db.update { d ->
+            val m = d.messages.firstOrNull { it.id == id && (it.state == DeliveryState.HELD || it.state == DeliveryState.SCHEDULED) } ?: return@update d
+            d.copy(messages = d.messages - m, drafts = d.drafts + (m.conversationId to Draft(m.body.unsigned(signature), simId = m.simId)))
+        }
+        if (offered == id) graph.undo.pending.value?.takeIf { it.kind == UndoKind.SEND }?.let { graph.undo.dismiss(it.id) }
     }
 
     override suspend fun reschedule(id: MessageId, sendAt: Long) = if (sendAt <= graph.clock.now()) Unit else db.update { d ->

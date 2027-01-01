@@ -140,6 +140,33 @@ class InboxRegressionTest : Stage() {
         assertTrue(model.selection.ids.isEmpty())
     }
 
+    /** "Read" on a chat that is read did nothing. */
+    @Test fun theArchiveOffersReadOrUnreadLikeHome() {
+        base.does(ConversationAction.MARK_READ, "t5")
+        base.does(ConversationAction.MARK_UNREAD, "t3")
+        base.does(ConversationAction.ARCHIVE, "t5", "t3")
+        val model = ListModel(base, ListKind.ARCHIVE)
+        model.selection.start(second.conversationId)
+        show { ListScreen(base, list, ListKind.ARCHIVE, Modifier, model) }
+        await("Read")
+        rule.runOnIdle { model.selection.start(first.conversationId) }
+        await("Unread")
+        rule.onNode(hasText("Unread") or hasContentDescription("Unread")).performClick()
+        rule.waitUntil(10_000) { base.chat("t5")!!.unreadCount > 0 }
+    }
+
+    /** They stood 4 and 8 dp beside the line of their neighbours. */
+    @Test fun theSmallButtonsOfTheSearchStandInTheirLine() {
+        fun middle(text: String) = rule.onNode(hasText(text), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.y
+        val model = search()
+        rule.runOnIdle { model.keep(); model.type("") }
+        await("Recent")
+        assertEquals(middle("Recent"), middle("Clear"), 3f)
+        rule.runOnIdle { model.change { it.copy(links = true, starred = true) } }
+        await("Remove filters")
+        assertEquals(middle("Starred"), middle("Remove filters"), 3f)
+    }
+
     @Test fun theBinChecksAgainWhenPermanentDeletionIsConfirmed() {
         val deleted = mutableSetOf<ConversationId>()
         val store = base.with(object : ConversationRepository by base.conversations {

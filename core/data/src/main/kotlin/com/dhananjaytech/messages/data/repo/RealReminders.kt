@@ -10,9 +10,9 @@ import com.dhananjaytech.messages.data.detailOf
 import com.dhananjaytech.messages.data.detailText
 import com.dhananjaytech.messages.data.index.Indexer
 import com.dhananjaytech.messages.data.index.Senders
-import com.dhananjaytech.messages.data.index.after
 import com.dhananjaytech.messages.data.index.cancelled
 import com.dhananjaytech.messages.data.index.day
+import com.dhananjaytech.messages.data.index.ended
 import com.dhananjaytech.messages.data.index.faceOf
 import com.dhananjaytech.messages.data.index.factId
 import com.dhananjaytech.messages.data.index.held
@@ -157,7 +157,7 @@ class RealReminders(private val indexer: Indexer, private val messages: RealMess
         val plain = model(ids)
         val chat = lockedBy(places, locked) ?: return plain
         val title = titles.getOrPut(chat) { indexer.db.conversations().summary(chat)?.let { mapper.title(it) }.orEmpty() }
-        return plain.copy(title = title, amount = null, minimumDue = null, note = null, detail = null, accountId = null, waitlist = emptyList(), covered = true)
+        return plain.copy(title = title, amount = null, minimumDue = null, note = null, detail = null, accountId = null, waitlist = emptyList(), statusAt = null, chartReady = false, covered = true)
     }
 
     override fun reminders(filter: ReminderFilter): Flow<List<Reminder>> = combine(all, days) { list, _ ->
@@ -280,15 +280,20 @@ class RealReminders(private val indexer: Indexer, private val messages: RealMess
             separate
         }
         val row = rowOf(reminder, target, source, old).copy(edited = reminder.edited, deleted = reminder.ignored)
+        val come = reminder.doneByHand && hasCome(reminder, source, old)
         val next = when {
             row.done -> row.copy(doneByUser = true, paidByFingerprint = paidBy?.fingerprint ?: old?.paidByFingerprint)
-            // "Not paid": then no payment belongs to it, and none is a question.
-            reminder.doneByHand -> row.copy(doneByUser = true, paidByFingerprint = null, maybePaidBy = null)
+            // "Not paid": then no payment belongs to it, and none is a question. But a pin ends when the parcel has come since the backup.
+            reminder.doneByHand && !come -> row.copy(doneByUser = true, paidByFingerprint = null, maybePaidBy = null)
             // Nobody said it. What this phone read in its messages counts.
-            else -> row.copy(doneByUser = false, done = old?.done == true, doneAt = old?.doneAt, paidByFingerprint = old?.paidByFingerprint, maybePaidBy = old?.maybePaidBy)
+            else -> row.copy(detail = if (come) old?.detail else row.detail, doneByUser = false, done = old?.done == true, doneAt = old?.doneAt, paidByFingerprint = old?.paidByFingerprint, maybePaidBy = old?.maybePaidBy)
         }
         if (old == null && next.isRound) indexer.reminders.putRound(next) else dao.put(next)
     }
+
+    /** This phone knows of a delivery that the backup did not know: [source] was the newest message then. A backup file has no [Reminder.detail]. */
+    private fun hasCome(reminder: Reminder, source: MessageRow?, now: ReminderRow?): Boolean =
+        reminder.kind == ReminderKind.PARCEL && source != null && now != null && partsOf(now).any { (it.detail as? Detail.Parcel)?.stage?.ended == true && it.at > source.at }
 
     private val ReminderRow.isVisit get() = id.startsWith("event:") && (detailOf(detail) as? Detail.Event)?.isWithDoctor == true
 
@@ -310,18 +315,24 @@ class RealReminders(private val indexer: Indexer, private val messages: RealMess
 
     override suspend fun setDone(id: ReminderId, done: Boolean) {
         val old = dao.byId(id.value) ?: return
-        val later = if (done != old.done) old.after(here) else null
-        val next = if (done && later != null) indexer.reminders.next(old, later) else null
+        val now = clock.now()
+        val next = if (done && !old.done) indexer.reminders.nextTime(old, now)?.let { indexer.reminders.next(old, it) } else null
         // "Not done": then its next round goes too, unless the user changed that one.
         val early = indexer.change {
-            val made = if (!done && later != null) indexer.reminders.untouched(old) else null
-            dao.put(old.held().copy(done = done, doneAt = clock.now().takeIf { done }, snoozedUntil = null, doneByUser = true, maybePaidBy = null,
+            val made = if (!done && old.done) indexer.reminders.untouched(old) else null
+            dao.put(old.held().copy(done = done, doneAt = now.takeIf { done }, snoozedUntil = old.snoozedUntil?.takeIf { it > now }, doneByUser = true, maybePaidBy = null,
                 // "Paid" is also the answer to "was it this payment?", and "not paid" the other one.
                 paidByFingerprint = (old.paidByFingerprint ?: old.maybePaidBy).takeIf { done }))
             if (next != null) dao.put(next.row)
             made?.also { dao.remove(it.id) }
         }
-        undo.offer(UndoKind.REMINDER_DONE, 1) { indexer.change { dao.put(old); if (early != null) dao.put(early); if (next != null) next.was?.let { dao.put(it) } ?: dao.remove(next.row.id) } }
+        undo.offer(if (done) UndoKind.REMINDER_DONE else UndoKind.REMINDER_OPEN, 1) { indexer.change { dao.put(old); if (early != null) dao.put(early); if (next != null) next.was?.let { dao.put(it) } ?: dao.remove(next.row.id) } }
+    }
+
+    override suspend fun pin(id: ReminderId, on: Boolean) = indexer.change {
+        val old = dao.byId(id.value)?.takeIf { it.kind == ReminderKind.PARCEL.name } ?: return@change
+        val ended = !on && (detailOf(old.detail) as? Detail.Parcel)?.stage?.ended == true
+        dao.put(old.held().copy(done = ended, doneAt = old.sourceAt.takeIf { ended }, doneByUser = on))
     }
 
     override suspend fun snooze(id: ReminderId, until: Long) = indexer.change { dao.byId(id.value)?.let { dao.put(it.held().copy(snoozedUntil = until)) }; Unit }
@@ -364,6 +375,7 @@ class RealReminders(private val indexer: Indexer, private val messages: RealMess
         val kind = enumOr(kind, ReminderKind.OWN)
         val facts = facts()
         val ended = !done && isOver(kind, facts.cancelled)
+        val told = if (facts is Detail.Trip) partsOf(this) else emptyList()
         val at = localAt(here)
         return Reminder(
             id = ReminderId(id), kind = kind, title = title, at = at, allDay = allDay, amount = amount?.let { Money(it, currency ?: "INR") },
@@ -374,7 +386,7 @@ class RealReminders(private val indexer: Indexer, private val messages: RealMess
             paidByMessageId = paidByFingerprint?.let(ids::get),
             maybePaidByMessageId = maybePaidBy?.takeIf { !done && !ended }?.let(ids::get), detail = facts, edited = edited,
             // A trip ends with its day. But that a bill was paid or a parcel came, somebody must say.
-            over = ended && kind in OPEN_ENDED, waitlist = if (facts is Detail.Trip) waitlistOf(partsOf(this)) else emptyList(), doneByHand = doneByUser,
+            over = ended && kind in OPEN_ENDED, waitlist = waitlistOf(told), statusAt = told.lastOrNull { (it.detail as? Detail.Trip)?.status != null }?.at, chartReady = told.any { it.chart }, doneByHand = doneByUser,
             roundOf = if (isRound) "${ending.orEmpty()}@$senderKey" else null, byApp = sourceFingerprint != null && !id.startsWith("own:"),
             // As `MoneyBook` names the account of a bill.
             accountId = (facts as? Detail.Bill)?.accountEnding?.let { digits -> senderKey?.let { AccountId("$it:$digits") } },

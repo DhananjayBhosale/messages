@@ -52,7 +52,11 @@ data class Reminder(
     val over: Boolean = false,
     /** The places a waiting list had, oldest first (24, 12, 3). They stay when the ticket is confirmed. */
     val waitlist: List<Int> = emptyList(),
-    /** The user said "paid" or "not paid", "done" or "not done". This is final: no message changes [done] any more. */
+    /** When a message last named the status of the trip. An old status must not look live. */
+    val statusAt: Long? = null,
+    /** The railway has given out the seats: nothing moves any more. */
+    val chartReady: Boolean = false,
+    /** The user said "paid" or "not paid", "done" or "not done". This is final: no message changes [done] any more. Only a parcel that is [pinned] still ends with "delivered". */
     val doneByHand: Boolean = false,
     /** Whose bill this will be, while it is only the next round of a repeating bill. For the backup; a screen passes it on. */
     val roundOf: String? = null,
@@ -69,6 +73,9 @@ data class Reminder(
 ) {
     /** The user or a message said that it is paid, received or done. A day that passed says nothing. */
     val settled: Boolean get() = done && !over
+
+    /** The user keeps this parcel until it is here: it never ends by its date, and stands before the others. The same as "not delivered" by hand. */
+    val pinned: Boolean get() = kind == ReminderKind.PARCEL && doneByHand && !done
 }
 
 /**

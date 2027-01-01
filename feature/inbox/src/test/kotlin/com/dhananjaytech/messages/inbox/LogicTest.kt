@@ -34,6 +34,7 @@ import com.dhananjaytech.messages.intel.Money
 import com.dhananjaytech.messages.model.CategoryId
 import com.dhananjaytech.messages.model.ChatMark
 import com.dhananjaytech.messages.model.ConversationId
+import com.dhananjaytech.messages.model.DeliveryState
 import com.dhananjaytech.messages.model.HomeContent
 import com.dhananjaytech.messages.model.SimFilter
 import com.dhananjaytech.messages.model.SimId
@@ -122,6 +123,16 @@ class LogicTest {
         assertEquals(ids(1), s.ids)
         s.keep(ids(2))
         assertEquals(0, s.size)
+    }
+
+    /** A message that waits for its time was not sent yet, and the row says so. */
+    @Test fun aScheduledMessageSaysSoInItsRow() {
+        val zone = ZoneId.of(FakeData.ZONE)
+        val maker = RowMaker(Words(ApplicationProvider.getApplicationContext(), zone, Locale.forLanguageTag("en-IN"), false), LocalDate.of(2026, 12, 25), RowPrefs(), FakeData.categories, FakeData.NOW)
+        val chat = runBlocking { FakeAppGraph().conversations.conversation(ConversationId("t2")).first()!! }
+        fun row(state: DeliveryState) = maker.row(chat.copy(draft = null, last = chat.last!!.copy(body = "See you at nine", outgoing = true, state = state))).let { it.snippet.text to it.spoken.contains("Scheduled: See you at nine") }
+        assertEquals("Scheduled: See you at nine" to true, row(DeliveryState.SCHEDULED))
+        assertEquals("You: See you at nine" to false, row(DeliveryState.SENT))
     }
 
     /** Every set holds what a question to each chat would give. */

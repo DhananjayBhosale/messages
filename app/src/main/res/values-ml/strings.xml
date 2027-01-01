@@ -15,17 +15,37 @@
         <item quantity="one">ആർക്കൈവ് ചെയ്തു</item>
         <item quantity="other">%1$d എണ്ണം ആർക്കൈവ് ചെയ്തു</item>
     </plurals>
+    <plurals name="undo_unarchive">
+        <item quantity="one">ആർക്കൈവിൽ നിന്ന് തിരികെ ഇട്ടു</item>
+        <item quantity="other">%1$d എണ്ണം ആർക്കൈവിൽ നിന്ന് തിരികെ ഇട്ടു</item>
+    </plurals>
     <plurals name="undo_delete">
         <item quantity="one">ഇല്ലാതാക്കി</item>
         <item quantity="other">%1$d എണ്ണം ഇല്ലാതാക്കി</item>
+    </plurals>
+    <plurals name="undo_restore">
+        <item quantity="one">തിരികെ എടുത്തു</item>
+        <item quantity="other">%1$d എണ്ണം തിരികെ എടുത്തു</item>
     </plurals>
     <plurals name="undo_spam">
         <item quantity="one">സ്‌പാമിലേക്ക് മാറ്റി</item>
         <item quantity="other">%1$d എണ്ണം സ്‌പാമിലേക്ക് മാറ്റി</item>
     </plurals>
+    <plurals name="undo_not_spam">
+        <item quantity="one">സ്‌പാം അല്ല</item>
+        <item quantity="other">%1$d എണ്ണം സ്‌പാം അല്ല</item>
+    </plurals>
     <plurals name="undo_block">
         <item quantity="one">ബ്ലോക്ക് ചെയ്തു</item>
         <item quantity="other">%1$d എണ്ണം ബ്ലോക്ക് ചെയ്തു</item>
+    </plurals>
+    <plurals name="undo_unblock">
+        <item quantity="one">അൺബ്ലോക്ക് ചെയ്തു</item>
+        <item quantity="other">%1$d എണ്ണം അൺബ്ലോക്ക് ചെയ്തു</item>
+    </plurals>
+    <plurals name="undo_unstar">
+        <item quantity="one">സ്റ്റാർ മാറ്റി</item>
+        <item quantity="other">%1$d സ്റ്റാറുകൾ മാറ്റി</item>
     </plurals>
     <plurals name="undo_move">
         <item quantity="one">മാറ്റി</item>
@@ -34,6 +54,10 @@
     <plurals name="undo_read">
         <item quantity="one">വായിച്ചതായി അടയാളപ്പെടുത്തി</item>
         <item quantity="other">%1$d എണ്ണം വായിച്ചതായി അടയാളപ്പെടുത്തി</item>
+    </plurals>
+    <plurals name="undo_unread">
+        <item quantity="one">വായിക്കാത്തതായി അടയാളപ്പെടുത്തി</item>
+        <item quantity="other">%1$d എണ്ണം വായിക്കാത്തതായി അടയാളപ്പെടുത്തി</item>
     </plurals>
     <plurals name="undo_ignored">
         <item quantity="one">അവഗണിച്ചു</item>
@@ -50,6 +74,10 @@
     <plurals name="undo_reminder_done">
         <item quantity="one">റിമൈൻഡർ പൂർത്തിയായി</item>
         <item quantity="other">%1$d റിമൈൻഡറുകൾ പൂർത്തിയായി</item>
+    </plurals>
+    <plurals name="undo_reminder_open">
+        <item quantity="one">റിമൈൻഡർ പൂർത്തിയായിട്ടില്ല</item>
+        <item quantity="other">%1$d റിമൈൻഡറുകൾ പൂർത്തിയായിട്ടില്ല</item>
     </plurals>
     <plurals name="undo_send">
         <item quantity="one">അയയ്ക്കുന്നു…</item>

@@ -30,10 +30,12 @@ import com.dhananjaytech.messages.model.HomeContent
 import com.dhananjaytech.messages.model.HomeShortcut
 import com.dhananjaytech.messages.model.MessageId
 import com.dhananjaytech.messages.model.MoneyAccount
+import com.dhananjaytech.messages.model.Rail
 import com.dhananjaytech.messages.model.Reminder
 import com.dhananjaytech.messages.model.ReminderId
 import com.dhananjaytech.messages.model.ReminderKind
 import com.dhananjaytech.messages.model.figure
+import com.dhananjaytech.messages.model.groupReference
 import com.dhananjaytech.messages.model.payee
 import com.dhananjaytech.messages.model.settings.HomeSection
 import com.dhananjaytech.messages.model.settings.HomeSectionKind
@@ -66,7 +68,7 @@ internal data class TicketUi(
 /** On the day of travel, while no code is live, the trip stands where the code ticket stands. Copy takes the PNR. */
 @Immutable
 internal data class TripTicketUi(
-    override val size: SectionSize, val messageId: MessageId?, val reminder: ReminderId, val chat: ConversationId?, val way: String, val time: String, /** "C2 41 · PNR 0000000123" */ val meta: String, val pnr: String,
+    override val size: SectionSize, val messageId: MessageId?, val reminder: ReminderId, val chat: ConversationId?, val way: String, val time: String, /** "C2 41 · PNR 000 0000 123" */ val meta: String, val pnr: String,
     val spoken: String, override val color: Color, /** When the trip is over and the ticket goes. */ val endsAt: Long,
 ) : SectionUi {
     override val kind get() = HomeSectionKind.CODE_TICKET
@@ -122,10 +124,14 @@ internal data class CardUi(
     val chat: ConversationId? = null,
     /** The same card without amounts, for the lock on Money. Null when that lock is not used. */
     val quiet: CardUi? = null,
-    /** When it is due, leaves or comes. The strip stands in this order. */
+    /** When it is due, leaves or comes; 0 for a pinned one. The strip stands in this order. */
     val at: Long? = null,
-    /** The words in [sub] and [more] that say a bill is late: they are red. */
+    /** The words in [sub] and [more] that say a bill is late or a trip is off: they are red. */
     val late: String? = null,
+    /** The words there that say a seat is not sure yet. */
+    val unsure: String? = null,
+    /** The large card has it to copy. */
+    val pnr: Fact.Code? = null,
 )
 
 @Immutable
@@ -177,17 +183,25 @@ internal class SectionMaker(private val rows: RowMaker) {
                 val from = trip?.from
                 val to = trip?.to
                 val departs = trip?.departsAt ?: at
+                val said = trip?.status?.let(words::tripStatus)
+                // A sure seat needs no words on a small card.
+                val news = said.takeUnless { trip?.status in SURE }
+                val bad = trip?.status in BAD
                 base.copy(
                     title = if (from != null && to != null) words.get(DesignR.string.common_route, from, to) else r.way(trip),
-                    sub = whenText(at, r.allDay || trip?.dayOnly == true), seat = trip?.seats?.joinToString(" ")?.ifEmpty { null } ?: r.note,
-                    more = listOfNotNull(date?.let { words.near(it, today) }, listOfNotNull(trip?.number, trip?.name).joinToString(" ").ifEmpty { null }, trip?.status?.let(words::tripStatus)).joinToString(" · "),
+                    sub = listOfNotNull(whenText(at, r.allDay || trip?.dayOnly == true), news).joinToString(" · "), seat = trip?.seats?.joinToString(" ")?.ifEmpty { null } ?: r.note,
+                    more = listOfNotNull(date?.let { words.near(it, today) }, listOfNotNull(trip?.number, trip?.name).joinToString(" ").ifEmpty { null }, said,
+                        if (r.chartReady && !bad) words.get(DesignR.string.common_chart_prepared) else null, r.statusAt?.let { words.asOf(it, today) }).joinToString(" · "),
                     leg = if (from != null && to != null && departs != null && !trip.dayOnly) Leg(from, to, words.time(departs), trip.arrivesAt?.let { words.time(it) }, r.kind.vehicle()) else null,
+                    late = news.takeIf { bad }, unsure = news.takeUnless { bad },
+                    pnr = trip?.reference?.takeIf { Rail.isPnr(it) }?.let { rows.code(it, CategoryId.TRAVEL, DesignR.string.common_copy_pnr).copy(shown = words.get(DesignR.string.common_pnr_number, groupReference(it)), hidden = false) },
                 )
             }
             HomeSectionKind.PARCELS -> {
                 val parcel = r.detail as? Detail.Parcel
                 val code = parcel?.deliveryCode
                 base.copy(
+                    at = if (r.pinned) 0 else at,
                     sub = when {
                         parcel?.stage == Detail.Parcel.Stage.DELIVERED -> words.get(DesignR.string.common_parcel_delivered)
                         at == null -> words.get(DesignR.string.common_parcel_on_the_way)
@@ -227,7 +241,7 @@ internal class SectionMaker(private val rows: RowMaker) {
         val way = if (from != null && to != null) words.get(DesignR.string.common_route, from, to) else r.way(trip)
         val pnr = trip.reference!!
         val time = words.time(trip.departsAt!!)
-        val meta = listOfNotNull(trip.seats.joinToString(" ").ifEmpty { null }, words.get(DesignR.string.common_pnr_number, pnr)).joinToString(" · ")
+        val meta = listOfNotNull(trip.status?.takeUnless { it in SURE }?.let(words::tripStatus), trip.seats.joinToString(" ").ifEmpty { null }, words.get(DesignR.string.common_pnr_number, groupReference(pnr))).joinToString(" · ")
         return TripTicketUi(
             section.size, r.sourceMessageId, r.id, chat, way, time, if (section.size == SectionSize.SMALL) way else meta, pnr,
             listOf(way, time, meta).joinToString(", "), rows.colour(CategoryId.TRAVEL), trip.endsAt(trip.departsAt!!),
@@ -261,6 +275,8 @@ internal class SectionMaker(private val rows: RowMaker) {
 
     private companion object {
         const val HOUR = 3_600_000L
+        val SURE = setOf("Confirmed", "Arriving")
+        val BAD = setOf("Cancelled", "Delayed", "Rescheduled")
     }
 
     private fun money(m: Money) = if (rows.prefs.hideAmounts) HIDDEN_AMOUNT else m.text()

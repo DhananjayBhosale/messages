@@ -42,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -88,7 +87,6 @@ import com.dhananjaytech.messages.model.settings.AppSettings
 import com.dhananjaytech.messages.model.settings.BackupSchedule
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.LockSettings
-import com.dhananjaytech.messages.model.settings.NotificationButton
 import com.dhananjaytech.messages.model.settings.NotifyMode
 import com.dhananjaytech.messages.model.settings.OtpAutoDelete
 import com.dhananjaytech.messages.model.settings.SendSettings
@@ -231,11 +229,28 @@ internal class BehaviourTest : Stage() {
         assertEquals(listOf(false, true, false), scrolled)
     }
 
-    @Test fun developerOptionsShowOnlyWhenTurnedOn() {
+    @Test fun developerSettingsShowUntilTheyAreHidden() {
         val g = graph()
         show { SettingsScreen(g, nav) }
-        val shown = g.settings.settings.value.developer.shown
-        assertEquals(if (shown) 1 else 0, rule.onAllNodesWithText("Developer Options").fetchSemanticsNodes().size)
+        rule.onNodeWithText("Developer Settings").assertExists()
+        runBlocking { g.settings.update { it.copy(developer = it.developer.copy(shown = false)) } }
+        rule.waitForIdle()
+        rule.onNodeWithText("Developer Settings").assertDoesNotExist()
+    }
+
+    @Test fun theSearchFindsTheButtonsAndSoundsInDeveloperSettings() {
+        var opened = 0
+        val g = graph()
+        show { SettingsScreen(g, SettingsNav({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { opened++ }, {}, {})) }
+        for (word in listOf("Buttons", "ringtone", "vibration", "options")) {
+            rule.onNode(hasSetTextAction()).performTextReplacement(word)
+            rule.waitForIdle()
+            rule.onAllNodesWithText("Developer Settings").onFirst().performClick()
+        }
+        assertEquals(4, opened)
+        rule.onNode(hasSetTextAction()).performTextReplacement("Buttons")
+        rule.waitForIdle()
+        rule.onNodeWithText("Notifications").assertDoesNotExist()
     }
 
     @Test fun categoryModeIsSaved() {
@@ -304,18 +319,6 @@ internal class BehaviourTest : Stage() {
         // Repaired there: gone after the return.
         move(Lifecycle.State.STARTED); now = now.take(1); move(Lifecycle.State.RESUMED)
         rule.onNodeWithText("Banners are off").assertDoesNotExist(); rule.onNodeWithText("OTP notifications are limited").assertExists()
-    }
-
-    @Test fun onlyThreeNotificationButtons() {
-        val g = graph()
-        show { NotificationsScreen(g, {}) }
-        tap("Buttons")
-        rule.onNode(hasText("Archive") and hasClick()).assertIsNotEnabled()
-        rule.onNodeWithContentDescription("Remove Reply").performClick()
-        rule.waitForIdle()
-        rule.onNode(hasText("Archive") and hasClick()).assertIsEnabled().performClick()
-        rule.waitForIdle()
-        assertEquals(listOf(NotificationButton.COPY_CODE, NotificationButton.MARK_READ, NotificationButton.ARCHIVE), g.settings.settings.value.notifications.buttons)
     }
 
     @Test fun tryingASwipeChangesNoMessage() {
@@ -1673,8 +1676,6 @@ internal class BehaviourTest : Stage() {
         names.forEach { rule.onNodeWithText(it).assertDoesNotExist() }
         rule.onNodeWithText("AndroidX, Jetpack Compose").assertExists()
     }
-
-    private fun hasClick() = SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)
 }
 
 @androidx.compose.runtime.Composable

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -123,6 +124,37 @@ class RemindersTest : Stage() {
         assertEquals(1f, sync.opacity)
     }
 
+    /** A day further on is on top. Its first card is done and comes back with Undo. */
+    @Test fun aCardThatComesBackOnTopIsSeen() {
+        val today = LocalDate.of(2026, 12, 25)
+        val some = runBlocking { graph().reminders.reminder(ReminderId("r1")).first()!! }
+        val days = List(20) { AgendaDay(today.plusDays(it.toLong()), listOf(some.copy(id = ReminderId("n$it")))) }
+        val all = Agenda(today, days, emptyList())
+        val without = Agenda(today, days.filterIndexed { i, _ -> i != 5 }, emptyList())
+        val map = StripMap(today, days.size, 40f, 4f, 60f)
+        lateinit var sync: AgendaSync
+        lateinit var list: LazyListState
+        show(Light) {
+            val scope = rememberCoroutineScope()
+            list = rememberLazyListState()
+            val strip = rememberLazyListState()
+            sync = remember { AgendaSync(list, strip, scope, today).apply { show(all, 1) } }
+            LazyColumn(state = list) {
+                item("pay") { Box(Modifier.height(60.dp)) }
+                items(sync.agenda.rows.size, key = { sync.agenda.rows[it].key }) { Box(Modifier.height(120.dp)) }
+            }
+            LazyRow(state = strip) { items(days.size) { Box(Modifier.height(10.dp)) } }
+        }
+        rule.runOnIdle { sync.go(days[5].date, true, map, AppMotion(MotionLevel.Off, 1f)) }
+        rule.runOnIdle { assertEquals(6, list.firstVisibleItemIndex); sync.show(without, 1) }
+        rule.runOnIdle { assertEquals("n6", list.layoutInfo.visibleItemsInfo.first().key); sync.show(all, 1) }
+        rule.runOnIdle { assertEquals("n5", list.layoutInfo.visibleItemsInfo.first().key) }
+        // Somebody who is reading in the middle of a card keeps the place.
+        rule.runOnIdle { sync.show(without, 1); list.dispatchRawDelta(30f) }
+        rule.runOnIdle { sync.show(all, 1) }
+        rule.runOnIdle { assertEquals("n6", list.layoutInfo.visibleItemsInfo.first().key) }
+    }
+
     @Test fun aTapOnTheOpenTabGoesBackToToday() {
         val ways = mutableListOf<Boolean>()
         val graph = graph()
@@ -182,6 +214,7 @@ class RemindersTest : Stage() {
         val graph = open(spec = Moving)
         rule.onNodeWithText("Tata Power").performClick()
         await("Save")
+        rule.onNodeWithText("Snooze").performClick()
         rule.onNodeWithText("Other time").performClick()
         await("Snooze until", substring = true)
         shoot("edit_snooze")
@@ -312,9 +345,15 @@ class RemindersTest : Stage() {
         rule.onNodeWithText("Tata Power").performClick()
         await("Save")
         describe("Amount").performTextReplacement("2100.50")
+        rule.onNodeWithText("Alert").performClick()
         rule.onNodeWithText("3 days before").performClick()
+        rule.onNodeWithText("Done").performClick()
+        rule.onNodeWithText("Repeat").performClick()
         rule.onNodeWithText("Yearly").performClick()
+        awaitGone("Weekly")
+        rule.onNodeWithText("Due").performClick()
         describe("One day later").performClick()
+        rule.onNodeWithText("Done").performClick()
         rule.onNodeWithText("Save").performClick()
         awaitGone("Save")
         val saved = graph.get("r1")!!
@@ -328,6 +367,7 @@ class RemindersTest : Stage() {
         val graph = open(spec = Moving)
         rule.onNodeWithText("Tata Power").performClick()
         await("Save")
+        rule.onNodeWithText("Snooze").performClick()
         rule.onNodeWithText("Tonight").performClick()
         rule.onNodeWithText("Save").performClick()
         awaitGone("Save")
@@ -388,8 +428,8 @@ class RemindersTest : Stage() {
         val graph = open()
         val card = rule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions) and (hasText("Desk lamp") or hasAnyDescendant(hasText("Desk lamp"))))
         val actions = card.fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        assertEquals(listOf("Mark as delivered", "Open message", "Send to…", "Snooze 1 hour", "Snooze until tomorrow", "Ignore"), actions.map { it.label })
-        rule.runOnUiThread { actions[3].action() }
+        assertEquals(listOf("Mark as delivered", "Open message", "Send to…", "Pin", "Snooze 1 hour", "Snooze until tomorrow", "Ignore"), actions.map { it.label })
+        rule.runOnUiThread { actions[4].action() }
         rule.waitForIdle()
         assertEquals(graph.clock.now() + 3_600_000, graph.get("r6")!!.snoozedUntil)
     }

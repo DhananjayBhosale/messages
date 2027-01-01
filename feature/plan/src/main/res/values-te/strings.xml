@@ -71,8 +71,8 @@
     <string name="plan_any_time">ఏ సమయమైనా</string>
     <string name="plan_day_earlier">ఒక రోజు ముందు</string>
     <string name="plan_day_later">ఒక రోజు తర్వాత</string>
-    <string name="plan_choose_date">తేదీ ఎంచుకోండి</string>
     <string name="plan_alert">అలర్ట్</string>
+    <string name="plan_alert_none">ఏదీ లేదు</string>
     <plurals name="plan_days_before">
         <item quantity="one">%1$d రోజు ముందు</item>
         <item quantity="other">%1$d రోజుల ముందు</item>

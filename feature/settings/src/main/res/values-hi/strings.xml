@@ -22,7 +22,6 @@
         <item quantity="other">%1$d साल</item>
     </plurals>
     <string name="settings_search">सेटिंग खोजें</string>
-    <string name="settings_notifications">नोटिफ़िकेशन</string>
     <string name="settings_swipes">स्वाइप ऐक्शन</string>
     <string name="settings_sending">मैसेज भेजना</string>
     <string name="settings_clean_up">पुराने मैसेज मिटाएं</string>
@@ -54,7 +53,7 @@
     <string name="settings_find_backup">गूगल ड्राइव क्लाउड सेव एन्क्रिप्ट रिकवरी फ़ाइल बैकअप google drive cloud save encrypt recovery xml file</string>
     <string name="settings_find_lock">फ़िंगरप्रिंट चेहरा पिन लॉक प्राइवेसी सुरक्षा पैसे कोड छिपाना fingerprint face pin privacy security money hide codes</string>
     <string name="settings_find_blocked">ब्लॉक स्पैम धोखाधड़ी फ्रॉड नंबर शब्द अनुमति लिस्ट लिंक blocked spam scam fraud number word allow list links</string>
-    <string name="settings_find_developer">होम लेआउट सेक्शन कार्ड टैब बार वाइब्रेशन कोने ऐनिमेशन स्पीड एक्सपोर्ट सेटिंग थीम फ़ाइल रीसेट एंटर लिंक चेतावनी जवाब कोड छिपाना बिना पढ़े home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge</string>
+    <string name="settings_find_developer">होम लेआउट सेक्शन कार्ड टैब बार वाइब्रेशन कोने ऐनिमेशन स्पीड एक्सपोर्ट सेटिंग थीम फ़ाइल रीसेट एंटर लिंक चेतावनी जवाब कोड छिपाना बिना पढ़े home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge notification buttons sound ringtone tone vibration vibrate sim otp options नोटिफ़िकेशन बटन आवाज़ रिंगटोन वाइब्रेट ऑप्शन</string>
     <string name="settings_find_about">वर्शन ओपन सोर्स फ़ॉन्ट प्राइवेसी पॉलिसी समस्या रेटिंग रीसेट version open source fonts privacy policy problem rate reset</string>
     <string name="settings_find_spendsense">पैसे बजट खर्च spendsense money budget</string>
     <string name="settings_mode_sound">आवाज़</string>
@@ -70,8 +69,6 @@
     <string name="settings_lock_text_all">सब कुछ दिखाएं</string>
     <string name="settings_lock_text_codes">कोड छिपाएं</string>
     <string name="settings_lock_text_none">सब कुछ छिपाएं</string>
-    <string name="settings_buttons">बटन</string>
-    <string name="settings_buttons_title">ज़्यादा से ज़्यादा तीन बटन</string>
     <string name="settings_preview">मैसेज दिखाएं</string>
     <string name="settings_sticky">OTP टिकाए रखें</string>
     <string name="settings_quiet">रात में साइलेंट</string>
@@ -79,9 +76,6 @@
     <string name="settings_quiet_note">कोड, निजी मैसेज और धोखाधड़ी की चेतावनी फिर भी बजेंगे।</string>
     <string name="settings_vibrate">वाइब्रेट करें</string>
     <string name="settings_sounds">इस फ़ोन की आवाज़ें</string>
-    <string name="settings_button_read">पढ़ लिया</string>
-    <string name="settings_button_reply">जवाब दें</string>
-    <string name="settings_button_paid">चुका दिया</string>
     <string name="settings_sample_text">Amazon पर ₹2,499 के लिए आपका कोड %1$s है</string>
     <string name="settings_checking">जांच हो रही है</string>
     <string name="settings_health_no_problem">कोई समस्या नहीं मिली</string>
@@ -353,7 +347,7 @@
         <item>ऐप फ़ोन पर संपर्कों के नाम और नंबर सहेजता है और फ़ोटो दिखाता है। संपर्क तभी भेजा जाता है जब आप उसे जोड़ते हैं। फ़ोन की अनुमति से SIM और उसके नंबर की पहचान होती है। स्क्रीन लॉक या फ़िंगरप्रिंट Android जाँचता है। ऐप को फ़िंगरप्रिंट नहीं मिलता।</item>
         <item>सूचनाएँ, अलार्म और रीस्टार्ट के बाद शुरू होने की अनुमति से अलर्ट और तय मैसेज समय पर जाते हैं। फ़ोरग्राउंड सूचना से लंबे बैकअप और रिस्टोर जारी रहते हैं। यह ऐप बच्चों के लिए नहीं है।</item>
         <item>SMS और फ़ोटो मैसेज आपकी मोबाइल कंपनी के ज़रिए जाते हैं, जैसा हर SMS ऐप में होता है। जो आप भेजते, शेयर करते या रिपोर्ट करते हैं, वह फ़ोन से बाहर जाता है।</item>
-        <item>1909 को रिपोर्ट में मैसेज, भेजने वाला और तारीख आपकी मंज़ूरी से जाते हैं। कॉपी करने, शेयर करने या नक्शा खोलने पर चुने ऐप को टेक्स्ट मिलता है। बोलकर पढ़ने के लिए स्पीच ऐप की ऑफ़लाइन आवाज़ इस्तेमाल होती है। मोबाइल कंपनी शुल्क ले सकती है।</item>
+        <item>1909 को रिपोर्ट में मैसेज, भेजने वाला और तारीख आपकी मंज़ूरी से जाते हैं। 139 को PNR पूछने पर सिर्फ़ PNR जाता है। कॉपी करने, शेयर करने या नक्शा खोलने पर चुने ऐप को टेक्स्ट मिलता है। बोलकर पढ़ने के लिए स्पीच ऐप की ऑफ़लाइन आवाज़ इस्तेमाल होती है। मोबाइल कंपनी शुल्क ले सकती है।</item>
         <item>बैकअप और एक्सपोर्ट आपकी चुनी हुई जगह पर जाते हैं। अगर वह जगह किसी और ऐप की है, जैसे क्लाउड ऐप की, तो वह उन्हें अपलोड कर सकता है। पासवर्ड न हो, तो फ़ाइल पाने वाला कोई भी उसे पढ़ सकता है। एक्सपोर्ट पर कभी पासवर्ड नहीं होता।</item>
         <item>बैकअप में मैसेज, सेटिंग, SIM के नाम और नंबर, नियम, ब्लॉक किए भेजने वाले, सुधार, खाते के विकल्प और रिमाइंडर होते हैं। सेटिंग एक्सपोर्ट में नियम और ब्लॉक नंबर भी हैं। क्लाउड फ़ोल्डर तय समय के बैकअप भी अपलोड कर सकता है। मैसेज XML या CSV फ़ाइल में एक्सपोर्ट होते हैं।</item>
         <item>ऐप हटाने पर सेटिंग और स्थानीय विश्लेषण मिटते हैं। मैसेज Android में रहते हैं। रीसायकल बिन चालू हो तो मिटाए मैसेज पहले वहाँ जाते हैं। स्थानीय बैकअप उसके फ़ोल्डर में मिटाएँ। Android नए फ़ोन पर हस्ताक्षर और झटपट जवाब जैसी सेटिंग ले जा सकता है, मैसेज डेटाबेस नहीं।</item>
@@ -374,7 +368,7 @@
     <string name="settings_privacy_offline">ऐप के पास इंटरनेट की अनुमति नहीं है</string>
     <string name="settings_privacy_tracking">न विज्ञापन, न ट्रैकिंग</string>
     <string name="settings_licences">फ़ॉन्ट और लाइसेंस</string>
-    <string name="settings_show_developer">डेवलपर ऑप्शन दिखाएं</string>
+    <string name="settings_show_developer">डेवलपर सेटिंग दिखाएं</string>
     <string name="settings_no_active_sim">कोई सिम चालू नहीं है</string>
     <string name="settings_channel_off">मैसेज की सूचनाएँ ब्लॉक हैं</string>
 </resources>

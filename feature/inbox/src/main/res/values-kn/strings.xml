@@ -108,7 +108,7 @@
     <string name="inbox_as_of_yesterday">ನಿನ್ನೆ ಇದ್ದಂತೆ</string>
     <string name="inbox_pnr_copied">PNR ಕಾಪಿ ಆಗಿದೆ</string>
     <string name="inbox_open">ತೆರೆಯಿರಿ</string>
-    <string name="inbox_ticket_left">%1$s · %2$d:%3$s ಬಾಕಿ</string>
+    <string name="inbox_ticket_left">%1$s · %2$s:%3$s ಬಾಕಿ</string>
     <string name="inbox_ticket_long">%1$s · %2$d ಗಂಟೆ %3$d ನಿಮಿಷ ಬಾಕಿ</string>
     <string name="inbox_deletes_hour">1 ಗಂಟೆಯಲ್ಲಿ ಅಳಿಸಲಾಗುತ್ತದೆ</string>
     <string name="inbox_deletes_day">24 ಗಂಟೆಗಳಲ್ಲಿ ಅಳಿಸಲಾಗುತ್ತದೆ</string>

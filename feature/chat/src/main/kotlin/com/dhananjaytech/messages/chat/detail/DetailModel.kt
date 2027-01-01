@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.dhananjaytech.messages.chat.R
 import com.dhananjaytech.messages.chat.common.Loaded
 import com.dhananjaytech.messages.chat.common.addToDraft
+import com.dhananjaytech.messages.chat.common.answerable
 import com.dhananjaytech.messages.chat.common.forwarded
 import com.dhananjaytech.messages.chat.common.isPayment
 import com.dhananjaytech.messages.chat.common.quietly
@@ -139,7 +140,7 @@ internal class DetailModel(private val graph: AppGraph, val id: MessageId, priva
     /** Puts the message in the box of another chat; nothing is sent. */
     fun forward(to: List<String>, group: ConversationId?, open: (ConversationId) -> Unit) = act {
         val message = now?.message ?: return@act
-        val chat = group ?: graph.conversations.findOrCreate(to)
+        val chat = group?.let { graph.answerable(it) } ?: graph.conversations.findOrCreate(to)
         val words = listOf(message).forwarded(graph.settings.settings.value.sending.signature).copyOutboxFiles(shared)
             ?: run { problem = R.string.chat_file_problem; return@act }
         graph.addToDraft(chat, words)
@@ -176,6 +177,11 @@ internal class DetailModel(private val graph: AppGraph, val id: MessageId, priva
         val state = now ?: return@act
         val reminder = state.reminder?.id ?: graph.reminders.save(state.asReminder(state.detail ?: return@act))
         graph.reminders.setDone(reminder, done)
+    }
+
+    fun pin(on: Boolean) = act {
+        val state = now ?: return@act
+        graph.reminders.pin(state.reminder?.id ?: graph.reminders.save(state.asReminder(state.detail ?: return@act)), on)
     }
 
     /** What the user left alone in the sheet stays as the reminder has it: they can have changed it there. */
@@ -231,6 +237,11 @@ internal class DetailModel(private val graph: AppGraph, val id: MessageId, priva
     /** Sends the report that the user has read and changed. */
     fun report(text: String, sim: SimId, onSent: () -> Unit) = act(R.string.chat_not_sent) {
         graph.report(text, sim)
+        onSent()
+    }
+
+    fun askRail(pnr: String, sim: SimId, onSent: () -> Unit) = act(R.string.chat_not_sent) {
+        graph.askRail(pnr, sim)
         onSent()
     }
 

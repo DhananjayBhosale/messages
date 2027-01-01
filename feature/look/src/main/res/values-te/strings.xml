@@ -130,6 +130,9 @@
     <string name="look_add_tab">ట్యాబ్ జోడించండి</string>
     <string name="look_open_on">మొదట తెరిచేది</string>
     <string name="look_open_last">చివరిగా వాడిన ట్యాబ్</string>
+    <string name="look_out_of_all">%1$s ట్యాబ్‌లో దాచండి</string>
+    <string name="look_out_of_all_none">ఏదీ లేదు</string>
+    <string name="look_out_of_all_but">%1$s తప్ప అన్నీ</string>
     <string name="look_tab_counts">ట్యాబ్‌లపై చదవని వాటి సంఖ్య</string>
     <string name="look_tab_style">ట్యాబ్ స్టైల్</string>
     <string name="look_tab_style_text">పేరు</string>
@@ -174,6 +177,14 @@
     <string name="look_size_small">చిన్నది</string>
     <string name="look_size_medium">మధ్యస్థం</string>
     <string name="look_size_large">పెద్దది</string>
+    <string name="look_dev_buttons_title">గరిష్ఠంగా మూడు బటన్‌లు</string>
+    <string name="look_dev_other_messages">ఇతర మెసేజ్‌లు</string>
+    <string name="look_dev_default">డిఫాల్ట్</string>
+    <string name="look_vibration_short">చిన్నది</string>
+    <string name="look_vibration_long">పొడవైనది</string>
+    <string name="look_vibration_double">రెండుసార్లు</string>
+    <string name="look_vibration_pulse">పల్స్</string>
+    <string name="look_dev_no_app">దీన్ని తెరిచే యాప్ ఏదీ లేదు</string>
     <string name="look_dev_ticket_on">హోమ్‌లో కోడ్ కార్డ్</string>
     <string name="look_dev_digits">అంకెలు</string>
     <string name="look_dev_ticket_stays">కార్డ్ ఎంతసేపు ఉండాలి</string>

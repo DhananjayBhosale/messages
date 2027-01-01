@@ -89,13 +89,14 @@ internal class AppContent(
 
     /** Runs after the messages are in place, so that chats and reminders find them. */
     suspend fun merge(parts: Map<String, String>, known: KnownMessages, withSettings: Boolean) {
-        val chatIds = data.mergeChats(decode(ChatState.serializer(), parts[CHATS]))
         data.mergeCorrections(decode(SavedCorrectionData.serializer(), parts[CORRECTIONS]).map { it.toModel() })
         data.mergeAccounts(decode(AccountChoice.serializer(), parts[ACCOUNTS]))
         data.mergeReminders(
             reminders(parts[REMINDERS]).map { LinkedReminder(it.toModel(), it.source?.let { key -> known.findLinked(key, it.sourceCopy, it.sourceCountry) }, it.paidBy?.let { key -> known.findLinked(key, it.paidByCopy, it.paidByCountry) }) },
         )
         mergeRules(parts)
+        // After everything that moves messages to other tabs: the locks go to the tabs where the messages are.
+        val chatIds = data.mergeChats(decode(ChatState.serializer(), parts[CHATS]))
         if (withSettings) mergeSettings(parts, chatIds)
     }
 
@@ -119,12 +120,15 @@ internal class AppContent(
         decode(BlockRule.serializer(), parts[BLOCKS]).forEach { spam.save(it) }
     }
 
-    suspend fun mergeSettings(parts: Map<String, String>, chatIds: Map<ConversationId, ConversationId> = emptyMap()) {
+    suspend fun mergeSettings(parts: Map<String, String>, chatIds: Map<ConversationId, Set<ConversationId>> = emptyMap()) {
         // Settings of a newer app stay out. The messages of the same file come back all the same.
         val restored = parts[SETTINGS]?.let(SettingsCodec::decode) ?: return
+        // A file with settings only has no list of chats. An older version kept companies and RCS groups under a mail address.
+        val alone = (restored.lock.chats + restored.chats.keys - chatIds.keys).filter { it.value.startsWith("mail:") || it.value.startsWith("g:") && "mail:" in it.value }
+        val ids = if (alone.isEmpty()) chatIds else chatIds + data.mergeChats(alone.map { ChatState(it, emptyList(), category = CategoryId.PERSONAL) })
         val oldSims = decode(SimData.serializer(), parts[SIMS])
         val simsHere = sims()
-        settings.save { restored.forOtherPhone(it, chatIds, canOpen, looksHere(restored.sims.looks, oldSims, it.sims.looks, simsHere)) }
+        settings.save { restored.forOtherPhone(it, ids, canOpen, looksHere(restored.sims.looks, oldSims, it.sims.looks, simsHere)) }
     }
 
     fun hasReadableSettings(parts: Map<String, String>) = parts[SETTINGS]?.let(SettingsCodec::decode) != null
@@ -188,18 +192,24 @@ internal fun SortRule.forOtherPhone(): SortRule = if (conditions.any { it is Rul
 
 internal fun AppSettings.forOtherPhone(
     current: AppSettings,
-    chatIds: Map<ConversationId, ConversationId>,
+    chatIds: Map<ConversationId, Set<ConversationId>>,
     canOpen: (String) -> Boolean,
     simLooks: Map<Int, SimLook> = current.sims.looks,
 ): AppSettings {
-    fun here(id: ConversationId) = chatIds[id] ?: id
+    fun here(id: ConversationId) = chatIds[id] ?: setOf(id)
     fun wallpaper(it: ChatWallpaper) = if (it is ChatWallpaper.Photo && !canOpen(it.uri)) ChatWallpaper.None else it
     fun overrides(it: ChatOverrides) = it.copy(
         simId = null,
         sound = it.sound?.takeIf(canOpen),
         look = it.look?.let { look -> look.copy(wallpaper = look.wallpaper?.let(::wallpaper)) },
     )
-    val restoredChats = chats.map { (id, choice) -> here(id) to overrides(choice) }.filter { it.second != ChatOverrides() }.map { (id, choice) ->
+    val moved = LinkedHashMap<ConversationId, ChatOverrides>()
+    // Two chats of the file can be one here. The choices of the one with the same id count, and a text that one of them hides stays hidden.
+    for ((id, choice) in chats.entries.sortedByDescending { it.key in here(it.key) }) for (to in here(id)) {
+        val first = moved[to]
+        moved[to] = if (first == null) overrides(choice) else if (choice.hideText == true) first.copy(hideText = true) else first
+    }
+    val restoredChats = moved.filterValues { it != ChatOverrides() }.map { (id, choice) ->
         val mine = current.chats[id] ?: return@map id to choice
         // The SIM is one of this phone. A text that is hidden on one of the two phones stays hidden.
         id to choice.copy(simId = mine.simId, hideText = if (mine.hideText == true) true else choice.hideText)
@@ -212,9 +222,10 @@ internal fun AppSettings.forOtherPhone(
             newMessagesWith = if (sims.newMessagesWith.rule == SimRule.FIXED) current.sims.newMessagesWith else sims.newMessagesWith.copy(simId = null),
             looks = simLooks,
         ),
-        lock = lock.copy(chats = lock.chats.mapTo(mutableSetOf(), ::here)).joinedWith(current.lock),
+        lock = lock.copy(chats = lock.chats.flatMapTo(mutableSetOf(), ::here)).joinedWith(current.lock),
         notifications = notifications.copy(
             lockScreen = maxOf(notifications.lockScreen, current.notifications.lockScreen), preview = notifications.preview && current.notifications.preview,
+            sound = notifications.sound?.takeIf(canOpen), codeSound = notifications.codeSound?.takeIf(canOpen), simSounds = current.notifications.simSounds,
         ),
         money = money.copy(hideAmounts = money.hideAmounts || current.money.hideAmounts),
         chats = current.chats + restoredChats,

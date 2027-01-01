@@ -24,7 +24,6 @@
 
     <!-- Settings home -->
     <string name="settings_search">Search settings</string>
-    <string name="settings_notifications">Notifications</string>
     <string name="settings_swipes">Swipe actions</string>
     <string name="settings_sending">Sending</string>
     <string name="settings_clean_up">Delete old messages</string>
@@ -59,7 +58,7 @@
     <string name="settings_find_backup">google drive cloud save encrypt recovery xml file</string>
     <string name="settings_find_lock">fingerprint face pin privacy security money hide codes</string>
     <string name="settings_find_blocked">blocked spam scam fraud number word allow list links</string>
-    <string name="settings_find_developer">home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge</string>
+    <string name="settings_find_developer">home layout sections cards tab bar haptics corners motion speed export settings theme file reset enter key links warn replies codes hide unread badge notification buttons sound ringtone tone vibration vibrate sim otp options</string>
     <string name="settings_find_about">version open source fonts privacy policy problem rate reset</string>
     <string name="settings_find_spendsense">spendsense money budget</string>
 
@@ -79,8 +78,6 @@
     <string name="settings_lock_text_all">Show all</string>
     <string name="settings_lock_text_codes">Hide codes</string>
     <string name="settings_lock_text_none">Hide all</string>
-    <string name="settings_buttons">Buttons</string>
-    <string name="settings_buttons_title">Up to three buttons</string>
     <string name="settings_preview">Show the message</string>
     <!-- The notification of a code stays until it is copied or swiped away -->
     <string name="settings_sticky">Sticky OTPs</string>
@@ -90,9 +87,6 @@
     <string name="settings_quiet_note">Codes, personal messages and scam warnings still ring.</string>
     <string name="settings_vibrate">Vibrate</string>
     <string name="settings_sounds">Sounds on this phone</string>
-    <string name="settings_button_read">Mark read</string>
-    <string name="settings_button_reply">Reply</string>
-    <string name="settings_button_paid">Paid</string>
     <string name="settings_sample_sender" translatable="false">HDFC Bank</string>
     <!-- 1: a code of six digits -->
     <string name="settings_sample_text">%1$s is your code for ₹2,499 at Amazon</string>
@@ -418,7 +412,7 @@
         <item>The app stores contact names and numbers on your phone and shows contact photos. It sends a contact only when you attach it. Phone access identifies the SIM and its number. Android checks your screen lock or fingerprint. The app never sees your fingerprint.</item>
         <item>Notifications, alarms and restart access keep alerts and scheduled sends on time. A foreground notification allows long backups and restores to continue. This app is not intended for children.</item>
         <item>SMS and picture messages travel through your mobile operator, as in every SMS app. What you send, share or report leaves the phone.</item>
-        <item>Reports to 1909 include the message, sender and date and require your approval. Copying, sharing or opening a map passes text to the chosen app. Read aloud uses an offline voice in the speech app. Your operator may charge for messages.</item>
+        <item>Reports to 1909 include the message, sender and date and require your approval. A PNR question to 139 contains only the PNR. Copying, sharing or opening a map passes text to the chosen app. Read aloud uses an offline voice in the speech app. Your operator may charge for messages.</item>
         <item>Backups and exports go to the place you choose. When another app holds that place, for example a cloud app, it may upload them. Without a password, anybody with the file can read it. Exports never have a password.</item>
         <item>Backups include messages, settings, SIM names and numbers, rules, blocked senders, corrections, account choices and reminders. Settings exports include rules and blocked numbers. A cloud folder can upload scheduled backups too. Message exports are XML or CSV files.</item>
         <item>Uninstalling removes settings and local analysis. Messages stay in Android. Deleted messages go to the bin if enabled. Delete local backups in their folder. Android phone transfers can copy settings, including signatures and quick replies, but exclude the message database.</item>
@@ -442,7 +436,7 @@
     <string name="settings_privacy_offline">The app has no internet permission</string>
     <string name="settings_privacy_tracking">No ads and no tracking</string>
     <string name="settings_licences">Fonts and licences</string>
-    <string name="settings_show_developer">Show Developer Options</string>
+    <string name="settings_show_developer">Show Developer Settings</string>
     <string name="settings_no_active_sim">No active SIM</string>
     <string name="settings_channel_off">Message notifications are blocked</string>
 </resources>

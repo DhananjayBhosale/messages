@@ -81,15 +81,16 @@ internal class FakeSims(private val graph: FakeAppGraph) : SimRepository {
 }
 
 internal class FakeContacts(private val graph: FakeAppGraph) : ContactRepository {
-    private fun all(): List<Participant> = graph.db.value.conversations
+    private fun saved(): List<Participant> = graph.db.value.conversations
         .filter { it.kind != ConversationKind.COMPANY }.flatMap { it.participants }.filter { it.isSavedContact }.distinctBy { it.address }
 
     override suspend fun search(text: String, limit: Int): List<Participant> {
         val digits = text.filter(Char::isDigit)
-        return all().filter { it.name?.contains(text, true) == true || (digits.isNotEmpty() && it.address.filter(Char::isDigit).contains(digits)) }.take(limit)
+        return saved().filter { it.name?.contains(text, true) == true || (digits.isNotEmpty() && it.address.filter(Char::isDigit).contains(digits)) }.take(limit)
     }
 
-    override fun frequent(limit: Int): Flow<List<Participant>> = graph.db.map { all().take(limit) }.distinctUntilChanged()
+    override fun all(): Flow<List<Participant>> = graph.db.map { saved().sortedBy { it.name } }.distinctUntilChanged()
+    override fun frequent(limit: Int): Flow<List<Participant>> = graph.db.map { saved().take(limit) }.distinctUntilChanged()
 
     /** As in India. */
     override fun numberKey(address: String): String {
@@ -105,7 +106,7 @@ internal class FakeContacts(private val graph: FakeAppGraph) : ContactRepository
     }
 
     override suspend fun named(address: String): Participant =
-        all().firstOrNull { numberKey(it.address) == numberKey(address) }?.copy(address = address) ?: Participant(address)
+        saved().firstOrNull { numberKey(it.address) == numberKey(address) }?.copy(address = address) ?: Participant(address)
 }
 
 internal class FakeBackup(private val graph: FakeAppGraph) : BackupRepository {

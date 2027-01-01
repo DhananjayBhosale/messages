@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -38,6 +39,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -263,7 +266,7 @@ private fun RowScope.OneLine(
     if (unread > 0) UnreadBadge(1, badgeModifier.size(7.dp))
 }
 
-/** A row of a card: tile, title, value and an arrow. 52 dp high with a 32 dp tile. */
+/** A row of a card: tile, title, value and an arrow. 52 dp high with a 32 dp tile. With [under] the value stands under the title: it is long and must be whole. */
 @Composable
 fun SettingRow(
     title: String,
@@ -275,11 +278,15 @@ fun SettingRow(
     divider: Boolean = false,
     enabled: Boolean = true,
     danger: Boolean = false,
+    under: Boolean = false,
+    accent: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = AppTheme.colors
     val start = if (leading == null) 14.dp else 58.dp
-    val stacked = AppTheme.bigText && value != null && title.length + value.length > 13
+    // On a narrow phone a long value would leave no room for a whole word of the title.
+    val room = if (AppTheme.bigText || value == null || value.length <= 20) 13f else (LocalWindowInfo.current.containerDpSize.width.value - 137) / 7.4f
+    val stacked = value != null && (under || (AppTheme.bigText || value.length > 20) && title.length + value.length > room)
     Row(
         modifier
             .fillMaxWidth()
@@ -295,6 +302,7 @@ fun SettingRow(
             when {
                 !enabled -> colors.inkSoft.copy(alpha = 0.6f)
                 danger -> colors.error
+                accent -> colors.onAccentSoft
                 else -> colors.ink
             }
         }
@@ -305,7 +313,7 @@ fun SettingRow(
                 AppText(value.orEmpty(), soft, style = AppTheme.type.value)
             }
         } else {
-            AppText(title, ink, Modifier.weight(1f), AppTheme.type.bodyMedium)
+            AppText(title, ink, Modifier.weight(1f), if (accent) AppTheme.type.bodyStrong else AppTheme.type.bodyMedium)
             if (value != null) {
                 AppText(value, soft, Modifier.widthIn(max = 190.dp), AppTheme.type.value, maxLines = 3, align = TextAlign.End)
             }
@@ -341,6 +349,21 @@ fun RadioRow(title: String, selected: Boolean, onClick: () -> Unit, modifier: Mo
     SettingRow(
         title, modifier.semantics { role = Role.RadioButton; this.selected = selected }, leading = leading, divider = divider, arrow = false, onClick = onClick,
         trailing = { SelectCircle(selected, place = 24.dp) },
+    )
+}
+
+/** A line of a sheet with choices: the chosen one is in the accent, with a tick. With [many] several can be on, and TalkBack calls it a checkbox. */
+@Composable
+fun TickRow(title: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, divider: Boolean = false, many: Boolean = false) {
+    val colors = AppTheme.colors
+    SettingRow(
+        title,
+        modifier.semantics {
+            role = if (many) Role.Checkbox else Role.RadioButton
+            if (many) toggleableState = ToggleableState(selected) else this.selected = selected
+        },
+        divider = divider, arrow = false, accent = selected, onClick = onClick,
+        trailing = { DropMark(selected, LineIcons.Check, size = 20.dp, pops = true, tint = { colors.onAccentSoft }) },
     )
 }
 

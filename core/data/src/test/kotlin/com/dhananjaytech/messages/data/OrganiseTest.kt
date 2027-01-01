@@ -14,14 +14,17 @@ import com.dhananjaytech.messages.model.ConversationFilter
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.Draft
 import com.dhananjaytech.messages.model.Folder
+import com.dhananjaytech.messages.model.HomeContent
 import com.dhananjaytech.messages.model.MessageAction
 import com.dhananjaytech.messages.model.RuleCondition
 import com.dhananjaytech.messages.model.RuleSource
 import com.dhananjaytech.messages.model.SimFilter
 import com.dhananjaytech.messages.model.SimId
 import com.dhananjaytech.messages.model.SortRule
+import com.dhananjaytech.messages.model.leftOutOfAll
 import com.dhananjaytech.messages.model.settings.ChatOverrides
 import com.dhananjaytech.messages.model.settings.CleanUpRule
+import com.dhananjaytech.messages.model.settings.HomeSectionKind
 import com.dhananjaytech.messages.model.settings.OtpAutoDelete
 import com.dhananjaytech.messages.model.settings.SpamStrictness
 import kotlinx.coroutines.flow.first
@@ -50,6 +53,53 @@ class OrganiseTest : DataTest() {
         assertEquals(mapOf(CategoryId.OTP to 2, CategoryId.MONEY to 1, CategoryId.ALL to 3), data.categories.unreadCounts().first())
     }
 
+    @Test fun allMessagesOfACompanyAreOneListWithoutSpam() = test {
+        phone.sms("VM-HDFCBK-T", "OTP 111222", NOW - 5 * MIN)
+        phone.sms("JX-HDFCBK-S", "Rs.500 debited XX1234 to Ravi", NOW - 4 * MIN)
+        phone.sms("AD-HDFCBK-S", "OTP 333444", NOW - 3 * MIN)
+        phone.sms("JX-HDFCBK-S", "Rs.700 debited XX1234 to Ravi", NOW - 2 * MIN)
+        phone.sms("VM-AIRTEL-S", "Your bill of Rs.300", NOW - MIN)
+        data.syncer.sync()
+        val codes = chat("HDFC Bank", CategoryId.OTP)
+        val money = chat("HDFC Bank", CategoryId.MONEY)
+        suspend fun whole() = data.messages.ofSender(codes.id).all()
+        assertEquals(listOf("Rs.700 debited XX1234 to Ravi", "OTP 333444", "Rs.500 debited XX1234 to Ravi", "OTP 111222"), whole().map { it.body })
+        assertEquals(whole().map { it.id }, data.messages.ofSender(money.id).all().map { it.id })
+        assertEquals(listOf(0, 1, 2, 3), whole().map { data.messages.indexOfSender(codes.id, it.id) })
+        assertNull(data.messages.indexOfSender(codes.id, texts(chat("Airtel", CategoryId.BILLS)).single().id))
+        // The search inside it finds the same messages.
+        suspend fun found(text: String) = data.search.search(com.dhananjaytech.messages.model.SearchQuery(text, conversationId = codes.id, ofSender = true)).all().map { it.message.id }
+        assertEquals(texts(money).map { it.id }, found("debited"))
+        assertEquals(emptyList(), found("bill"))
+
+        // Seen there, a message is read in its own tab, and only that one.
+        data.messages.apply(setOf(texts(money).first().id), MessageAction.MARK_READ)
+        assertEquals(mapOf(CategoryId.OTP to 2, CategoryId.MONEY to 1, CategoryId.BILLS to 1, CategoryId.ALL to 4), data.categories.unreadCounts().first())
+        // One in the bin is in no list.
+        val old = texts(codes).last().id
+        data.messages.apply(setOf(old), MessageAction.DELETE)
+        assertEquals(3, whole().size)
+        assertNull(data.messages.indexOfSender(codes.id, old))
+        undo()
+        assertEquals(4, whole().size)
+        // What the user calls spam is not in "All" of the app, and not in this one.
+        data.conversations.move(setOf(money.id), CategoryId.SPAM, always = false)
+        assertEquals(texts(codes).map { it.id }, whole().map { it.id })
+        assertEquals(emptyList(), found("debited"))
+    }
+
+    @Test fun aChatOfAPersonSaysThatTheUserMovedIt() = test {
+        phone.sms("+919876500001", "see you at six", NOW - DAY)
+        data.syncer.sync()
+        val id = inbox().single().id
+        suspend fun why() = data.conversations.conversation(id).first()!!.why.map { it.code }
+        assertFalse(WhyCode.MOVED in why())
+        data.conversations.move(setOf(id), CategoryId.MONEY, always = false)
+        assertEquals(WhyCode.MOVED, why().first())
+        undo()
+        assertFalse(WhyCode.MOVED in why())
+    }
+
     @Test fun simFilterCountsAndShowsItsOwnNewestMessage() = test {
         phone.sms("+919876500001", "on sim one", NOW - 4 * MIN, sim = 1)
         phone.sms("+919876500001", "on sim two", NOW - 3 * MIN, sim = 2)
@@ -60,6 +110,58 @@ class OrganiseTest : DataTest() {
         assertEquals(listOf("on sim one" to 1), list(SimFilter.One(SimId(1))))
         assertEquals(listOf("old phone" to 1), list(SimFilter.Unknown))
         assertEquals(1, data.categories.unreadCounts(SimFilter.One(SimId(2))).first()[CategoryId.ALL])
+    }
+
+    /** The list, its number, "Select all" and "Mark all read" are about the same chats, and the rest of the app knows nothing of it. */
+    @Test fun whatTheUserKeepsOutOfAllIsInItsOwnTabOnly() = test {
+        phone.sms("+919000000001", "hello", NOW - 5 * MIN)
+        phone.sms("VM-HDFCBK-T", "OTP 111222", NOW - 4 * MIN)
+        phone.sms("JX-HDFCBK-S", "Rs.500 debited XX1234 to Ravi", NOW - 3 * MIN)
+        phone.sms("VM-AIRTEL-S", "Your bill of Rs.300", NOW - 2 * MIN, sim = 2)
+        phone.sms("VM-AIRTEL-S", "Rs.300 debited XX1234 to Airtel", NOW - MIN, sim = 2)
+        data.syncer.sync()
+        suspend fun without() = data.settings.leftOutOfAll(data.categories.categories).first()
+        assertEquals(emptySet(), without())
+        data.settings.update { it.copy(tabs = it.tabs.copy(outOfAll = setOf(CategoryId.MONEY, CategoryId.OTP, CategoryId("gone")))) }
+        val all = ConversationFilter(without = without())
+        assertEquals(setOf(CategoryId.MONEY, CategoryId.OTP), all.without)
+
+        suspend fun shown(f: ConversationFilter = all) = data.conversations.paged(f).all().map { it.id }
+        assertEquals(listOf(CategoryId.BILLS, CategoryId.PERSONAL), data.conversations.top(all, 10).first().map { it.category })
+        assertEquals(shown(), data.conversations.top(all, 10).first().map { it.id })
+        assertEquals(shown(), data.conversations.marks(all).first().map { it.id })
+        assertEquals(shown().toSet(), data.conversations.ids(all).first())
+        assertEquals(2, data.conversations.count(all).first())
+        assertEquals(1, shown(all.copy(sim = SimFilter.One(SimId(2)))).size)
+        assertEquals(2, data.categories.unreadCounts(without = all.without).first()[CategoryId.ALL])
+        assertEquals(1, data.categories.unreadCounts(SimFilter.One(SimId(2)), all.without).first()[CategoryId.ALL])
+        // Its own tab, the archive and the search are complete.
+        assertEquals(2, shown(all.copy(category = CategoryId.MONEY)).size)
+        assertEquals(2, data.search.search(com.dhananjaytech.messages.model.SearchQuery("debited")).all().size)
+
+        // A pinned chat stays in "All" with its number.
+        val bank = chat("HDFC Bank", CategoryId.MONEY)
+        data.conversations.apply(setOf(bank.id), ConversationAction.PIN)
+        assertEquals(listOf(CategoryId.BILLS, CategoryId.MONEY, CategoryId.PERSONAL), data.conversations.top(all, 10).first().map { it.category })
+        assertEquals(listOf(bank.id), shown(all.copy(pinned = true)))
+        assertEquals(3, data.categories.unreadCounts(without = all.without).first()[CategoryId.ALL])
+
+        // The unread chats on Home are those of "All".
+        data.settings.update { it.copy(home = it.home.copy(sections = it.home.sections.map { s -> s.copy(on = s.kind == HomeSectionKind.UNREAD) })) }
+        suspend fun unread() = data.home.content(SimFilter.All).first().single() as HomeContent.Unread
+        assertEquals(3 to shown(), unread().let { it.total to it.items.map { c -> c.id } })
+
+        data.conversations.markAllRead(all)
+        assertEquals(0, data.categories.unreadCounts(without = all.without).first()[CategoryId.ALL])
+        assertEquals(setOf(CategoryId.OTP, CategoryId.MONEY), inbox().filter { it.unreadCount > 0 }.map { it.category }.toSet())
+
+        data.conversations.apply(setOf(chat("HDFC Bank", CategoryId.OTP).id), ConversationAction.ARCHIVE)
+        assertEquals(CategoryId.OTP, data.conversations.top(all.copy(folder = Folder.ARCHIVE), 10).first().single().category)
+
+        // Without a tab nobody would find them.
+        val money = data.categories.categories.first().first { it.id == CategoryId.MONEY }
+        data.categories.save(money.copy(hidden = true))
+        assertEquals(setOf(CategoryId.OTP), without())
     }
 
     @Test fun ruleMovesOldAndNewMessagesAndPreviewTellsHowMany() = test {
@@ -175,6 +277,25 @@ class OrganiseTest : DataTest() {
         assertEquals(2, data.cleanUp.purge())
         assertEquals(0, phone.count())
         assertEquals(0, total())
+    }
+
+    /** "Starred messages are never deleted." Also not with their chat: they stay in the bin, without an end. */
+    @Test fun aStarredMessageIsNotErasedWithItsChat() = test {
+        for (bin in listOf(true, false)) {
+            data.settings.update { it.copy(bin = it.bin.copy(on = bin)) }
+            val star = phone.sms("+919000000001", "Door code of the flat 4471", clock.time - MIN)
+            phone.sms("+919000000001", "ok", clock.time)
+            data.syncer.sync()
+            data.messages.apply(setOf(data.messageId(Ref(0, star))), MessageAction.STAR)
+            data.conversations.apply(setOf(inbox().single().id), ConversationAction.DELETE)
+            later(31 * DAY)
+            assertEquals(1, data.cleanUp.purge(), "bin $bin")
+            assertEquals(1, phone.count("_id = $star"), "bin $bin")
+            // It can come back, and the user can still erase it.
+            assertEquals(1, texts(inbox(folder = Folder.BIN).single(), binned = true).size)
+            data.messages.emptyBin()
+            assertEquals(0, phone.count())
+        }
     }
 
     @Test fun withoutABinAMessageStaysUntilUndoIsOver() = test {

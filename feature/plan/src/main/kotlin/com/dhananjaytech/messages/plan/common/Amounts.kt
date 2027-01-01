@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextDirection
 import com.dhananjaytech.messages.design.R as DesignR
 import com.dhananjaytech.messages.design.component.AppText
 import com.dhananjaytech.messages.design.motion.RollingText
@@ -54,7 +55,9 @@ internal fun AmountText(
         shown.animateTo(1f, motion.fade(120))
     }
     Box(modifier.graphicsLayer { alpha = shown.value }) {
-        if (rolls) RollingText(text, money.minor.toDouble(), style = style, color = color?.invoke() ?: Color.Unspecified)
-        else AppText(text, ink, style = style, maxLines = 1)
+        // The sign stands before the amount, also where the text goes from right to left.
+        val way = style.copy(textDirection = TextDirection.Ltr)
+        if (rolls) RollingText(text, money.minor.toDouble(), style = way, color = color?.invoke() ?: Color.Unspecified)
+        else AppText(text, ink, style = way, maxLines = 1)
     }
 }

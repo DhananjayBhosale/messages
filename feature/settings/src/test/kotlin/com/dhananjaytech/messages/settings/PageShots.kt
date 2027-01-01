@@ -166,8 +166,6 @@ internal class StateShots : Stage() {
     }
 
     @Test fun mode() { val g = graph(); show(Look.LIGHT) { NotificationsScreen(g, {}) }; tap("Offers"); shoot("sheet_mode") }
-    @Test fun buttons() { val g = graph(); show(Look.LIGHT) { NotificationsScreen(g, {}) }; tap("Buttons"); shoot("sheet_buttons") }
-    @Test fun buttonsBig() { val g = graph(); show(Look.BIG) { NotificationsScreen(g, {}) }; rule.onNodeWithText("Buttons").performScrollTo(); tap("Buttons"); shoot("sheet_buttons_big") }
     @Test fun swipe() { val g = graph(); show(Look.LIGHT) { SwipesScreen(g, {}) }; tap("Swipe left"); shoot("sheet_swipe") }
 
     @Test fun swipeHalf() {

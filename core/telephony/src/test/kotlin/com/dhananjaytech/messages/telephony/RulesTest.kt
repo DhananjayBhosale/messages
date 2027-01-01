@@ -174,7 +174,7 @@ class RulesTest {
     @Test fun `class 0 rings even in a silent category`() {
         val all = AppSettings().let { it.copy(notifications = it.notifications.copy(categories = mapOf(CategoryId.PERSONAL to NotifyMode.NONE))) }
         assertNull(plan("Hello", all = all))
-        assertEquals(ChannelKey.New, plan("Hello", all = all, flash = true)!!.channel)
+        assertTrue(plan("Hello", all = all, flash = true)!!.channel is ChannelKey.New)
     }
 
     @Test fun `never more than three buttons`() {

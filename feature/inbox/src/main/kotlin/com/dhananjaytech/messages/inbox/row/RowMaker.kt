@@ -167,6 +167,7 @@ internal class RowMaker(val words: Words, val today: LocalDate, val prefs: RowPr
         c.draft?.takeIf { it.isNotBlank() }?.let { return Said(lead(words.get(R.string.inbox_draft), plain(own(it)))) }
         val m = c.last ?: return Said(AnnotatedString(""))
         if (m.state == DeliveryState.FAILED) return Said(lead(words.get(R.string.inbox_not_sent), plain(own(m.body))))
+        if (m.state == DeliveryState.SCHEDULED) return Said(lead(words.get(DesignR.string.common_scheduled_list) + ":", plain(own(m.body))))
         val insight = m.insight
         val unsure = insight != null && insight.confidence < SURE && c.kind == ConversationKind.COMPANY
         val scam = insight?.kind == MessageKind.SCAM

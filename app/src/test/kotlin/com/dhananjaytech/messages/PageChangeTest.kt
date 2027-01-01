@@ -12,18 +12,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.dhananjaytech.messages.fake.FakeAppGraph
 import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.DeepLink
 import com.dhananjaytech.messages.model.settings.AppSettings
+import com.dhananjaytech.messages.model.settings.BottomTab
 import com.dhananjaytech.messages.model.settings.ThemeMode
 import com.dhananjaytech.messages.testing.DrainedLooper
 import com.dhananjaytech.messages.testing.PHONE
@@ -35,7 +42,9 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -86,6 +95,50 @@ class PageChangeTest {
         rule.runOnUiThread { back.dispatchOnBackCancelled() }
         frames(40)
         assertTrue("and goes with a cancelled gesture: ${barTop()}", barTop() >= screen)
+    }
+
+    /** Three quick taps on Back are one step: the first page is never left, and nothing is skipped. */
+    @Test fun quickTapsOnBackLeaveOnePage() {
+        var link by mutableStateOf<DeepLink?>(null)
+        rule.setContent { MessagesApp(graph, link) { link = null } }
+        rule.waitForIdle()
+        fun open(next: DeepLink) { rule.runOnIdle { link = next }; rule.waitForIdle() }
+        fun tapBack(times: Int) {
+            val tap = rule.onAllNodesWithContentDescription("Back").onLast().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            rule.runOnUiThread { repeat(times) { tap() } }
+            rule.waitForIdle()
+        }
+        open(DeepLink.Search)
+        tapBack(3)
+        rule.onAllNodesWithText(NAME, useUnmergedTree = true).onFirst().assertExists("Home is empty")
+        open(DeepLink.Tab(BottomTab.SETTINGS))
+        rule.onAllNodesWithText("Notifications").onFirst().performClick()
+        rule.waitForIdle()
+        tapBack(3)
+        assertEquals("Settings was skipped", 0, rule.onAllNodesWithText(NAME, useUnmergedTree = true).fetchSemanticsNodes().size)
+        rule.onAllNodesWithText("Notifications").onFirst().assertExists()
+    }
+
+    /** The chat under the page of a message would read it again at once. So "Mark as unread" goes back past the chat, as its own menu does. */
+    @Test fun aMessageThatIsMarkedAsUnreadStaysUnread() {
+        val chat = ConversationId("t2")
+        fun unread() = runBlocking { graph.conversations.conversation(chat).first()!!.unreadCount }
+        rule.setContent { MessagesApp(graph, DeepLink.Chat(chat)) {} }
+        fun there(text: String) = rule.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        fun tap(text: String) {
+            val button = (hasText(text) or hasContentDescription(text)) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)
+            rule.waitUntil(text, 10_000) { rule.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
+            rule.onAllNodes(button).onLast().performClick()
+            rule.waitForIdle()
+        }
+        rule.waitUntil(10_000) { there("Reach by 1") && unread() == 0 }
+        rule.onAllNodes(hasText("Reach by 1", substring = true) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)).onLast().performTouchInput { longClick() }
+        tap("Details")
+        tap("More")
+        tap("Mark as unread")
+        rule.waitUntil("Home", 10_000) { there(OTHER) }
+        rule.waitForIdle()
+        assertTrue("it was read again", unread() > 0)
     }
 
     private fun picture(): Bitmap {

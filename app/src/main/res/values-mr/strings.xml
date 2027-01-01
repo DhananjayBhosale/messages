@@ -15,17 +15,37 @@
         <item quantity="one">आर्काइव्ह केले</item>
         <item quantity="other">%1$d आर्काइव्ह केले</item>
     </plurals>
+    <plurals name="undo_unarchive">
+        <item quantity="one">आर्काइव्हमधून बाहेर काढले</item>
+        <item quantity="other">%1$d आर्काइव्हमधून बाहेर काढले</item>
+    </plurals>
     <plurals name="undo_delete">
         <item quantity="one">हटवले</item>
         <item quantity="other">%1$d हटवले</item>
+    </plurals>
+    <plurals name="undo_restore">
+        <item quantity="one">परत आणले</item>
+        <item quantity="other">%1$d परत आणले</item>
     </plurals>
     <plurals name="undo_spam">
         <item quantity="one">स्पॅममध्ये हलवले</item>
         <item quantity="other">%1$d स्पॅममध्ये हलवले</item>
     </plurals>
+    <plurals name="undo_not_spam">
+        <item quantity="one">स्पॅम नाही</item>
+        <item quantity="other">%1$d स्पॅम नाहीत</item>
+    </plurals>
     <plurals name="undo_block">
         <item quantity="one">ब्लॉक केले</item>
         <item quantity="other">%1$d ब्लॉक केले</item>
+    </plurals>
+    <plurals name="undo_unblock">
+        <item quantity="one">अनब्लॉक केले</item>
+        <item quantity="other">%1$d अनब्लॉक केले</item>
+    </plurals>
+    <plurals name="undo_unstar">
+        <item quantity="one">स्टार काढला</item>
+        <item quantity="other">%1$d स्टार काढले</item>
     </plurals>
     <plurals name="undo_move">
         <item quantity="one">हलवले</item>
@@ -34,6 +54,10 @@
     <plurals name="undo_read">
         <item quantity="one">वाचले म्हणून मार्क केले</item>
         <item quantity="other">%1$d वाचले म्हणून मार्क केले</item>
+    </plurals>
+    <plurals name="undo_unread">
+        <item quantity="one">न वाचलेले म्हणून मार्क केले</item>
+        <item quantity="other">%1$d न वाचलेले म्हणून मार्क केले</item>
     </plurals>
     <plurals name="undo_ignored">
         <item quantity="one">दुर्लक्ष केले</item>
@@ -50,6 +74,10 @@
     <plurals name="undo_reminder_done">
         <item quantity="one">रिमाइंडर पूर्ण झाले</item>
         <item quantity="other">%1$d रिमाइंडर पूर्ण झाले</item>
+    </plurals>
+    <plurals name="undo_reminder_open">
+        <item quantity="one">रिमाइंडर पूर्ण झाले नाही</item>
+        <item quantity="other">%1$d रिमाइंडर पूर्ण झाले नाहीत</item>
     </plurals>
     <plurals name="undo_send">
         <item quantity="one">पाठवत आहे…</item>

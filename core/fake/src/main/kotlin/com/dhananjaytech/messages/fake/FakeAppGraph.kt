@@ -2,6 +2,7 @@ package com.dhananjaytech.messages.fake
 
 import com.dhananjaytech.messages.model.AppClock
 import com.dhananjaytech.messages.model.AppGraph
+import com.dhananjaytech.messages.model.ConversationId
 import com.dhananjaytech.messages.model.ConversationRepository
 import com.dhananjaytech.messages.model.MessageRepository
 import com.dhananjaytech.messages.model.ComposerRepository
@@ -54,7 +55,7 @@ class FakeAppGraph(
         if (db.value != before) undoStore.offer(kind, count) { db.value = before }
     }
 
-    internal fun offerUndo(kind: UndoKind, count: Int, undo: suspend () -> Unit) = undoStore.offer(kind, count, undo)
+    internal fun offerUndo(kind: UndoKind, count: Int, chat: ConversationId? = null, undo: suspend () -> Unit) = undoStore.offer(kind, count, chat, undo)
 
     override val undo: UndoRepository = undoStore
     override val settings = FakeSettings(settings)
@@ -82,12 +83,15 @@ internal class FakeUndo(private val clock: AppClock) : UndoRepository {
     private var nextId = 1L
     override val pending: StateFlow<PendingUndo?> = state
 
-    private val ownScreens = mutableSetOf<UndoKind>()
-    override fun showsItself(kind: UndoKind, on: Boolean) { if (on) ownScreens += kind else ownScreens -= kind }
+    private val ownPages = mutableListOf<ConversationId>()
+    override fun showsItself(chat: ConversationId, on: Boolean) {
+        if (on) ownPages += chat else ownPages -= chat
+        state.value = state.value?.let { if (it.chat == chat) it.copy(shownByScreen = chat in ownPages) else it }
+    }
 
-    fun offer(kind: UndoKind, count: Int, undo: suspend () -> Unit) {
+    fun offer(kind: UndoKind, count: Int, chat: ConversationId? = null, undo: suspend () -> Unit) {
         action = undo
-        state.value = PendingUndo(nextId++, kind, count, clock.now() + 6_000, shownByScreen = kind in ownScreens)
+        state.value = PendingUndo(nextId++, kind, count, clock.now() + 6_000, shownByScreen = chat != null && chat in ownPages, chat = chat)
     }
 
     override suspend fun undo(id: Long) {

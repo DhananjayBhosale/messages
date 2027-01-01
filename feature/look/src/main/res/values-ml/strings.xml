@@ -130,6 +130,9 @@
     <string name="look_add_tab">ടാബ് ചേർക്കുക</string>
     <string name="look_open_on">ആദ്യം തുറക്കേണ്ട ടാബ്</string>
     <string name="look_open_last">അവസാനം ഉപയോഗിച്ച ടാബ്</string>
+    <string name="look_out_of_all">%1$s ടാബിൽ മറയ്ക്കുക</string>
+    <string name="look_out_of_all_none">ഒന്നുമില്ല</string>
+    <string name="look_out_of_all_but">%1$s ഒഴികെ എല്ലാം</string>
     <string name="look_tab_counts">ടാബുകളിൽ വായിക്കാത്തവയുടെ എണ്ണം</string>
     <string name="look_tab_style">ടാബ് സ്റ്റൈൽ</string>
     <string name="look_tab_style_text">പേര്</string>
@@ -174,6 +177,14 @@
     <string name="look_size_small">ചെറുത്</string>
     <string name="look_size_medium">ഇടത്തരം</string>
     <string name="look_size_large">വലുത്</string>
+    <string name="look_dev_buttons_title">പരമാവധി മൂന്ന് ബട്ടണുകൾ</string>
+    <string name="look_dev_other_messages">മറ്റ് മെസേജുകൾ</string>
+    <string name="look_dev_default">ഡിഫോൾട്ട്</string>
+    <string name="look_vibration_short">ചെറുത്</string>
+    <string name="look_vibration_long">നീണ്ടത്</string>
+    <string name="look_vibration_double">രണ്ടു തവണ</string>
+    <string name="look_vibration_pulse">പൾസ്</string>
+    <string name="look_dev_no_app">ഇത് തുറക്കാൻ പറ്റിയ ആപ്പ് ഇല്ല</string>
     <string name="look_dev_ticket_on">ഹോമിലെ കോഡ് കാർഡ്</string>
     <string name="look_dev_digits">അക്കങ്ങൾ</string>
     <string name="look_dev_ticket_stays">കാർഡ് നിൽക്കുന്ന സമയം</string>

@@ -6,7 +6,6 @@ import com.dhananjaytech.messages.chat.text.separator
 import com.dhananjaytech.messages.design.text.Times
 import com.dhananjaytech.messages.chat.text.findLinks
 import com.dhananjaytech.messages.chat.text.groupCode
-import com.dhananjaytech.messages.chat.text.groupReference
 import com.dhananjaytech.messages.chat.text.hostOf
 import com.dhananjaytech.messages.chat.text.parseAmount
 import com.dhananjaytech.messages.chat.text.text
@@ -81,7 +80,7 @@ class LogicTest {
         assertEquals("AB12CD", groupCode("AB12CD"))
         assertEquals("48 29 16", groupCode("482916", CodeGrouping.PAIRS))
         assertEquals("482916", groupCode("482916", CodeGrouping.NONE))
-        assertEquals("000 0000 123", groupReference("0000000123"))
+        assertEquals("000 0000 123", com.dhananjaytech.messages.model.groupReference("0000000123"))
     }
 
     @Test fun datesSayWhatPeopleSay() {

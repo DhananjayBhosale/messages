@@ -24,6 +24,7 @@ import com.dhananjaytech.messages.model.SimFilter
 import com.dhananjaytech.messages.model.SimRule
 import com.dhananjaytech.messages.model.SortRule
 import com.dhananjaytech.messages.model.UndoKind
+import com.dhananjaytech.messages.model.leftOutOfAll
 import com.dhananjaytech.messages.model.settings.HomeSectionKind
 import com.dhananjaytech.messages.model.settings.LockScope
 import com.dhananjaytech.messages.model.settings.SendSettings
@@ -59,6 +60,39 @@ class FakeAppGraphTest {
         assertEquals(listOf("t3"), g.conversations.siblings(ConversationId("t1")).first().map { it.id.value })
         assertEquals(2, g.conversations.count(ConversationFilter(category = CategoryId.SPAM)).first())
         assertEquals(4, g.conversations.count(ConversationFilter(sim = SimFilter.One(FakeData.JIO))).first()) // 6 on Jio, 2 of them in Spam
+    }
+
+    @Test
+    fun aCompanyHasOneListOverItsTabs() = runTest {
+        val g = graph()
+        val code = ConversationId("t1")
+        assertEquals(0, g.messages.indexOfSender(code, MessageId("m1")))
+        assertEquals(1, g.messages.indexOfSender(code, MessageId("m3")))
+        assertNull(g.messages.indexOfSender(code, MessageId("m4")))
+        val query = SearchQuery("debited", conversationId = code)
+        assertEquals(0, g.search.count(query).first())
+        assertEquals(1, g.search.count(query.copy(ofSender = true)).first())
+        g.conversations.move(setOf(ConversationId("t3")), CategoryId.SPAM, always = false)
+        assertNull(g.messages.indexOfSender(code, MessageId("m3")))
+        assertEquals(0, g.search.count(query.copy(ofSender = true)).first())
+    }
+
+    @Test
+    fun allLeavesOutWhatTheUserChoseButNoPinnedChat() = runTest {
+        val g = graph()
+        val out = setOf(CategoryId.MONEY, CategoryId.OTP)
+        g.settings.update { it.copy(tabs = it.tabs.copy(outOfAll = out)) }
+        val filter = inbox.copy(without = g.settings.leftOutOfAll(g.categories.categories).first())
+        assertEquals(out, filter.without)
+        val before = g.conversations.top(inbox, 100).first()
+        val shown = g.conversations.top(filter, 100).first()
+        assertEquals(before.filter { it.pinned || it.category !in out }, shown)
+        assertTrue(shown.size < before.size)
+        assertEquals(shown.sumOf { it.unreadCount }, g.categories.unreadCounts(without = filter.without).first()[CategoryId.ALL])
+        g.conversations.markAllRead(filter)
+        assertTrue(g.conversations.top(inbox.copy(unreadOnly = true), 100).first().all { it.category in out })
+        // A chat of another tab is not touched by the choice.
+        assertEquals(before.count { it.category == CategoryId.MONEY }, g.conversations.count(filter.copy(category = CategoryId.MONEY)).first())
     }
 
     @Test
